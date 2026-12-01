@@ -147,7 +147,7 @@ export const MEMORY_LIMIT_OPTIONS_MB = [0, 1024, 2048, 3072, 4096, 6144, 8192] a
 
 // ------------------------------------------------------------ privacidade
 
-export type PrivacyFeature = 'ads' | 'trackers' | 'thirdPartyCookies' | 'urlCleaning';
+export type PrivacyFeature = 'ads' | 'trackers' | 'thirdPartyCookies' | 'urlCleaning' | 'httpsOnly' | 'fingerprinting' | 'clearOnClose';
 export type PrivacyToggles = Record<PrivacyFeature, boolean>;
 /** Camada de onde veio a decisão (default = padrão do Apollo). */
 export type PrivacyLevel = 'tab' | 'site' | 'workspace' | 'global' | 'default';
@@ -157,6 +157,9 @@ export const PRIVACY_LABELS: Record<PrivacyFeature, string> = {
   trackers: 'Bloquear rastreadores',
   thirdPartyCookies: 'Bloquear cookies de terceiros',
   urlCleaning: 'Limpar rastreio dos links',
+  httpsOnly: 'Só conexões seguras (HTTPS)',
+  fingerprinting: 'Proteção contra impressão digital',
+  clearOnClose: 'Apagar dados do site ao fechar',
 };
 
 /** Proteção do site da aba ativa (painel ⚙). */

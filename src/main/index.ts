@@ -10,6 +10,7 @@ import { NetworkPipeline, gpcModule, type RequestContext } from './network';
 import { Blocker, blockerModule } from './privacy/blocker';
 import { parseFeatures } from './privacy/cosmetics';
 import { thirdPartyCookiesModule, urlCleaningModule } from './privacy/modules';
+import { httpsOnlyModule } from './privacy/https-only';
 import { DEFAULT_TOGGLES } from './privacy/rules';
 import { loadEngines, scheduleFilterUpdates } from './privacy/filters';
 import { registerApolloScheme, serveApolloScheme, UI_URL } from './protocol';
@@ -144,6 +145,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   const togglesFor = (ctx: RequestContext, firstParty: string | null) => browser?.privacyForRequest(ctx, firstParty) ?? DEFAULT_TOGGLES;
   const pipeline = new NetworkPipeline(
     [
+      // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
+      httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
       blockerModule(blocker, { togglesFor, onBlocked: (ctx, kind) => browser?.onBlocked(ctx, kind) }),
       thirdPartyCookiesModule(togglesFor),
@@ -197,6 +200,15 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   });
   ipcMain.handle('apollo:cosmetics-dom', (event, features) => { cosmeticsFor(event, features); });
 
+  // Impressão digital: semente do ruído (só o frame principal de uma aba ou painel).
+  ipcMain.on('apollo:fingerprint', (event) => {
+    try {
+      const frame = event.senderFrame;
+      event.returnValue = frame && frame === event.sender.mainFrame ? b.fingerprintSeed(event.sender, frame.url) : null;
+    } catch {
+      event.returnValue = null;
+    }
+  });
   // Notificações: o que o site enxerga (só o frame principal de uma aba ou painel).
   ipcMain.on('apollo:notification-state', (event) => {
     try {
@@ -463,7 +475,8 @@ app.whenReady().then(async () => {
     if (saved) return;
     event.preventDefault();
     const timeout = new Promise((r) => setTimeout(r, 3000));
-    void Promise.race([browser.saveSessionCookies(), timeout]).finally(() => {
+    // Apagar ao fechar vem antes: cookies apagados não são guardados como cookies de sessão.
+    void Promise.race([browser.clearSitesOnQuit().then(() => browser.saveSessionCookies()), timeout]).finally(() => {
       saved = true;
       app.quit();
     });

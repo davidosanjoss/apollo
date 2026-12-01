@@ -1,3 +1,4 @@
+import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
@@ -8,6 +9,8 @@ import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
 import { memoryBreakdown, parseSmapsRollup } from './memory';
+import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
+import { SiteDataCleaner } from './privacy/clear-on-close';
 import { ALL_OFF, DEFAULT_TOGGLES, resolve as resolvePrivacy, siteOf, type Overrides, type Resolved } from './privacy/rules';
 import type { BlockKind } from './privacy/blocker';
 import { privacyMenu } from './privacy/menu';
@@ -233,7 +236,10 @@ export class Browser {
       this.downloads.attach(ses);
       this.watchServiceWorkers(ses, workspaceId);
       ses.setDisplayMediaRequestHandler((request, callback) => { void this.handleDisplayMedia(request, callback); });
-      this.sessionsReady.set(workspaceId, this.restoreCookies(ses, workspaceId));
+      const ready = this.restoreCookies(ses, workspaceId);
+      this.sessionsReady.set(workspaceId, ready);
+      // O que ficou de sites "apagar ao fechar" (o Apollo caiu antes de apagar): sem esperar.
+      void ready.then(() => this.siteCleaner.sweep(workspaceId, true)).catch(() => {});
     }
     return ses;
   }
@@ -247,6 +253,17 @@ export class Browser {
     const n = await restoreSessionCookies(ses, data, this.cipher).catch(() => 0);
     if (n) console.log(`[apollo] ${n} cookies de sessão restaurados (workspace ${workspaceId})`);
   }
+
+  /** Apagar ao fechar: o Apollo está fechando, então todos os sites marcados são apagados. */
+  async clearSitesOnQuit(): Promise<void> {
+    await Promise.all([...this.sessionsReady.keys()].map((ws) => this.siteCleaner.sweep(ws, false).catch(() => [])));
+  }
+
+  readonly siteCleaner = new SiteDataCleaner({
+    shouldClear: (ws, site) => this.privacyFor(ws, site, null).toggles.clearOnClose,
+    openSites: (ws) => new Set(this.store.listTabs(ws).map((t) => siteOf(t.url)).filter((s): s is string => Boolean(s))),
+    session: (ws) => (this.sessionsReady.has(ws) && this.store.getWorkspace(ws) ? session.fromPartition(this.partitionOf(ws)) : null),
+  });
 
   /** Salva os cookies de sessão de todos os workspaces abertos nesta execução. */
   async saveSessionCookies(): Promise<void> {
@@ -409,6 +426,10 @@ export class Browser {
       // Código-fonte: o evento traz a URL de dentro; a aba guarda "view-source:…" (senão,
       // ao restaurar ou acordar da hibernação, abriria a página em vez do código).
       const shown = wc.getURL();
+      this.httpsUpgrades.navigated(tabId, url);
+      // Apagar ao fechar: o site passa a ter dados; o que a aba deixou para trás é conferido.
+      this.siteCleaner.touch(workspaceId, url);
+      this.siteCleaner.schedule(workspaceId);
       this.applyZoom(wc, workspaceId, url);
       this.visit(workspaceId, url, '');
       if (shown.startsWith('view-source:')) update({ url: shown, title: shown });
@@ -442,7 +463,17 @@ export class Browser {
 
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
-      if (!isMainFrame || code === -3 /* ERR_ABORTED */) return;
+      if (!isMainFrame) return;
+      // Só HTTPS: o site não tem versão segura (ou voltou para http): aviso com "continuar".
+      const httpUrl = this.httpsWarn.get(tabId);
+      this.httpsWarn.delete(tabId);
+      const warning = httpUrl ? httpsWarningUrl(httpUrl) : this.httpsUpgrades.failed(tabId, validatedURL, code);
+      if (warning) {
+        update({ url: new URL(warning).searchParams.get('url')!, title: 'Site sem conexão segura' });
+        wc.loadURL(warning).catch(() => {});
+        return;
+      }
+      if (code === -3 /* ERR_ABORTED */) return;
       update({ url: validatedURL, title: 'Erro ao carregar' });
       const q = new URLSearchParams({ url: validatedURL, code: String(code), desc: description });
       wc.loadURL(`apollo://error/?${q}`).catch(() => {});
@@ -511,6 +542,8 @@ export class Browser {
       this.tabByWebContents.delete(wcId);
       this.views.delete(tabId);
       this.passkeys.cancelTab(tabId);
+      this.httpsUpgrades.forget(tabId);
+      this.httpsWarn.delete(tabId);
       this.loading.delete(tabId);
       this.playing.delete(tabId);
       this.push();
@@ -1471,6 +1504,21 @@ export class Browser {
   }
 
   /** Estado das notificações para a página que está carregando (aba ou painel). */
+  /**
+   * Impressão digital: semente do ruído para a página (aba ou painel), ou null se a proteção
+   * está desligada para o site. Muda por site e a cada vez que o Apollo abre.
+   */
+  fingerprintSeed(wc: WebContents, url: string): number | null {
+    const site = siteOf(url);
+    const tabId = this.tabIdOf(wc);
+    const panelId = tabId ? null : this.panelIdOf(wc);
+    const ws = tabId ? this.store.getTab(tabId)?.workspaceId : panelId ? this.store.getPanel(panelId)?.workspaceId : undefined;
+    if (!site || !ws || !this.privacyFor(ws, site, tabId).toggles.fingerprinting) return null;
+    return nodeCrypto.createHmac('sha256', this.fingerprintKey).update(`${ws}\n${site}`).digest().readUInt32LE(0);
+  }
+
+  private readonly fingerprintKey = nodeCrypto.randomBytes(32);
+
   notificationState(wc: WebContents, url: string): 'ask' | 'allow' | 'deny' | null {
     const origin = originOf(url);
     const tabId = this.tabIdOf(wc);
@@ -1767,6 +1815,7 @@ export class Browser {
       if (this.closedTabs.length > MAX_CLOSED_TABS) this.closedTabs.shift();
     }
     this.store.deleteTab(tabId);
+    this.siteCleaner.schedule(tab.workspaceId);
 
     const ws = this.store.getWorkspace(tab.workspaceId)!;
     if (ws.activeTabId === tabId) {
@@ -2505,6 +2554,15 @@ export class Browser {
 
   setVaultProvider(p: VaultProvider): void {
     this.vaultProvider = p;
+  }
+
+  /** Só HTTPS: endereços trocados para https e os liberados pelo usuário, por aba. */
+  readonly httpsUpgrades = new HttpsUpgrades();
+  /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
+  private readonly httpsWarn = new Map<string, string>();
+
+  onHttpsWarn(ctx: RequestContext, httpUrl: string): void {
+    if (ctx.tabId) this.httpsWarn.set(ctx.tabId, httpUrl);
   }
 
   /** Passkeys pelo Bitwarden: pedidos das abas à espera da escolha. */

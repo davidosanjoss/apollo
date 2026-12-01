@@ -6,10 +6,19 @@ import type { PrivacyFeature, PrivacyLevel, PrivacyToggles } from '../../shared/
 
 export type Overrides = Partial<PrivacyToggles>;
 
-export const DEFAULT_TOGGLES: PrivacyToggles = { ads: true, trackers: true, thirdPartyCookies: true, urlCleaning: true };
+export const DEFAULT_TOGGLES: PrivacyToggles = {
+  ads: true, trackers: true, thirdPartyCookies: true, urlCleaning: true, httpsOnly: true, fingerprinting: true,
+  // Apagar cookies e dados do site quando a última aba dele fecha: só nos sites escolhidos.
+  clearOnClose: false,
+};
 
-/** Pausar a proteção numa aba: tudo desligado. */
-export const ALL_OFF: PrivacyToggles = { ads: false, trackers: false, thirdPartyCookies: false, urlCleaning: false };
+/**
+ * Pausar a proteção numa aba: tudo desligado. "Apagar ao fechar" não é proteção da página
+ * (é do site no workspace) e fica de fora: pausar uma aba não deve guardar os dados do site.
+ */
+export const ALL_OFF: Overrides = {
+  ads: false, trackers: false, thirdPartyCookies: false, urlCleaning: false, httpsOnly: false, fingerprinting: false,
+};
 
 export interface Layers {
   global: Overrides;

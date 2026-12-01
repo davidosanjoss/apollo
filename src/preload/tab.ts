@@ -6,8 +6,15 @@ import { fillLogin, fillNewPassword } from './fill';
 import { fillOtp, watchOtpField } from './otp';
 import { watchLogins } from './capture';
 import { NOTIFICATION_CLICK_EVENT, notificationShim } from './notifications';
+import { fingerprintShim } from './fingerprint';
 import { WEBAUTHN_CANCEL, WEBAUTHN_REQUEST, WEBAUTHN_RESPONSE, webauthnShim } from './webauthn';
 import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
+
+// Proteção contra impressão digital (ver ./fingerprint): antes de qualquer script do site.
+if (window === window.top && /^https?:/.test(location.href)) {
+  const seed = ipcRenderer.sendSync('apollo:fingerprint') as number | null;
+  if (typeof seed === 'number') void webFrame.executeJavaScript(fingerprintShim(seed)).catch(() => {});
+}
 
 // Atalhos que a página recebe primeiro (Ctrl+R, Ctrl+F, Ctrl+K…): se ela não usou a tecla,
 // o Apollo age. Ouvimos depois dela (bolha no window) e só teclas de verdade (isTrusted):

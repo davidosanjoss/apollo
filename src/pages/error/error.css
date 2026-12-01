@@ -9,3 +9,7 @@ h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
 #host { margin: 0 0 4px; font-weight: 600; word-break: break-all; }
 #detail { margin: 0 0 24px; color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
 button { border: 0; border-radius: 8px; padding: 9px 16px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+#detail.text { font-family: inherit; font-size: 14px; line-height: 1.5; }
+button.secondary { background: transparent; color: var(--muted); margin-left: 8px; }
+button.secondary:hover { color: var(--text); text-decoration: underline; }
+[hidden] { display: none !important; }

@@ -6,8 +6,11 @@ const layers = (over: Partial<Layers> = {}): Layers => ({ global: {}, workspace:
 describe('resolve (camadas)', () => {
   it('sem regras: padrão do Apollo (tudo bloqueado)', () => {
     expect(resolve(layers())).toEqual({ toggles: DEFAULT_TOGGLES,
-      source: { ads: 'default', trackers: 'default', thirdPartyCookies: 'default', urlCleaning: 'default' } });
-    expect(DEFAULT_TOGGLES).toEqual({ ads: true, trackers: true, thirdPartyCookies: true, urlCleaning: true });
+      source: { ads: 'default', trackers: 'default', thirdPartyCookies: 'default', urlCleaning: 'default', httpsOnly: 'default',
+        fingerprinting: 'default', clearOnClose: 'default' } });
+    // Só HTTPS e impressão digital ligados por padrão; apagar ao fechar, só nos sites escolhidos.
+    expect(DEFAULT_TOGGLES).toEqual({ ads: true, trackers: true, thirdPartyCookies: true, urlCleaning: true, httpsOnly: true,
+      fingerprinting: true, clearOnClose: false });
   });
 
   it('a camada mais específica vence, por interruptor', () => {

@@ -10,11 +10,15 @@ const QUICK: [PrivacyFeature, string][] = [
 const MORE: [PrivacyFeature, string][] = [
   ['thirdPartyCookies', 'Bloquear cookies de terceiros'],
   ['urlCleaning', 'Limpar rastreio dos links'],
+  ['httpsOnly', 'Só conexões seguras (HTTPS)'],
+  ['fingerprinting', 'Proteção contra impressão digital'],
 ];
+
+const CLEAR: [PrivacyFeature, string] = ['clearOnClose', 'Apagar dados deste site ao fechar'];
 
 export function privacyMenu(p: SitePrivacy): MenuModelItem[] {
   const { ads, trackers } = p.blocked;
-  const hasOverride = [...QUICK, ...MORE].some(([f]) => p.siteRules[f] !== null);
+  const hasOverride = [...QUICK, ...MORE, CLEAR].some(([f]) => p.siteRules[f] !== null);
   // Marcar/desmarcar grava uma regra do domínio (neste workspace) com o valor oposto ao atual.
   const toggle = ([feature, label]: [PrivacyFeature, string]): MenuModelItem => ({
     kind: 'check',
@@ -30,6 +34,8 @@ export function privacyMenu(p: SitePrivacy): MenuModelItem[] {
     ...QUICK.map(toggle),
     // Antes ficavam no painel do site (⚙), que agora é só de permissões.
     { kind: 'submenu', label: 'Mais proteções', items: MORE.map(toggle) },
+    // Do site no workspace, não da página: vale mesmo com a proteção pausada nesta aba.
+    { ...toggle(CLEAR), label: CLEAR[1], enabled: true } as MenuModelItem,
     { kind: 'separator' },
     { kind: 'action', label: 'Usar o padrão neste site', enabled: hasOverride, command: { type: 'privacy:reset-site' } },
     { kind: 'check', label: 'Pausar proteção nesta aba', checked: p.tabPaused, enabled: true,
