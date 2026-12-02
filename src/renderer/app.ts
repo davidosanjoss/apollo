@@ -121,6 +121,8 @@ function render(): void {
   renderScreenPicker(s);
   renderPasskey(s);
   renderProxyTest(s);
+  renderReading(s);
+  renderQr(s);
   renderTotpSetup(s);
   renderPalette();
 }
@@ -1103,6 +1105,85 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
 }
 
 
+// ------------------------------------------------------------ ler depois
+
+const readingDialog = $<HTMLDialogElement>('#reading-dialog');
+let readingKey = '';
+
+/** "há 3 dias" (aproximado, como as listas de leitura costumam mostrar). */
+function ago(ms: number): string {
+  const min = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'ontem' : `há ${d} dias`;
+}
+
+function renderReading(s: UiState): void {
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  const btn = $('#reading-btn');
+  btn.hidden = !tab || !/^https?:/i.test(tab.url);
+  btn.classList.toggle('on', s.readingSaved);
+  btn.title = s.readingSaved ? 'Na lista "Ler depois" — clique para tirar' : 'Ler depois (guardar na lista de leitura)';
+  const unread = s.readingList.filter((i) => i.readAt === null);
+  const badge = $('#reading-unread');
+  badge.hidden = !unread.length;
+  badge.textContent = unread.length > 99 ? '99+' : String(unread.length);
+  $('#reading-list-btn').classList.toggle('on', readingDialog.open);
+  if (!readingDialog.open) return;
+  const key = JSON.stringify(s.readingList);
+  if (key === readingKey) return; // não redesenha à toa (não perde cliques)
+  readingKey = key;
+  const row = (i: (typeof s.readingList)[number]) => {
+    const li = el('li', { className: 'item' });
+    li.dataset.readingId = i.id;
+    const open = el('button', { type: 'button', className: 'open', title: i.url });
+    open.append(el('span', { className: 't', textContent: i.title }),
+      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}` }));
+    open.onclick = () => { send({ type: 'reading:open', itemId: i.id }); readingDialog.close(); };
+    const mark = el('button', { type: 'button', className: 'icon-btn mark', textContent: i.readAt ? '↺' : '✓',
+      title: i.readAt ? 'Marcar como não lido' : 'Marcar como lido' });
+    mark.onclick = () => send({ type: 'reading:mark', itemId: i.id, read: !i.readAt });
+    const del = el('button', { type: 'button', className: 'icon-btn remove', textContent: '🗑', title: 'Tirar da lista' });
+    del.onclick = () => send({ type: 'reading:remove', itemId: i.id });
+    li.append(open, mark, del);
+    return li;
+  };
+  const read = s.readingList.filter((i) => i.readAt !== null);
+  $('#reading-list').replaceChildren(...(unread.length ? unread.map(row)
+    : [el('li', { className: 'empty', textContent: 'Nada para ler. Use o marcador na barra de endereço (ou "Ler depois" no botão direito de um link).' })]));
+  $('#reading-read-box').hidden = !read.length;
+  $('#reading-read-title').textContent = `Lidos (${read.length})`;
+  $('#reading-read').replaceChildren(...read.map(row));
+}
+function openReadingList(): void {
+  for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+  readingKey = '';
+  readingDialog.showModal();
+  if (state) renderReading(state);
+}
+$('#reading-btn').onclick = () => send({ type: 'reading:toggle' });
+$('#reading-list-btn').onclick = () => (readingDialog.open ? readingDialog.close() : openReadingList());
+readingDialog.addEventListener('close', () => $('#reading-list-btn').classList.remove('on'));
+
+// ------------------------------------------------------------ QR code do endereço
+
+const qrDialog = $<HTMLDialogElement>('#qr-dialog');
+function renderQr(s: UiState): void {
+  if (!s.qr) { if (qrDialog.open) qrDialog.close(); return; }
+  const src = `data:image/svg+xml;base64,${btoa(s.qr.svg)}`;
+  if ($<HTMLImageElement>('#qr-img').src !== src) $<HTMLImageElement>('#qr-img').src = src;
+  $('#qr-url').textContent = s.qr.url;
+  if (!qrDialog.open) {
+    for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    qrDialog.showModal();
+  }
+}
+qrDialog.addEventListener('close', () => { if (state?.qr) send({ type: 'qr:close' }); });
+$('#qr-copy').onclick = () => { if (state?.qr) void navigator.clipboard.writeText(state.qr.url); };
+
 // --- proxy do workspace (só ao editar)
 
 const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
@@ -1954,6 +2035,7 @@ function runPalette(index: number): void {
   else if (a.action === 'bookmark') bookmarkCurrent();
   else if (a.action === 'bookmarks-manager') openBookmarkManager();
   else if (a.action === 'history') openHistory();
+  else if (a.action === 'reading') openReadingList();
   else openWorkspaceDialog();
 }
 

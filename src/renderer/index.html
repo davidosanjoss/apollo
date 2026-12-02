@@ -34,6 +34,7 @@
       <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
       <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
       <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
+      <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
       <button id="bookmark-btn" class="icon-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden>☆</button>
     </nav>
 
@@ -313,6 +314,7 @@
         <span class="spacer"></span>
         <!-- Ferramentas (rodapé da barra direita) -->
         <button id="palette-btn" class="rail-btn tool" title="Buscar abas e comandos (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <button id="reading-list-btn" class="rail-btn tool" title="Ler depois"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="reading-unread" class="badge" hidden></span></button>
         <button id="history-btn" class="rail-btn tool" title="Histórico (Ctrl+H)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button>
         <button id="downloads-btn" class="rail-btn tool" title="Downloads"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
         <button id="memory-btn" class="rail-btn tool" title="Monitor de memória (Shift+Esc)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1.5"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg></button>
@@ -465,6 +467,36 @@
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
         <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar a barra (Ctrl+Shift+B)</label>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="reading-dialog">
+    <form method="dialog">
+      <h2>Ler depois</h2>
+      <p class="hint">Páginas guardadas para ler depois neste workspace (separadas dos favoritos). Abrir pela lista marca como lida.</p>
+      <ul id="reading-list"></ul>
+      <details id="reading-read-box" hidden>
+        <summary id="reading-read-title">Lidos</summary>
+        <ul id="reading-read"></ul>
+      </details>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="qr-dialog">
+    <form method="dialog">
+      <h2>Abrir no celular</h2>
+      <p class="hint">Aponte a câmera do celular para o código.</p>
+      <img id="qr-img" alt="QR code do endereço">
+      <p id="qr-url"></p>
+      <div class="dialog-actions">
+        <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>

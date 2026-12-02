@@ -3,7 +3,7 @@ import type { UiCommand, UiState } from '../shared/types';
 
 export type PaletteAction =
   | { kind: 'command'; command: UiCommand }
-  | { kind: 'ui'; action: 'settings' | 'vault' | 'new-workspace' | 'modules' | 'bookmark' | 'bookmarks-manager' | 'history' };
+  | { kind: 'ui'; action: 'settings' | 'vault' | 'new-workspace' | 'modules' | 'bookmark' | 'bookmarks-manager' | 'history' | 'reading' };
 
 export interface PaletteItem {
   id: string;
@@ -127,6 +127,12 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('bookmark', s.activeBookmarkId ? 'Editar o favorito desta página' : 'Adicionar esta página aos favoritos',
       { kind: 'ui', action: 'bookmark' }, 'Ctrl+D');
   }
+  if (active && /^https?:/i.test(active.url)) {
+    a('read-later', s.readingSaved ? 'Tirar da lista "Ler depois"' : 'Ler depois (guardar esta página)', cmd({ type: 'reading:toggle' }));
+    a('qr', 'QR code desta página (abrir no celular)', cmd({ type: 'qr:show' }));
+  }
+  if (s.darkSite) a('dark', s.darkSite.on ? `Desligar o modo escuro em ${s.darkSite.site}` : `Modo escuro em ${s.darkSite.site}`, cmd({ type: 'dark:toggle' }));
+  a('reading-list', 'Lista "Ler depois"', { kind: 'ui', action: 'reading' });
   a('fullscreen', s.fullscreen === 'window' ? 'Sair da tela cheia' : 'Tela cheia', cmd({ type: 'view:fullscreen' }), 'F11');
   if (active && s.split && (s.split.a === active.id || s.split.b === active.id)) {
     a('split-swap', 'Tela dividida: trocar os lados', cmd({ type: 'split:swap' }));

@@ -20,6 +20,16 @@ export interface WorkspaceInfo {
   proxy: (ProxySettings & { hasPassword: boolean }) | null;
 }
 
+/** Item da lista "Ler depois" (separada dos favoritos; por workspace). */
+export interface ReadingItem {
+  id: string;
+  url: string;
+  title: string;
+  addedAt: number;
+  /** Quando foi aberto pela lista (null = ainda não lido). */
+  readAt: number | null;
+}
+
 /** Proxy por workspace: "direct" = sem proxy; os outros, um servidor fixo. */
 export type ProxyScheme = 'direct' | 'http' | 'https' | 'socks5';
 export interface ProxySettings {
@@ -283,6 +293,14 @@ export interface UiState {
   totpSetup: TotpSetupInfo | null;
   /** Resultado do "Testar" do proxy (diálogo do workspace). */
   proxyTest: ProxyTestInfo | null;
+  /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
+  readingList: ReadingItem[];
+  /** A página da aba ativa está na lista "Ler depois". */
+  readingSaved: boolean;
+  /** Modo escuro forçado no site da aba ativa (null = página que não é site). */
+  darkSite: { site: string; on: boolean } | null;
+  /** QR code do endereço da aba ativa (diálogo aberto), em SVG. */
+  qr: { url: string; svg: string } | null;
   /** Favoritos e pastas do workspace ativo, em ordem (cada nível pela posição). */
   bookmarks: BookmarkInfo[];
   /** Importar favoritos: navegadores encontrados (null = ainda não procurou) e o último resultado. */
@@ -577,6 +595,13 @@ export type UiCommand =
   | { type: 'workspace:create'; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; temporary?: boolean; icon?: string | null }
   | { type: 'workspace:proxy'; workspaceId: string; proxy: ProxySettings | null; password?: string | null }
   | { type: 'workspace:proxy-test'; workspaceId: string }
+  | { type: 'reading:toggle' }
+  | { type: 'reading:open'; itemId: string }
+  | { type: 'reading:remove'; itemId: string }
+  | { type: 'reading:mark'; itemId: string; read: boolean }
+  | { type: 'dark:toggle' }
+  | { type: 'qr:show' }
+  | { type: 'qr:close' }
   | { type: 'workspace:update'; workspaceId: string; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; icon?: string | null }
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }

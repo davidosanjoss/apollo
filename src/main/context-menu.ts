@@ -22,6 +22,8 @@ export interface ContextState {
   canGoForward: boolean;
   /** Cofre do Bitwarden desbloqueado. */
   vaultUnlocked: boolean;
+  /** Modo escuro forçado no site da página (null = não é um site: página interna). */
+  darkOn?: boolean | null;
 }
 
 export type ContextAction =
@@ -38,7 +40,10 @@ export type ContextAction =
   | { kind: 'print' }
   | { kind: 'pip' }
   | { kind: 'inspect' }
-  | { kind: 'vault'; op: 'autofill' | 'generate' };
+  | { kind: 'vault'; op: 'autofill' | 'generate' }
+  | { kind: 'read-later'; url: string; title: string }
+  | { kind: 'dark' }
+  | { kind: 'qr' };
 
 export type ContextItem =
   | { type: 'item'; label: string; action: ContextAction; enabled?: boolean }
@@ -68,6 +73,7 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
     groups.push([
       item('Abrir link em nova aba', { kind: 'open-link', url: p.linkURL, background: false }),
       item('Abrir link em segundo plano', { kind: 'open-link', url: p.linkURL, background: true }),
+      ...(/^https?:/i.test(p.linkURL) ? [item('Ler depois', { kind: 'read-later', url: p.linkURL, title: p.linkText.trim() })] : []),
       item('Copiar endereço do link', { kind: 'copy-text', text: p.linkURL }),
       ...(p.linkText.trim() && !p.selectionText ? [item('Copiar texto do link', { kind: 'copy-text', text: p.linkText.trim() })] : []),
       item('Salvar link como…', { kind: 'save-url', url: p.linkURL }),
@@ -128,6 +134,10 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
       item('Avançar', { kind: 'nav', op: 'forward' }, s.canGoForward),
       item('Recarregar', { kind: 'nav', op: 'reload' }),
     ], [
+      ...(typeof s.darkOn === 'boolean' ? [
+        item(s.darkOn ? 'Desligar o modo escuro neste site' : 'Modo escuro neste site', { kind: 'dark' }),
+        item('QR code desta página (abrir no celular)', { kind: 'qr' }),
+      ] : []),
       item('Imprimir…', { kind: 'print' }),
       item('Ver código-fonte', { kind: 'view-source' }),
     ]);

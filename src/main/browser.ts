@@ -12,6 +12,10 @@ import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
+import QRCode from 'qrcode';
+
+/** Título de reserva para "Ler depois" (página sem título): o host. */
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 
 /** Só quando o usuário clica em "Testar": devolve o IP e o país vistos pelos sites. */
 const PROXY_TEST_URL = process.env.APOLLO_TEST_PROXY_TEST_URL || 'https://www.cloudflare.com/cdn-cgi/trace';
@@ -1992,6 +1996,80 @@ export class Browser {
     this.push();
   }
 
+  // ------------------------------------------------------------ ler depois
+
+  /** Botão da barra de endereço: põe a página na lista (ou tira, se já está). */
+  toggleReading(): void {
+    const tab = this.activeTab();
+    if (!tab || !/^https?:/i.test(tab.url)) return;
+    const found = this.store.readingByUrl(tab.workspaceId, tab.url);
+    if (found) this.store.removeReading(found.id);
+    else this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+    this.push();
+  }
+
+  /** "Ler depois" no botão direito de um link: entra na lista do workspace da aba. */
+  addReading(workspaceId: string, url: string, title: string): void {
+    if (!/^https?:/i.test(url) || url.length > 8192) return;
+    this.store.addReading(newId(), workspaceId, url, (title.trim() || hostOf(url)).slice(0, 300));
+    this.push();
+  }
+
+  /** Abre pela lista: na aba atual se for a página inicial, senão numa aba nova; marca como lido. */
+  openReading(itemId: string): void {
+    const ws = this.store.readingWorkspace(itemId);
+    const item = ws ? this.store.listReading(ws).find((i) => i.id === itemId) : null;
+    if (!ws || !item || ws !== this.activeWorkspaceId) return;
+    this.store.markReading(itemId, true);
+    const tab = this.activeTab();
+    if (tab && isHomeUrl(tab.url)) this.navigate(item.url);
+    else this.createTab(ws, item.url, { activate: true });
+    this.push();
+  }
+
+  private readingItemOfActive(itemId: string): boolean {
+    return this.store.readingWorkspace(itemId) === this.activeWorkspaceId;
+  }
+
+  // ------------------------------------------------------------ modo escuro forçado
+
+  private darkSites: Set<string> | null = null;
+  private darkSet(): Set<string> {
+    this.darkSites ??= new Set(this.store.listDarkSites());
+    return this.darkSites;
+  }
+
+  /** O site da página está com o modo escuro forçado? (o preload pergunta antes de desenhar) */
+  isDarkPage(url: string): boolean {
+    const site = siteOf(url);
+    return Boolean(site && this.darkSet().has(site));
+  }
+
+  /** Liga/desliga o modo escuro no site da aba ativa; vale na hora em todas as abas do site. */
+  toggleDark(url = this.activeTab()?.url): void {
+    const site = siteOf(url);
+    if (!site) return;
+    const on = !this.darkSet().has(site);
+    if (on) this.darkSet().add(site); else this.darkSet().delete(site);
+    this.store.setDarkSite(site, on);
+    for (const view of [...this.views.values(), ...this.panelViews.values()]) {
+      const wc = view.webContents;
+      if (!wc.isDestroyed() && siteOf(wc.getURL()) === site) wc.mainFrame.send('apollo:dark', on);
+    }
+    this.push();
+  }
+
+  // ------------------------------------------------------------ QR code do endereço
+
+  private qrState: { url: string; svg: string } | null = null;
+
+  async showQr(url = this.activeTab()?.url): Promise<void> {
+    if (!url || !/^https?:/i.test(url)) return;
+    const svg = await QRCode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, color: { dark: '#000000', light: '#ffffff' } });
+    this.qrState = { url, svg };
+    this.push();
+  }
+
   // ------------------------------------------------------------ organização (ordem, fixar, grupos)
 
   /** Aplica uma regra de ordem (tab-order.ts) às abas do workspace e grava. */
@@ -2121,6 +2199,7 @@ export class Browser {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
+      darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
     this.lastPageMenu = {
@@ -2164,6 +2243,9 @@ export class Browser {
       case 'pip': void this.togglePip(wc, tabId); break;
       case 'inspect': wc.inspectElement(params.x, params.y); break;
       case 'vault': if (a.op === 'autofill') this.autofill(); else this.generate(true); break;
+      case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
+      case 'dark': this.toggleDark(wc.getURL()); break;
+      case 'qr': void this.showQr(wc.getURL()); break;
     }
   }
 
@@ -2447,6 +2529,13 @@ export class Browser {
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
       case 'workspace:switch': this.switchWorkspace(cmd.workspaceId); break;
       case 'workspace:create': this.createWorkspace(cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.temporary, cmd.hiddenHibernateMin, cmd.icon); break;
+      case 'reading:toggle': this.toggleReading(); break;
+      case 'reading:open': this.openReading(cmd.itemId); break;
+      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.store.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
+      case 'dark:toggle': this.toggleDark(); break;
+      case 'qr:show': void this.showQr(); break;
+      case 'qr:close': this.qrState = null; this.push(); break;
       case 'workspace:proxy': void this.setWorkspaceProxy(cmd.workspaceId, cmd.proxy, cmd.password); break;
       case 'workspace:proxy-test': void this.testWorkspaceProxy(cmd.workspaceId); break;
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
@@ -3003,6 +3092,10 @@ export class Browser {
       screenPicker: this.screenRequest?.info ?? null,
       passkeyPrompt: this.passkeys.promptFor(this.activeTab()?.id ?? null),
       proxyTest: this.proxyTestState,
+      readingList: this.store.listReading(ws.id),
+      readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
+      darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),
+      qr: this.qrState,
       totpSetup: this.totpSetupState && this.totpSetupState.tabId === this.activeTab()?.id
         ? (({ tabId: _t, url: _u, secret: _s, ...info }) => info)(this.totpSetupState) : null,
       bookmarks: this.store.listBookmarks(ws.id).map(({ id, title, url, favicon, parentId, folder }) => ({ id, title, url, favicon, parentId, folder })),

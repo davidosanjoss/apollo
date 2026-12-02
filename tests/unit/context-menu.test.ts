@@ -19,8 +19,9 @@ describe('menu de contexto', () => {
 
   it('link: abrir (frente/fundo), copiar endereço e texto, salvar', () => {
     const m = buildContextMenu(info({ linkURL: 'https://a.com/x', linkText: ' Ir ' }), st);
-    expect(labels(m)).toEqual(['Abrir link em nova aba', 'Abrir link em segundo plano', 'Copiar endereço do link',
+    expect(labels(m)).toEqual(['Abrir link em nova aba', 'Abrir link em segundo plano', 'Ler depois', 'Copiar endereço do link',
       'Copiar texto do link', 'Salvar link como…', '—', 'Inspecionar']);
+    expect(find(m, 'Ler depois').action).toEqual({ kind: 'read-later', url: 'https://a.com/x', title: 'Ir' });
     expect(find(m, 'Abrir link em segundo plano').action).toEqual({ kind: 'open-link', url: 'https://a.com/x', background: true });
     expect(find(m, 'Copiar texto do link').action).toEqual({ kind: 'copy-text', text: 'Ir' });
   });
@@ -69,5 +70,18 @@ describe('menu de contexto', () => {
     expect(labels(buildContextMenu(info({ isEditable: true }), open))).toContain('Bitwarden: preencher login');
     expect(labels(buildContextMenu(info({ isEditable: true }), open))).not.toContain('Bitwarden: gerar senha aqui');
     expect(labels(buildContextMenu(info({ isEditable: true, formControlType: 'input-password' }), open))).toContain('Bitwarden: gerar senha aqui');
+  });
+});
+
+describe('ler depois, modo escuro e QR code', () => {
+  it('link que não é web (mailto:, javascript:) não vai para a lista', () => {
+    expect(labels(buildContextMenu(info({ linkURL: 'mailto:a@b.c', linkText: 'mail' }), st))).not.toContain('Ler depois');
+  });
+
+  it('página de um site: modo escuro (ligar/desligar) e QR code; página interna, não', () => {
+    expect(labels(buildContextMenu(info(), { ...st, darkOn: false }))).toEqual(['Voltar', 'Avançar', 'Recarregar', '—',
+      'Modo escuro neste site', 'QR code desta página (abrir no celular)', 'Imprimir…', 'Ver código-fonte', '—', 'Inspecionar']);
+    expect(find(buildContextMenu(info(), { ...st, darkOn: true }), 'Desligar o modo escuro neste site').action).toEqual({ kind: 'dark' });
+    expect(labels(buildContextMenu(info(), { ...st, darkOn: null }))).not.toContain('Modo escuro neste site');
   });
 });

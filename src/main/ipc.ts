@@ -64,6 +64,13 @@ export function parseCommand(raw: unknown): UiCommand | null {
       return str(c.workspaceId, 64) && (c.proxy === null || proxy) && okPassword
         ? ({ type: c.type, workspaceId: c.workspaceId, proxy, ...(c.password !== undefined ? { password: c.password } : {}) } as UiCommand) : null;
     }
+    case 'reading:toggle':
+    case 'dark:toggle':
+    case 'qr:show':
+    case 'qr:close': return { type: c.type } as UiCommand;
+    case 'reading:open':
+    case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
+    case 'reading:mark': return id(c.itemId) && typeof c.read === 'boolean' ? ({ type: c.type, itemId: c.itemId, read: c.read } as UiCommand) : null;
     case 'workspace:proxy-test': return str(c.workspaceId, 64) ? ({ type: c.type, workspaceId: c.workspaceId } as UiCommand) : null;
     case 'workspace:update':
       return str(c.workspaceId, 64) && str(c.name, 30) && (c.name as string).trim() && color(c.color) && str(c.home, 8192)

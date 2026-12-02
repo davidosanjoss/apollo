@@ -208,6 +208,15 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
       .then((c) => (c ? callback(c.username, c.password) : callback()))
       .catch(() => callback());
   });
+  // Modo escuro forçado: o site da página está marcado? (só o frame principal de uma página)
+  ipcMain.on('apollo:dark-state', (event) => {
+    try {
+      const frame = event.senderFrame;
+      event.returnValue = Boolean(frame && frame === event.sender.mainFrame && b.isPageWebContents(event.sender) && b.isDarkPage(frame.url));
+    } catch {
+      event.returnValue = false;
+    }
+  });
   // Impressão digital: semente do ruído (só o frame principal de uma aba ou painel).
   ipcMain.on('apollo:fingerprint', (event) => {
     try {

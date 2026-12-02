@@ -178,6 +178,18 @@ const MIGRATIONS: string[] = [
     secret       BLOB
   );
   `,
+  /* v15: lista "Ler depois" (por workspace) e sites com modo escuro forçado */ `
+  CREATE TABLE reading_list (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    url          TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    added_at     INTEGER NOT NULL,
+    read_at      INTEGER,
+    UNIQUE (workspace_id, url)
+  );
+  CREATE TABLE dark_sites (site TEXT PRIMARY KEY);
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

@@ -7,6 +7,7 @@ import { fillOtp, watchOtpField } from './otp';
 import { watchLogins } from './capture';
 import { NOTIFICATION_CLICK_EVENT, notificationShim } from './notifications';
 import { fingerprintShim } from './fingerprint';
+import { DARK_CSS } from './dark';
 import { WEBAUTHN_CANCEL, WEBAUTHN_REQUEST, WEBAUTHN_RESPONSE, webauthnShim } from './webauthn';
 import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
 
@@ -14,6 +15,18 @@ import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
 if (window === window.top && /^https?:/.test(location.href)) {
   const seed = ipcRenderer.sendSync('apollo:fingerprint') as number | null;
   if (typeof seed === 'number') void webFrame.executeJavaScript(fingerprintShim(seed)).catch(() => {});
+}
+
+// Modo escuro forçado no site (ver ./dark): já na criação do documento; liga/desliga na hora.
+if (window === window.top && /^https?:/.test(location.href)) {
+  let darkKey: string | null = null;
+  const setDark = (on: boolean) => {
+    // Origem "autor" (o padrão): o CSS de origem "user" o Electron não consegue remover depois.
+    if (on && !darkKey) darkKey = webFrame.insertCSS(DARK_CSS);
+    else if (!on && darkKey) { webFrame.removeInsertedCSS(darkKey); darkKey = null; }
+  };
+  setDark(ipcRenderer.sendSync('apollo:dark-state') === true);
+  ipcRenderer.on('apollo:dark', (_e, on: unknown) => setDark(on === true));
 }
 
 // Atalhos que a página recebe primeiro (Ctrl+R, Ctrl+F, Ctrl+K…): se ela não usou a tecla,

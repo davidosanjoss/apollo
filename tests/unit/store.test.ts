@@ -646,3 +646,43 @@ describe('importar árvore de favoritos', () => {
     expect(store.findBookmark('a', 'https://jira.x/')?.title).toBe('Jira');
   });
 });
+
+describe('ler depois', () => {
+  it('não lidos primeiro; adicionar de novo volta para não lido; separado por workspace e apagado com ele', () => {
+    ws('a'); ws('b');
+    store.addReading('r1', 'a', 'https://um.com/', 'Um');
+    store.addReading('r2', 'a', 'https://dois.com/', 'Dois');
+    store.addReading('r3', 'b', 'https://tres.com/', 'Três');
+    store.markReading('r2', true);
+    expect(store.listReading('a').map((i) => [i.title, i.readAt !== null])).toEqual([['Um', false], ['Dois', true]]);
+    store.addReading('outro-id', 'a', 'https://dois.com/', 'Dois de novo'); // mesma URL: não duplica
+    expect(store.listReading('a').map((i) => [i.id, i.title, i.readAt])).toEqual([['r2', 'Dois de novo', null], ['r1', 'Um', null]]);
+    expect(store.readingByUrl('a', 'https://um.com/')?.id).toBe('r1');
+    expect(store.readingWorkspace('r3')).toBe('b');
+    store.deleteWorkspace('a');
+    expect(store.listReading('a')).toEqual([]);
+    expect(store.listReading('b')).toHaveLength(1);
+  });
+});
+
+describe('proxy e modo escuro', () => {
+  it('proxy: senha mantida quando não informada; null volta ao sistema', () => {
+    ws('a');
+    const p = { scheme: 'http' as const, host: 'p.com', port: 3128, bypass: '', username: 'u' };
+    store.setProxy('a', p, Buffer.from('cifrada'));
+    store.setProxy('a', { ...p, port: 8080 });
+    expect(store.getProxy('a')).toEqual({ settings: { ...p, port: 8080 }, secret: Buffer.from('cifrada') });
+    store.setProxy('a', p, null);
+    expect(store.getProxy('a')?.secret).toBeNull();
+    store.setProxy('a', null);
+    expect(store.getProxy('a')).toBeNull();
+  });
+
+  it('sites com modo escuro forçado', () => {
+    store.setDarkSite('a.com', true);
+    store.setDarkSite('a.com', true);
+    store.setDarkSite('b.com', true);
+    store.setDarkSite('b.com', false);
+    expect(store.listDarkSites()).toEqual(['a.com']);
+  });
+});
