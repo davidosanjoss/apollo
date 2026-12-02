@@ -10,6 +10,7 @@ import { NetworkPipeline, gpcModule, type RequestContext } from './network';
 import { Blocker, blockerModule } from './privacy/blocker';
 import { parseFeatures } from './privacy/cosmetics';
 import { thirdPartyCookiesModule, urlCleaningModule } from './privacy/modules';
+import { httpsOnlyModule } from './privacy/https-only';
 import { DEFAULT_TOGGLES } from './privacy/rules';
 import { loadEngines, scheduleFilterUpdates } from './privacy/filters';
 import { registerApolloScheme, serveApolloScheme, UI_URL } from './protocol';
@@ -144,6 +145,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   const togglesFor = (ctx: RequestContext, firstParty: string | null) => browser?.privacyForRequest(ctx, firstParty) ?? DEFAULT_TOGGLES;
   const pipeline = new NetworkPipeline(
     [
+      // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
+      httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
       blockerModule(blocker, { togglesFor, onBlocked: (ctx, kind) => browser?.onBlocked(ctx, kind) }),
       thirdPartyCookiesModule(togglesFor),
@@ -197,6 +200,48 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   });
   ipcMain.handle('apollo:cosmetics-dom', (event, features) => { cosmeticsFor(event, features); });
 
+  // Proxy com senha: responde só ao pedido do PRÓPRIO proxy do workspace (nunca a sites).
+  app.on('login', (event, webContents, _details, authInfo, callback) => {
+    if (!authInfo.isProxy) return; // autenticação de site: o padrão do Chromium (cancela)
+    event.preventDefault();
+    void b.proxyCredentials(webContents, authInfo.host, authInfo.port)
+      .then((c) => (c ? callback(c.username, c.password) : callback()))
+      .catch(() => callback());
+  });
+  // Tradução local: só o frame principal de uma aba; textos com limite (a página é quem manda).
+  const fromTabMain = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
+    event.senderFrame === event.sender.mainFrame && b.isPageWebContents(event.sender);
+  ipcMain.on('apollo:page-lang', (event, lang: unknown, sample: unknown) => {
+    if (!fromTabMain(event) || typeof lang !== 'string' || typeof sample !== 'string') return;
+    b.onPageLang(event.sender, lang.slice(0, 35), sample.slice(0, 5000));
+  });
+  ipcMain.handle('apollo:translate-texts', (event, texts: unknown) => {
+    const ok = Array.isArray(texts) && texts.length <= 200 && texts.every((t) => typeof t === 'string' && t.length <= 10_000)
+      && (texts as string[]).reduce((n, t) => n + t.length, 0) <= 60_000;
+    if (!fromTabMain(event) || !ok) throw new Error('pedido inválido');
+    return b.translateTexts(event.sender, texts as string[]);
+  });
+  ipcMain.on('apollo:translate-done', (event, ok: unknown) => {
+    if (fromTabMain(event)) b.onTranslateDone(event.sender, ok === true);
+  });
+  // Modo escuro forçado: o site da página está marcado? (só o frame principal de uma página)
+  ipcMain.on('apollo:dark-state', (event) => {
+    try {
+      const frame = event.senderFrame;
+      event.returnValue = Boolean(frame && frame === event.sender.mainFrame && b.isPageWebContents(event.sender) && b.isDarkPage(frame.url));
+    } catch {
+      event.returnValue = false;
+    }
+  });
+  // Impressão digital: semente do ruído (só o frame principal de uma aba ou painel).
+  ipcMain.on('apollo:fingerprint', (event) => {
+    try {
+      const frame = event.senderFrame;
+      event.returnValue = frame && frame === event.sender.mainFrame ? b.fingerprintSeed(event.sender, frame.url) : null;
+    } catch {
+      event.returnValue = null;
+    }
+  });
   // Notificações: o que o site enxerga (só o frame principal de uma aba ou painel).
   ipcMain.on('apollo:notification-state', (event) => {
     try {
@@ -463,7 +508,8 @@ app.whenReady().then(async () => {
     if (saved) return;
     event.preventDefault();
     const timeout = new Promise((r) => setTimeout(r, 3000));
-    void Promise.race([browser.saveSessionCookies(), timeout]).finally(() => {
+    // Apagar ao fechar vem antes: cookies apagados não são guardados como cookies de sessão.
+    void Promise.race([browser.clearSitesOnQuit().then(() => browser.saveSessionCookies()), timeout]).finally(() => {
       saved = true;
       app.quit();
     });

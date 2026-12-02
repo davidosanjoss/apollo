@@ -2,8 +2,9 @@ import { fold } from '../shared/text';
 import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { PermissionDecision, PermissionKind, PrivacyFeature } from '../shared/types';
+import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings, ReadingItem } from '../shared/types';
 import type { Overrides } from './privacy/rules';
+import { parseProxySettings } from './proxy';
 import { parseHistory, sanitizeHistory, type TabHistory } from './history';
 import type { OrderTab } from './tab-order';
 import type { Customization } from './customizations';
@@ -244,7 +245,74 @@ export class Store {
     this.tx(() => {
       this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
       this.db.prepare('DELETE FROM privacy_rules WHERE workspace_id = ?').run(id);
+      this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(id);
+      this.db.prepare('DELETE FROM reading_list WHERE workspace_id = ?').run(id);
     });
+  }
+
+  // ------------------------------------------------------------ ler depois
+
+  /** Não lidos primeiro; dentro de cada parte, os mais novos no topo. */
+  listReading(workspaceId: string, limit = 500): ReadingItem[] {
+    return (this.db.prepare(`SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ?
+      ORDER BY read_at IS NOT NULL, COALESCE(read_at, added_at) DESC LIMIT ?`).all(workspaceId, limit) as Row[])
+      .map((r) => ({ id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null }));
+  }
+
+  readingByUrl(workspaceId: string, url: string): ReadingItem | null {
+    const r = this.db.prepare('SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ? AND url = ?').get(workspaceId, url) as Row | undefined;
+    return r ? { id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null } : null;
+  }
+
+  readingWorkspace(id: string): string | null {
+    return ((this.db.prepare('SELECT workspace_id FROM reading_list WHERE id = ?').get(id) as Row | undefined)?.workspace_id as string) ?? null;
+  }
+
+  /** Adiciona (ou, se já está, volta para "não lido" e para o topo). */
+  addReading(id: string, workspaceId: string, url: string, title: string): void {
+    this.db.prepare(`INSERT INTO reading_list(id, workspace_id, url, title, added_at, read_at) VALUES (?, ?, ?, ?, ?, NULL)
+      ON CONFLICT(workspace_id, url) DO UPDATE SET title = excluded.title, added_at = excluded.added_at, read_at = NULL`)
+      .run(id, workspaceId, url, title, Date.now());
+  }
+
+  removeReading(id: string): void {
+    this.db.prepare('DELETE FROM reading_list WHERE id = ?').run(id);
+  }
+
+  markReading(id: string, read: boolean): void {
+    this.db.prepare('UPDATE reading_list SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
+  }
+
+  // ------------------------------------------------------------ modo escuro forçado
+
+  listDarkSites(): string[] {
+    return (this.db.prepare('SELECT site FROM dark_sites').all() as Row[]).map((r) => r.site as string);
+  }
+
+  setDarkSite(site: string, on: boolean): void {
+    if (on) this.db.prepare('INSERT OR IGNORE INTO dark_sites(site) VALUES (?)').run(site);
+    else this.db.prepare('DELETE FROM dark_sites WHERE site = ?').run(site);
+  }
+
+  // ------------------------------------------------------------ proxy do workspace
+
+  getProxy(workspaceId: string): { settings: ProxySettings; secret: Buffer | null } | null {
+    const row = this.db.prepare('SELECT settings, secret FROM workspace_proxy WHERE workspace_id = ?').get(workspaceId) as Row | undefined;
+    if (!row) return null;
+    const settings = parseProxySettings(JSON.parse(row.settings as string));
+    return settings ? { settings, secret: row.secret ? Buffer.from(row.secret as Uint8Array) : null } : null;
+  }
+
+  /** null = volta ao proxy do sistema. `secret` undefined = mantém a senha guardada. */
+  setProxy(workspaceId: string, settings: ProxySettings | null, secret?: Buffer | null): void {
+    if (!settings) {
+      this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(workspaceId);
+      return;
+    }
+    this.db.prepare(`INSERT INTO workspace_proxy(workspace_id, settings, secret) VALUES (?, ?, ?)
+      ON CONFLICT(workspace_id) DO UPDATE SET settings = excluded.settings,
+        secret = CASE WHEN ? THEN excluded.secret ELSE workspace_proxy.secret END`)
+      .run(workspaceId, JSON.stringify(settings), secret ?? null, secret === undefined ? 0 : 1);
   }
 
   setActiveTab(workspaceId: string, tabId: string | null): void {

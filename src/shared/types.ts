@@ -16,6 +16,50 @@ export interface WorkspaceInfo {
   privacy: Record<PrivacyFeature, boolean | null>;
   /** Sessão só em memória; some ao fechar o Apollo. */
   temporary: boolean;
+  /** Proxy do workspace (null = o do sistema, como antes). A senha nunca vem para a UI. */
+  proxy: (ProxySettings & { hasPassword: boolean }) | null;
+}
+
+/** Tradução local da página (Bergamot, no computador). */
+export interface TranslateInfo {
+  from: string;
+  fromName: string;
+  to: string;
+  toName: string;
+  status: 'idle' | 'downloading' | 'translating' | 'translated' | 'error';
+  /** A baixar antes de traduzir (MB; 0 = modelos já no computador). */
+  downloadMb: number;
+  error: string | null;
+}
+
+/** Item da lista "Ler depois" (separada dos favoritos; por workspace). */
+export interface ReadingItem {
+  id: string;
+  url: string;
+  title: string;
+  addedAt: number;
+  /** Quando foi aberto pela lista (null = ainda não lido). */
+  readAt: number | null;
+}
+
+/** Proxy por workspace: "direct" = sem proxy; os outros, um servidor fixo. */
+export type ProxyScheme = 'direct' | 'http' | 'https' | 'socks5';
+export interface ProxySettings {
+  scheme: ProxyScheme;
+  host: string;
+  port: number;
+  /** Endereços que não passam pelo proxy (separados por vírgula: "*.empresa.com, 10.0.0.0/8"). */
+  bypass: string;
+  username: string;
+}
+
+/** Resultado do "Testar" do proxy (o IP e o país com que os sites veem você). */
+export interface ProxyTestInfo {
+  workspaceId: string;
+  status: 'testing' | 'ok' | 'error';
+  ip: string | null;
+  country: string | null;
+  error: string | null;
 }
 
 /** Opções de "hibernar abas inativas após" (minutos; 0 = nunca). */
@@ -147,7 +191,7 @@ export const MEMORY_LIMIT_OPTIONS_MB = [0, 1024, 2048, 3072, 4096, 6144, 8192] a
 
 // ------------------------------------------------------------ privacidade
 
-export type PrivacyFeature = 'ads' | 'trackers' | 'thirdPartyCookies' | 'urlCleaning';
+export type PrivacyFeature = 'ads' | 'trackers' | 'thirdPartyCookies' | 'urlCleaning' | 'httpsOnly' | 'fingerprinting' | 'clearOnClose';
 export type PrivacyToggles = Record<PrivacyFeature, boolean>;
 /** Camada de onde veio a decisão (default = padrão do Apollo). */
 export type PrivacyLevel = 'tab' | 'site' | 'workspace' | 'global' | 'default';
@@ -157,6 +201,9 @@ export const PRIVACY_LABELS: Record<PrivacyFeature, string> = {
   trackers: 'Bloquear rastreadores',
   thirdPartyCookies: 'Bloquear cookies de terceiros',
   urlCleaning: 'Limpar rastreio dos links',
+  httpsOnly: 'Só conexões seguras (HTTPS)',
+  fingerprinting: 'Proteção contra impressão digital',
+  clearOnClose: 'Apagar dados do site ao fechar',
 };
 
 /** Proteção do site da aba ativa (painel ⚙). */
@@ -216,6 +263,10 @@ export interface SettingsInfo {
   searchSuggest: boolean;
   /** Mostrar a barra de favoritos (Ctrl+Shift+B). */
   bookmarkBar: boolean;
+  /** Tradução local: idioma para o qual as páginas são traduzidas e espaço dos modelos baixados. */
+  translateTo: string;
+  translateLanguages: { code: string; name: string }[];
+  translateModelsMb: number;
 }
 
 export interface UiState {
@@ -256,6 +307,18 @@ export interface UiState {
   /** Pedido de passkey (entrar ou criar) da aba ativa, à espera da escolha. */
   passkeyPrompt: PasskeyPromptInfo | null;
   totpSetup: TotpSetupInfo | null;
+  /** Resultado do "Testar" do proxy (diálogo do workspace). */
+  proxyTest: ProxyTestInfo | null;
+  /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
+  readingList: ReadingItem[];
+  /** A página da aba ativa está na lista "Ler depois". */
+  readingSaved: boolean;
+  /** Modo escuro forçado no site da aba ativa (null = página que não é site). */
+  darkSite: { site: string; on: boolean } | null;
+  /** QR code do endereço da aba ativa (diálogo aberto), em SVG. */
+  qr: { url: string; svg: string } | null;
+  /** Tradução da página da aba ativa (null = mesma língua ou idioma sem modelo). */
+  translate: TranslateInfo | null;
   /** Favoritos e pastas do workspace ativo, em ordem (cada nível pela posição). */
   bookmarks: BookmarkInfo[];
   /** Importar favoritos: navegadores encontrados (null = ainda não procurou) e o último resultado. */
@@ -548,6 +611,19 @@ export type UiCommand =
   | { type: 'group:menu'; groupId: string; x: number; y: number }
   | { type: 'workspace:switch'; workspaceId: string }
   | { type: 'workspace:create'; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; temporary?: boolean; icon?: string | null }
+  | { type: 'workspace:proxy'; workspaceId: string; proxy: ProxySettings | null; password?: string | null }
+  | { type: 'workspace:proxy-test'; workspaceId: string }
+  | { type: 'reading:toggle' }
+  | { type: 'translate:page' }
+  | { type: 'translate:restore' }
+  | { type: 'translate:delete-models' }
+  | { type: 'settings:translate-to'; lang: string }
+  | { type: 'reading:open'; itemId: string }
+  | { type: 'reading:remove'; itemId: string }
+  | { type: 'reading:mark'; itemId: string; read: boolean }
+  | { type: 'dark:toggle' }
+  | { type: 'qr:show' }
+  | { type: 'qr:close' }
   | { type: 'workspace:update'; workspaceId: string; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; icon?: string | null }
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }

@@ -1,3 +1,4 @@
+import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
@@ -8,6 +9,27 @@ import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
 import { memoryBreakdown, parseSmapsRollup } from './memory';
+import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
+import { SiteDataCleaner } from './privacy/clear-on-close';
+import { isSameProxy, parseTrace, proxyConfig } from './proxy';
+import QRCode from 'qrcode';
+import { detectLanguage } from './translate/detect';
+import { TranslationEngine } from './translate/engine';
+import { LANGUAGE_NAMES, cachedBytes, missingBytes, route } from './translate/models';
+
+/** Título de reserva para "Ler depois" (página sem título): o host. */
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+
+/** Só quando o usuário clica em "Testar": devolve o IP e o país vistos pelos sites. */
+const PROXY_TEST_URL = process.env.APOLLO_TEST_PROXY_TEST_URL || 'https://www.cloudflare.com/cdn-cgi/trace';
+
+function proxyErrorText(msg: string): string {
+  if (/PROXY_CONNECTION_FAILED|CONNECTION_REFUSED/.test(msg)) return 'Não foi possível conectar ao proxy (endereço ou porta errados, ou ele está desligado).';
+  if (/NAME_NOT_RESOLVED/.test(msg)) return 'O endereço do proxy não existe.';
+  if (/TUNNEL_CONNECTION_FAILED|SOCKS/.test(msg)) return 'O proxy não conseguiu abrir a conexão.';
+  if (/PROXY_AUTH|407/.test(msg)) return 'O proxy recusou o usuário e a senha.';
+  return `Falhou: ${msg}`;
+}
 import { ALL_OFF, DEFAULT_TOGGLES, resolve as resolvePrivacy, siteOf, type Overrides, type Resolved } from './privacy/rules';
 import type { BlockKind } from './privacy/blocker';
 import { privacyMenu } from './privacy/menu';
@@ -78,7 +100,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -139,7 +161,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -233,7 +255,12 @@ export class Browser {
       this.downloads.attach(ses);
       this.watchServiceWorkers(ses, workspaceId);
       ses.setDisplayMediaRequestHandler((request, callback) => { void this.handleDisplayMedia(request, callback); });
-      this.sessionsReady.set(workspaceId, this.restoreCookies(ses, workspaceId));
+      // Proxy antes de qualquer carga: nada sai pelo caminho errado.
+      const ready = ses.setProxy(proxyConfig(this.store.getProxy(workspaceId)?.settings ?? null)).catch(() => {})
+        .then(() => this.restoreCookies(ses, workspaceId));
+      this.sessionsReady.set(workspaceId, ready);
+      // O que ficou de sites "apagar ao fechar" (o Apollo caiu antes de apagar): sem esperar.
+      void ready.then(() => this.siteCleaner.sweep(workspaceId, true)).catch(() => {});
     }
     return ses;
   }
@@ -247,6 +274,107 @@ export class Browser {
     const n = await restoreSessionCookies(ses, data, this.cipher).catch(() => 0);
     if (n) console.log(`[apollo] ${n} cookies de sessão restaurados (workspace ${workspaceId})`);
   }
+
+  // ------------------------------------------------------------ proxy por workspace
+
+  private proxyTestState: ProxyTestInfo | null = null;
+  /** Tentativas de autenticação no proxy por workspace (senha errada não vira laço infinito). */
+  private readonly proxyAuthTries = new Map<string, { n: number; at: number }>();
+
+  /**
+   * Muda o proxy do workspace. `password`: string = nova senha, null = sem senha,
+   * undefined = mantém a guardada. Aplica na hora (conexões abertas são fechadas).
+   */
+  async setWorkspaceProxy(workspaceId: string, settings: ProxySettings | null, password?: string | null): Promise<void> {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    let secret: Buffer | null | undefined;
+    if (password === null || settings === null || settings.scheme === 'direct') secret = null;
+    else if (typeof password === 'string') secret = password && this.cipher ? await this.cipher.encrypt(password) : null;
+    this.store.setProxy(workspaceId, settings, secret);
+    this.proxyAuthTries.delete(workspaceId);
+    if (this.proxyTestState?.workspaceId === workspaceId) this.proxyTestState = null;
+    if (this.sessionsReady.has(workspaceId)) {
+      const ses = this.sessionFor(workspaceId);
+      await ses.setProxy(proxyConfig(settings)).catch(() => {});
+      // O Chromium guarda a senha que funcionou: sem limpar, uma senha nova (ou errada) nem é usada.
+      await ses.clearAuthCache().catch(() => {});
+      await ses.closeAllConnections().catch(() => {});
+      if (workspaceId === this.activeWorkspaceId) this.withActiveView((wc) => wc.reload());
+    }
+    this.push();
+  }
+
+  /** O proxy pediu usuário e senha: os do workspace da página (ou do proxy que pediu). */
+  async proxyCredentials(wc: WebContents | null, host: string, port: number): Promise<{ username: string; password: string } | null> {
+    let ws: string | undefined;
+    if (wc) {
+      const tabId = this.tabIdOf(wc);
+      const panelId = tabId ? null : this.panelIdOf(wc);
+      ws = tabId ? this.store.getTab(tabId)?.workspaceId : panelId ? this.store.getPanel(panelId)?.workspaceId : undefined;
+    }
+    // Sem página (service worker, downloads): o único workspace com esse proxy.
+    if (!ws) {
+      const same = this.store.listWorkspaces().filter((w) => isSameProxy(this.store.getProxy(w.id)?.settings ?? null, host, port));
+      if (same.length !== 1) return null;
+      ws = same[0].id;
+    }
+    const p = this.store.getProxy(ws);
+    if (!p || !isSameProxy(p.settings, host, port) || !p.secret || !this.cipher) return null;
+    const now = Date.now();
+    const t = this.proxyAuthTries.get(ws);
+    const tries = t && now - t.at < 30_000 ? t.n + 1 : 1;
+    this.proxyAuthTries.set(ws, { n: tries, at: now });
+    if (tries > 3) return null; // senha errada: o proxy recusa e a página mostra o erro
+    try {
+      return { username: p.settings.username, password: await this.cipher.decrypt(p.secret) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** "Testar": abre um endereço da Cloudflare pelo proxy do workspace e mostra o IP e o país. */
+  async testWorkspaceProxy(workspaceId: string): Promise<void> {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    this.proxyTestState = { workspaceId, status: 'testing', ip: null, country: null, error: null };
+    this.push();
+    const ses = this.sessionFor(workspaceId);
+    await this.sessionsReady.get(workspaceId);
+    const result = await new Promise<ProxyTestInfo>((resolve) => {
+      const done = (r: Partial<ProxyTestInfo>) => resolve({ workspaceId, status: 'error', ip: null, country: null, error: null, ...r });
+      const req = net.request({ url: PROXY_TEST_URL, session: ses, useSessionCookies: false, credentials: 'omit' });
+      const timer = setTimeout(() => { req.abort(); done({ error: 'O proxy não respondeu em 15 segundos.' }); }, 15_000);
+      req.on('login', (authInfo, callback) => {
+        if (!authInfo.isProxy) return callback();
+        void this.proxyCredentials(null, authInfo.host, authInfo.port).then((c) => (c ? callback(c.username, c.password) : callback()));
+      });
+      req.on('response', (res) => {
+        let body = '';
+        res.on('data', (chunk) => { if (body.length < 4096) body += chunk.toString(); });
+        res.on('end', () => {
+          clearTimeout(timer);
+          if (res.statusCode === 407) return done({ error: 'O proxy recusou o usuário e a senha.' });
+          if (res.statusCode !== 200) return done({ error: `Resposta inesperada (HTTP ${res.statusCode}).` });
+          done({ status: 'ok', ...parseTrace(body) });
+        });
+      });
+      req.on('error', (err) => { clearTimeout(timer); done({ error: proxyErrorText(err.message) }); });
+      req.end();
+    });
+    if (this.proxyTestState?.workspaceId !== workspaceId) return; // mudou o proxy no meio
+    this.proxyTestState = result;
+    this.push();
+  }
+
+  /** Apagar ao fechar: o Apollo está fechando, então todos os sites marcados são apagados. */
+  async clearSitesOnQuit(): Promise<void> {
+    await Promise.all([...this.sessionsReady.keys()].map((ws) => this.siteCleaner.sweep(ws, false).catch(() => [])));
+  }
+
+  readonly siteCleaner = new SiteDataCleaner({
+    shouldClear: (ws, site) => this.privacyFor(ws, site, null).toggles.clearOnClose,
+    openSites: (ws) => new Set(this.store.listTabs(ws).map((t) => siteOf(t.url)).filter((s): s is string => Boolean(s))),
+    session: (ws) => (this.sessionsReady.has(ws) && this.store.getWorkspace(ws) ? session.fromPartition(this.partitionOf(ws)) : null),
+  });
 
   /** Salva os cookies de sessão de todos os workspaces abertos nesta execução. */
   async saveSessionCookies(): Promise<void> {
@@ -409,6 +537,13 @@ export class Browser {
       // Código-fonte: o evento traz a URL de dentro; a aba guarda "view-source:…" (senão,
       // ao restaurar ou acordar da hibernação, abriria a página em vez do código).
       const shown = wc.getURL();
+      this.httpsUpgrades.navigated(tabId, url);
+      // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
+      this.pageLang.delete(tabId);
+      this.translations.delete(tabId);
+      // Apagar ao fechar: o site passa a ter dados; o que a aba deixou para trás é conferido.
+      this.siteCleaner.touch(workspaceId, url);
+      this.siteCleaner.schedule(workspaceId);
       this.applyZoom(wc, workspaceId, url);
       this.visit(workspaceId, url, '');
       if (shown.startsWith('view-source:')) update({ url: shown, title: shown });
@@ -442,7 +577,17 @@ export class Browser {
 
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
-      if (!isMainFrame || code === -3 /* ERR_ABORTED */) return;
+      if (!isMainFrame) return;
+      // Só HTTPS: o site não tem versão segura (ou voltou para http): aviso com "continuar".
+      const httpUrl = this.httpsWarn.get(tabId);
+      this.httpsWarn.delete(tabId);
+      const warning = httpUrl ? httpsWarningUrl(httpUrl) : this.httpsUpgrades.failed(tabId, validatedURL, code);
+      if (warning) {
+        update({ url: new URL(warning).searchParams.get('url')!, title: 'Site sem conexão segura' });
+        wc.loadURL(warning).catch(() => {});
+        return;
+      }
+      if (code === -3 /* ERR_ABORTED */) return;
       update({ url: validatedURL, title: 'Erro ao carregar' });
       const q = new URLSearchParams({ url: validatedURL, code: String(code), desc: description });
       wc.loadURL(`apollo://error/?${q}`).catch(() => {});
@@ -511,6 +656,10 @@ export class Browser {
       this.tabByWebContents.delete(wcId);
       this.views.delete(tabId);
       this.passkeys.cancelTab(tabId);
+      this.httpsUpgrades.forget(tabId);
+      this.pageLang.delete(tabId);
+      this.translations.delete(tabId);
+      this.httpsWarn.delete(tabId);
       this.loading.delete(tabId);
       this.playing.delete(tabId);
       this.push();
@@ -1471,6 +1620,21 @@ export class Browser {
   }
 
   /** Estado das notificações para a página que está carregando (aba ou painel). */
+  /**
+   * Impressão digital: semente do ruído para a página (aba ou painel), ou null se a proteção
+   * está desligada para o site. Muda por site e a cada vez que o Apollo abre.
+   */
+  fingerprintSeed(wc: WebContents, url: string): number | null {
+    const site = siteOf(url);
+    const tabId = this.tabIdOf(wc);
+    const panelId = tabId ? null : this.panelIdOf(wc);
+    const ws = tabId ? this.store.getTab(tabId)?.workspaceId : panelId ? this.store.getPanel(panelId)?.workspaceId : undefined;
+    if (!site || !ws || !this.privacyFor(ws, site, tabId).toggles.fingerprinting) return null;
+    return nodeCrypto.createHmac('sha256', this.fingerprintKey).update(`${ws}\n${site}`).digest().readUInt32LE(0);
+  }
+
+  private readonly fingerprintKey = nodeCrypto.randomBytes(32);
+
   notificationState(wc: WebContents, url: string): 'ask' | 'allow' | 'deny' | null {
     const origin = originOf(url);
     const tabId = this.tabIdOf(wc);
@@ -1767,6 +1931,7 @@ export class Browser {
       if (this.closedTabs.length > MAX_CLOSED_TABS) this.closedTabs.shift();
     }
     this.store.deleteTab(tabId);
+    this.siteCleaner.schedule(tab.workspaceId);
 
     const ws = this.store.getWorkspace(tab.workspaceId)!;
     if (ws.activeTabId === tabId) {
@@ -1836,6 +2001,194 @@ export class Browser {
       this.showActive();
     }
     this.withActiveView((wc) => wc.focus());
+    this.push();
+  }
+
+  // ------------------------------------------------------------ ler depois
+
+  /** Botão da barra de endereço: põe a página na lista (ou tira, se já está). */
+  toggleReading(): void {
+    const tab = this.activeTab();
+    if (!tab || !/^https?:/i.test(tab.url)) return;
+    const found = this.store.readingByUrl(tab.workspaceId, tab.url);
+    if (found) this.store.removeReading(found.id);
+    else this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+    this.push();
+  }
+
+  /** "Ler depois" no botão direito de um link: entra na lista do workspace da aba. */
+  addReading(workspaceId: string, url: string, title: string): void {
+    if (!/^https?:/i.test(url) || url.length > 8192) return;
+    this.store.addReading(newId(), workspaceId, url, (title.trim() || hostOf(url)).slice(0, 300));
+    this.push();
+  }
+
+  /** Abre pela lista: na aba atual se for a página inicial, senão numa aba nova; marca como lido. */
+  openReading(itemId: string): void {
+    const ws = this.store.readingWorkspace(itemId);
+    const item = ws ? this.store.listReading(ws).find((i) => i.id === itemId) : null;
+    if (!ws || !item || ws !== this.activeWorkspaceId) return;
+    this.store.markReading(itemId, true);
+    const tab = this.activeTab();
+    if (tab && isHomeUrl(tab.url)) this.navigate(item.url);
+    else this.createTab(ws, item.url, { activate: true });
+    this.push();
+  }
+
+  private readingItemOfActive(itemId: string): boolean {
+    return this.store.readingWorkspace(itemId) === this.activeWorkspaceId;
+  }
+
+  // ------------------------------------------------------------ modo escuro forçado
+
+  private darkSites: Set<string> | null = null;
+  private darkSet(): Set<string> {
+    this.darkSites ??= new Set(this.store.listDarkSites());
+    return this.darkSites;
+  }
+
+  /** O site da página está com o modo escuro forçado? (o preload pergunta antes de desenhar) */
+  isDarkPage(url: string): boolean {
+    const site = siteOf(url);
+    return Boolean(site && this.darkSet().has(site));
+  }
+
+  /** Liga/desliga o modo escuro no site da aba ativa; vale na hora em todas as abas do site. */
+  toggleDark(url = this.activeTab()?.url): void {
+    const site = siteOf(url);
+    if (!site) return;
+    const on = !this.darkSet().has(site);
+    if (on) this.darkSet().add(site); else this.darkSet().delete(site);
+    this.store.setDarkSite(site, on);
+    for (const view of [...this.views.values(), ...this.panelViews.values()]) {
+      const wc = view.webContents;
+      if (!wc.isDestroyed() && siteOf(wc.getURL()) === site) wc.mainFrame.send('apollo:dark', on);
+    }
+    this.push();
+  }
+
+  // ------------------------------------------------------------ tradução local
+
+  /** Idioma detectado da página de cada aba (null = não deu para saber). */
+  private readonly pageLang = new Map<string, string | null>();
+  private readonly translations = new Map<string, { from: string; to: string; status: TranslateInfo['status']; error: string | null }>();
+  private translationEngine: Pick<TranslationEngine, 'translate' | 'stop'> | null = null;
+
+  private translateTo(): string {
+    const v = this.store.getKv('translate-to');
+    return v && Object.hasOwn(LANGUAGE_NAMES, v) ? v : 'pt';
+  }
+
+  private modelsDir(): string { return path.join(app.getPath('userData'), 'translation-models'); }
+
+  private translateModelsMb(): number {
+    return Math.round(cachedBytes(this.modelsDir()) / 1e6);
+  }
+
+  private engine(): Pick<TranslationEngine, 'translate' | 'stop'> {
+    // Testes: tradutor falso ("[pt] texto"), sem baixar modelos.
+    if (process.env.APOLLO_TEST_FAKE_TRANSLATE) {
+      this.translationEngine ??= { translate: async (_f, to, texts) => texts.map((t) => `[${to}] ${t}`), stop: () => {} };
+    }
+    this.translationEngine ??= new TranslationEngine({
+      // No app empacotado o worker e o .wasm ficam fora do asar (asarUnpack).
+      workerDir: path.join(__dirname, 'translate').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      modelsDir: this.modelsDir(),
+      // Pela pilha de rede do Chromium (proxy do sistema, DNS seguro), sem cookies.
+      fetchFile: (url) => net.fetch(url, { credentials: 'omit', cache: 'no-store' }),
+    });
+    return this.translationEngine;
+  }
+
+  /** O preload mandou o idioma declarado e uma amostra do texto. */
+  onPageLang(wc: WebContents, lang: string, sample: string): void {
+    const tabId = this.tabIdOf(wc);
+    if (!tabId) return;
+    this.pageLang.set(tabId, detectLanguage(sample, lang));
+    if (tabId === this.activeTab()?.id) this.push();
+  }
+
+  private translateInfo(tab: Tab | null): TranslateInfo | null {
+    if (!tab) return null;
+    const st = this.translations.get(tab.id);
+    const from = st?.from ?? this.pageLang.get(tab.id) ?? null;
+    const to = st?.to ?? this.translateTo();
+    if (!from) return null;
+    const pairs = route(from, to);
+    if (!pairs) return null;
+    return { from, fromName: LANGUAGE_NAMES[from], to, toName: LANGUAGE_NAMES[to], status: st?.status ?? 'idle',
+      downloadMb: Math.ceil(missingBytes(this.modelsDir(), pairs) / 1e6), error: st?.error ?? null };
+  }
+
+  /** Traduz a página da aba ativa (o preload junta os textos e pede aos poucos). */
+  translatePage(): void {
+    const tab = this.activeTab();
+    const info = this.translateInfo(tab);
+    const wc = tab && this.views.get(tab.id)?.webContents;
+    if (!tab || !info || !wc || wc.isDestroyed() || info.status === 'translating' || info.status === 'downloading') return;
+    this.translations.set(tab.id, { from: info.from, to: info.to, status: info.downloadMb > 0 ? 'downloading' : 'translating', error: null });
+    wc.mainFrame.send('apollo:translate-start');
+    this.push();
+  }
+
+  restoreTranslation(): void {
+    const tab = this.activeTab();
+    if (!tab || !this.translations.has(tab.id)) return;
+    this.translations.delete(tab.id);
+    const wc = this.views.get(tab.id)?.webContents;
+    if (wc && !wc.isDestroyed()) wc.mainFrame.send('apollo:translate-restore');
+    this.push();
+  }
+
+  /** Lote de textos da página para traduzir (só da aba com tradução pedida pelo usuário). */
+  async translateTexts(wc: WebContents, texts: string[]): Promise<string[]> {
+    const tabId = this.tabIdOf(wc);
+    const st = tabId ? this.translations.get(tabId) : undefined;
+    if (!tabId || !st) throw new Error('tradução não pedida');
+    try {
+      const out = await this.engine().translate(st.from, st.to, texts);
+      if (st.status === 'downloading') { st.status = 'translating'; this.push(); }
+      return out;
+    } catch (err) {
+      st.status = 'error';
+      st.error = /download|HTTP|hash|fetch|net::/i.test((err as Error).message)
+        ? 'Não foi possível baixar o modelo de tradução. Confira a internet e tente de novo.'
+        : 'A tradução falhou nesta página.';
+      this.push();
+      throw err;
+    }
+  }
+
+  /** O preload terminou a primeira passada (ou falhou). */
+  onTranslateDone(wc: WebContents, ok: boolean): void {
+    const tabId = this.tabIdOf(wc);
+    const st = tabId ? this.translations.get(tabId) : undefined;
+    if (!st || st.status === 'error') return;
+    st.status = ok ? 'translated' : 'error';
+    if (!ok) st.error = 'A tradução falhou nesta página.';
+    this.push();
+  }
+
+  setTranslateTo(lang: string): void {
+    this.store.setKv('translate-to', lang);
+    this.push();
+  }
+
+  /** Apaga os modelos baixados (voltam a ser baixados na próxima tradução). */
+  deleteTranslationModels(): void {
+    this.translationEngine?.stop();
+    fs.rmSync(this.modelsDir(), { recursive: true, force: true });
+    this.push();
+  }
+
+  // ------------------------------------------------------------ QR code do endereço
+
+  private qrState: { url: string; svg: string } | null = null;
+
+  async showQr(url = this.activeTab()?.url): Promise<void> {
+    if (!url || !/^https?:/i.test(url)) return;
+    const svg = await QRCode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, color: { dark: '#000000', light: '#ffffff' } });
+    this.qrState = { url, svg };
     this.push();
   }
 
@@ -1968,6 +2321,7 @@ export class Browser {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
+      darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
     this.lastPageMenu = {
@@ -2011,6 +2365,9 @@ export class Browser {
       case 'pip': void this.togglePip(wc, tabId); break;
       case 'inspect': wc.inspectElement(params.x, params.y); break;
       case 'vault': if (a.op === 'autofill') this.autofill(); else this.generate(true); break;
+      case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
+      case 'dark': this.toggleDark(wc.getURL()); break;
+      case 'qr': void this.showQr(wc.getURL()); break;
     }
   }
 
@@ -2294,6 +2651,19 @@ export class Browser {
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
       case 'workspace:switch': this.switchWorkspace(cmd.workspaceId); break;
       case 'workspace:create': this.createWorkspace(cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.temporary, cmd.hiddenHibernateMin, cmd.icon); break;
+      case 'reading:toggle': this.toggleReading(); break;
+      case 'translate:page': this.translatePage(); break;
+      case 'translate:restore': this.restoreTranslation(); break;
+      case 'translate:delete-models': this.deleteTranslationModels(); break;
+      case 'settings:translate-to': this.setTranslateTo(cmd.lang); break;
+      case 'reading:open': this.openReading(cmd.itemId); break;
+      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.store.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
+      case 'dark:toggle': this.toggleDark(); break;
+      case 'qr:show': void this.showQr(); break;
+      case 'qr:close': this.qrState = null; this.push(); break;
+      case 'workspace:proxy': void this.setWorkspaceProxy(cmd.workspaceId, cmd.proxy, cmd.password); break;
+      case 'workspace:proxy-test': void this.testWorkspaceProxy(cmd.workspaceId); break;
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
       case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
@@ -2505,6 +2875,15 @@ export class Browser {
 
   setVaultProvider(p: VaultProvider): void {
     this.vaultProvider = p;
+  }
+
+  /** Só HTTPS: endereços trocados para https e os liberados pelo usuário, por aba. */
+  readonly httpsUpgrades = new HttpsUpgrades();
+  /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
+  private readonly httpsWarn = new Map<string, string>();
+
+  onHttpsWarn(ctx: RequestContext, httpUrl: string): void {
+    if (ctx.tabId) this.httpsWarn.set(ctx.tabId, httpUrl);
   }
 
   /** Passkeys pelo Bitwarden: pedidos das abas à espera da escolha. */
@@ -2802,7 +3181,9 @@ export class Browser {
       workspaces: this.store.listWorkspaces().map(({ id, name, color, home, hibernateAfterMin }) => {
         const w = this.store.getPrivacyLayers(id, null).workspace;
         const full = this.store.getWorkspace(id)!;
-        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, icon: full.icon };
+        const proxy = this.store.getProxy(id);
+        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, icon: full.icon,
+          proxy: proxy ? { ...proxy.settings, hasPassword: Boolean(proxy.secret) } : null };
       }),
       activeWorkspaceId: ws.id,
       tabs,
@@ -2827,6 +3208,8 @@ export class Browser {
         ? this.store.searchHistory(ws.id, this.paletteQuery).map(({ url, title }) => ({ url, title }))
         : null,
       settings: { ...this.settings, privacy: nullable(this.store.getPrivacyLayers(ws.id, null).global),
+        translateTo: this.translateTo(), translateModelsMb: this.translateModelsMb(),
+        translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
         historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn() },
@@ -2836,6 +3219,12 @@ export class Browser {
       customizations: this.store.listCustomizations(),
       screenPicker: this.screenRequest?.info ?? null,
       passkeyPrompt: this.passkeys.promptFor(this.activeTab()?.id ?? null),
+      proxyTest: this.proxyTestState,
+      readingList: this.store.listReading(ws.id),
+      readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
+      darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),
+      qr: this.qrState,
+      translate: this.translateInfo(active),
       totpSetup: this.totpSetupState && this.totpSetupState.tabId === this.activeTab()?.id
         ? (({ tabId: _t, url: _u, secret: _s, ...info }) => info)(this.totpSetupState) : null,
       bookmarks: this.store.listBookmarks(ws.id).map(({ id, title, url, favicon, parentId, folder }) => ({ id, title, url, favicon, parentId, folder })),

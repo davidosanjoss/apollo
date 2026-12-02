@@ -565,3 +565,38 @@ dialog::backdrop { background: #0008; }
 #update-notes ul { margin: 0; padding-left: 20px; }
 #update-notes li { margin-bottom: 6px; line-height: 1.45; }
 #update-notes p { margin: 0 0 8px; line-height: 1.45; }
+
+/* Proxy do workspace */
+.ws-proxy { border: 1px solid var(--panel-2); border-radius: 8px; padding: 8px 12px 12px; margin: 4px 0; }
+.ws-proxy legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.ws-proxy .settings-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.ws-proxy .settings-row input { flex: 1; min-width: 0; }
+.ws-proxy #ws-proxy-port { flex: 0 0 90px; }
+#ws-proxy-result.ok { color: #3ecf8e; }
+#ws-proxy-result.error { color: #ff6b6b; }
+
+/* Ler depois */
+#reading-btn.on svg { fill: currentColor; }
+#reading-btn.on .plus { display: none; }
+#reading-list-btn { position: relative; }
+#reading-dialog { width: 560px; max-width: calc(100vw - 32px); }
+#reading-list, #reading-read { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
+#reading-dialog li.item { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; }
+#reading-dialog li.item:hover { background: var(--panel-2); }
+#reading-dialog li.item .open { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: inherit; padding: 0; cursor: pointer; font: inherit; }
+#reading-dialog li.item .t { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#reading-dialog li.item .d { display: block; color: var(--muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#reading-dialog li.empty { color: var(--muted); padding: 12px 6px; }
+#reading-dialog summary { cursor: pointer; color: var(--muted); margin-top: 8px; }
+
+/* QR code do endereço */
+#qr-dialog { width: 340px; max-width: calc(100vw - 32px); text-align: center; }
+#qr-img { width: 240px; height: 240px; background: #fff; border-radius: 8px; padding: 8px; }
+#qr-url { word-break: break-all; color: var(--muted); font-size: 12px; }
+
+/* Tradução local */
+#translate-btn .tr-icon { font-size: 13px; font-weight: 600; letter-spacing: -1px; }
+#translate-btn .tr-icon small { font-size: 10px; font-weight: 400; }
+#translate-btn.on { color: var(--accent); }
+#translate-btn.busy .tr-icon { animation: pulse 1s ease-in-out infinite alternate; }
+#translate-btn.error { color: #ff6b6b; }

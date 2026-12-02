@@ -1,7 +1,7 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -120,6 +120,10 @@ function render(): void {
   renderModules(s);
   renderScreenPicker(s);
   renderPasskey(s);
+  renderProxyTest(s);
+  renderReading(s);
+  renderTranslate(s);
+  renderQr(s);
   renderTotpSetup(s);
   renderPalette();
 }
@@ -1095,13 +1099,188 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
       send({ type: 'privacy:set', scope: 'workspace', workspaceId: ws.id, feature, enabled })));
     return label;
   }) : []));
+  fillProxy(ws);
   $('#ws-delete').hidden = !ws || (state?.workspaces.length ?? 0) <= 1;
   dialog.showModal();
   $('#ws-name').focus();
 }
 
 
-$('#ws-form').addEventListener('submit', () => {
+// ------------------------------------------------------------ ler depois
+
+const readingDialog = $<HTMLDialogElement>('#reading-dialog');
+let readingKey = '';
+
+/** "há 3 dias" (aproximado, como as listas de leitura costumam mostrar). */
+function ago(ms: number): string {
+  const min = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'ontem' : `há ${d} dias`;
+}
+
+function renderReading(s: UiState): void {
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  const btn = $('#reading-btn');
+  btn.hidden = !tab || !/^https?:/i.test(tab.url);
+  btn.classList.toggle('on', s.readingSaved);
+  btn.title = s.readingSaved ? 'Na lista "Ler depois" — clique para tirar' : 'Ler depois (guardar na lista de leitura)';
+  const unread = s.readingList.filter((i) => i.readAt === null);
+  const badge = $('#reading-unread');
+  badge.hidden = !unread.length;
+  badge.textContent = unread.length > 99 ? '99+' : String(unread.length);
+  $('#reading-list-btn').classList.toggle('on', readingDialog.open);
+  if (!readingDialog.open) return;
+  const key = JSON.stringify(s.readingList);
+  if (key === readingKey) return; // não redesenha à toa (não perde cliques)
+  readingKey = key;
+  const row = (i: (typeof s.readingList)[number]) => {
+    const li = el('li', { className: 'item' });
+    li.dataset.readingId = i.id;
+    const open = el('button', { type: 'button', className: 'open', title: i.url });
+    open.append(el('span', { className: 't', textContent: i.title }),
+      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}` }));
+    open.onclick = () => { send({ type: 'reading:open', itemId: i.id }); readingDialog.close(); };
+    const mark = el('button', { type: 'button', className: 'icon-btn mark', textContent: i.readAt ? '↺' : '✓',
+      title: i.readAt ? 'Marcar como não lido' : 'Marcar como lido' });
+    mark.onclick = () => send({ type: 'reading:mark', itemId: i.id, read: !i.readAt });
+    const del = el('button', { type: 'button', className: 'icon-btn remove', textContent: '🗑', title: 'Tirar da lista' });
+    del.onclick = () => send({ type: 'reading:remove', itemId: i.id });
+    li.append(open, mark, del);
+    return li;
+  };
+  const read = s.readingList.filter((i) => i.readAt !== null);
+  $('#reading-list').replaceChildren(...(unread.length ? unread.map(row)
+    : [el('li', { className: 'empty', textContent: 'Nada para ler. Use o marcador na barra de endereço (ou "Ler depois" no botão direito de um link).' })]));
+  $('#reading-read-box').hidden = !read.length;
+  $('#reading-read-title').textContent = `Lidos (${read.length})`;
+  $('#reading-read').replaceChildren(...read.map(row));
+}
+function openReadingList(): void {
+  for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+  readingKey = '';
+  readingDialog.showModal();
+  if (state) renderReading(state);
+}
+$('#reading-btn').onclick = () => send({ type: 'reading:toggle' });
+$('#reading-list-btn').onclick = () => (readingDialog.open ? readingDialog.close() : openReadingList());
+readingDialog.addEventListener('close', () => $('#reading-list-btn').classList.remove('on'));
+
+// ------------------------------------------------------------ tradução local
+
+function renderTranslate(s: UiState): void {
+  const t = s.translate;
+  const btn = $('#translate-btn');
+  btn.hidden = !t;
+  if (!t) return;
+  btn.classList.toggle('on', t.status === 'translated');
+  btn.classList.toggle('busy', t.status === 'downloading' || t.status === 'translating');
+  btn.classList.toggle('error', t.status === 'error');
+  btn.title = t.status === 'translated' ? `Traduzida do ${t.fromName} — clique para ver o original`
+    : t.status === 'downloading' ? `Baixando o modelo de tradução (${t.downloadMb} MB)…`
+    : t.status === 'translating' ? 'Traduzindo…'
+    : t.status === 'error' ? `${t.error ?? 'A tradução falhou.'} Clique para tentar de novo.`
+    : `Traduzir do ${t.fromName} para o ${t.toName}${t.downloadMb ? ` (baixa ${t.downloadMb} MB na primeira vez)` : ''}`;
+}
+$('#translate-btn').onclick = () => {
+  const t = state?.translate;
+  if (!t || t.status === 'downloading' || t.status === 'translating') return;
+  send(t.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' });
+};
+$<HTMLSelectElement>('#translate-to').onchange = (e) => send({ type: 'settings:translate-to', lang: (e.target as HTMLSelectElement).value });
+$('#translate-delete').onclick = () => send({ type: 'translate:delete-models' });
+
+// ------------------------------------------------------------ QR code do endereço
+
+const qrDialog = $<HTMLDialogElement>('#qr-dialog');
+function renderQr(s: UiState): void {
+  if (!s.qr) { if (qrDialog.open) qrDialog.close(); return; }
+  const src = `data:image/svg+xml;base64,${btoa(s.qr.svg)}`;
+  if ($<HTMLImageElement>('#qr-img').src !== src) $<HTMLImageElement>('#qr-img').src = src;
+  $('#qr-url').textContent = s.qr.url;
+  if (!qrDialog.open) {
+    for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    qrDialog.showModal();
+  }
+}
+qrDialog.addEventListener('close', () => { if (state?.qr) send({ type: 'qr:close' }); });
+$('#qr-copy').onclick = () => { if (state?.qr) void navigator.clipboard.writeText(state.qr.url); };
+
+// --- proxy do workspace (só ao editar)
+
+const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
+const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
+
+function fillProxy(ws: WorkspaceInfo | null): void {
+  $('#ws-proxy').hidden = !ws;
+  const p = ws?.proxy ?? null;
+  proxyScheme.value = p?.scheme ?? '';
+  proxyField('host').value = p?.host ?? '';
+  proxyField('port').value = p && p.port ? String(p.port) : '';
+  proxyField('user').value = p?.username ?? '';
+  proxyField('pass').value = '';
+  proxyField('pass').placeholder = p?.hasPassword ? 'Senha guardada (vazio = manter)' : 'Senha';
+  proxyField('bypass').value = p?.bypass ?? '';
+  showProxyFields();
+  setProxyResult('', '');
+}
+function showProxyFields(): void {
+  $('#ws-proxy-fields').hidden = proxyScheme.value === '' || proxyScheme.value === 'direct';
+}
+proxyScheme.addEventListener('change', showProxyFields);
+function setProxyResult(text: string, kind: '' | 'ok' | 'error'): void {
+  const r = $('#ws-proxy-result');
+  r.textContent = text;
+  r.className = `hint ${kind}`;
+}
+
+/** O que está no formulário → comando (ou uma mensagem do que falta). */
+function proxyCommand(ws: WorkspaceInfo): UiCommand | string {
+  const scheme = proxyScheme.value;
+  if (!scheme) return { type: 'workspace:proxy', workspaceId: ws.id, proxy: null };
+  const host = proxyField('host').value.trim();
+  const port = Number(proxyField('port').value);
+  if (scheme !== 'direct' && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) return 'Informe o servidor e a porta (1 a 65535) do proxy.';
+  const username = proxyField('user').value.trim();
+  const pass = proxyField('pass').value;
+  // Senha: vazia mantém a guardada (se o usuário não mudou); sem usuário, sem senha.
+  const password = !username ? null : pass ? pass : ws.proxy?.hasPassword && ws.proxy.username === username ? undefined : null;
+  return { type: 'workspace:proxy', workspaceId: ws.id,
+    proxy: { scheme: scheme as ProxyScheme, host, port: scheme === 'direct' ? 0 : port, bypass: proxyField('bypass').value.trim(), username },
+    ...(password !== undefined ? { password } : {}) };
+}
+const proxyChanged = (ws: WorkspaceInfo, cmd: UiCommand) => cmd.type === 'workspace:proxy'
+  && (JSON.stringify(cmd.proxy) !== JSON.stringify(ws.proxy ? { scheme: ws.proxy.scheme, host: ws.proxy.host, port: ws.proxy.port,
+    bypass: ws.proxy.bypass, username: ws.proxy.username } : null) || 'password' in cmd);
+
+$('#ws-proxy-test').onclick = () => {
+  if (!editing) return;
+  const cmd = proxyCommand(editing);
+  if (typeof cmd === 'string') { setProxyResult(cmd, 'error'); return; }
+  send(cmd);
+  proxyField('pass').value = '';
+  send({ type: 'workspace:proxy-test', workspaceId: editing.id });
+  setProxyResult('Testando…', '');
+};
+
+function renderProxyTest(s: UiState): void {
+  const t = s.proxyTest;
+  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id) return;
+  if (t.status === 'testing') setProxyResult('Testando…', '');
+  else if (t.status === 'ok') setProxyResult(`Funcionando: os sites veem o IP ${t.ip ?? '?'}${t.country ? ` (${t.country})` : ''}.`, 'ok');
+  else setProxyResult(t.error ?? 'Falhou.', 'error');
+}
+
+$('#ws-form').addEventListener('submit', (e) => {
+  // Proxy inválido: não fecha o diálogo, mostra o que falta.
+  if (editing && !$('#ws-proxy').hidden) {
+    const cmd = proxyCommand(editing);
+    if (typeof cmd === 'string') { e.preventDefault(); setProxyResult(cmd, 'error'); return; }
+    if (proxyChanged(editing, cmd)) send(cmd);
+  }
   const name = $<HTMLInputElement>('#ws-name').value.trim();
   const color = $<HTMLInputElement>('#ws-color').value;
   const home = normalizeUrl($<HTMLInputElement>('#ws-home').value) ?? '';
@@ -1268,6 +1447,13 @@ function renderSettings(s: UiState): void {
   if (document.activeElement !== dd) dd.value = String(s.settings.downloadKeepDays);
   $<HTMLInputElement>('#history-on').checked = s.settings.historyOn;
   $<HTMLInputElement>('#search-suggest-on').checked = s.settings.searchSuggest;
+  const tt = $<HTMLSelectElement>('#translate-to');
+  if (tt.options.length !== s.settings.translateLanguages.length) {
+    tt.replaceChildren(...s.settings.translateLanguages.map((l) => el('option', { value: l.code, textContent: l.name })));
+  }
+  if (document.activeElement !== tt) tt.value = s.settings.translateTo;
+  $('#translate-models').textContent = s.settings.translateModelsMb ? `Modelos baixados: ${s.settings.translateModelsMb} MB` : 'Nenhum modelo baixado.';
+  $<HTMLButtonElement>('#translate-delete').disabled = !s.settings.translateModelsMb;
   const sc = $<HTMLSelectElement>('#spellcheck');
   if (document.activeElement !== sc) sc.value = s.settings.spellcheck;
   const t = s.settings.dnsTest;
@@ -1881,6 +2067,7 @@ function runPalette(index: number): void {
   else if (a.action === 'bookmark') bookmarkCurrent();
   else if (a.action === 'bookmarks-manager') openBookmarkManager();
   else if (a.action === 'history') openHistory();
+  else if (a.action === 'reading') openReadingList();
   else openWorkspaceDialog();
 }
 

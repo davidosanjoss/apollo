@@ -1,5 +1,7 @@
 import type { IpcMainEvent, WebContents } from 'electron';
 import type { PermissionKind, UiCommand } from '../shared/types';
+import { parseProxySettings } from './proxy';
+import { LANGUAGE_NAMES } from './translate/models';
 import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS } from '../shared/types';
 import { UI_URL } from './protocol';
 import { validDohUrl } from './settings';
@@ -56,6 +58,25 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'workspace:create':
       return str(c.name, 30) && (c.name as string).trim() && color(c.color) && str(c.home, 8192) && hibernate(c.hibernateAfterMin)
         && hiddenHibernate(c.hiddenHibernateMin) && (c.temporary === undefined || typeof c.temporary === 'boolean') && validIcon(c.icon) ? (c as UiCommand) : null;
+    case 'workspace:proxy': {
+      // A configuração volta normalizada (só o que a validação aceitou).
+      const proxy = c.proxy === null ? null : parseProxySettings(c.proxy);
+      const okPassword = c.password === undefined || c.password === null || (typeof c.password === 'string' && c.password.length <= 1024);
+      return str(c.workspaceId, 64) && (c.proxy === null || proxy) && okPassword
+        ? ({ type: c.type, workspaceId: c.workspaceId, proxy, ...(c.password !== undefined ? { password: c.password } : {}) } as UiCommand) : null;
+    }
+    case 'translate:page':
+    case 'translate:restore':
+    case 'translate:delete-models':
+    case 'reading:toggle':
+    case 'dark:toggle':
+    case 'qr:show':
+    case 'qr:close': return { type: c.type } as UiCommand;
+    case 'settings:translate-to': return typeof c.lang === 'string' && Object.hasOwn(LANGUAGE_NAMES, c.lang) ? ({ type: c.type, lang: c.lang } as UiCommand) : null;
+    case 'reading:open':
+    case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
+    case 'reading:mark': return id(c.itemId) && typeof c.read === 'boolean' ? ({ type: c.type, itemId: c.itemId, read: c.read } as UiCommand) : null;
+    case 'workspace:proxy-test': return str(c.workspaceId, 64) ? ({ type: c.type, workspaceId: c.workspaceId } as UiCommand) : null;
     case 'workspace:update':
       return str(c.workspaceId, 64) && str(c.name, 30) && (c.name as string).trim() && color(c.color) && str(c.home, 8192)
         && hibernate(c.hibernateAfterMin) && hiddenHibernate(c.hiddenHibernateMin) && validIcon(c.icon) ? (c as UiCommand) : null;

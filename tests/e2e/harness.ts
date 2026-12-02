@@ -163,6 +163,19 @@ export async function startSite(): Promise<TestSite> {
           });</script>`, 'Terminal');
       case '/find':
         return html(`<p>Cálculo I, cálculo II e CÁLCULO III.</p><p>Álgebra linear.</p>`, 'Disciplinas');
+      case '/ingles':
+        // Tradução: página em inglês (lang "en"), com atributo e código.
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(`<!doctype html><html lang="en"><title>English</title><body>
+          <p id="t">The browser is fast and private.</p>
+          <p>It does not send your data to anyone, and you can use it with your own accounts on the web.
+          This is the main reason it was made, and it is not going to change in the future.</p>
+          <input id="busca" placeholder="Search the web"><p><code>npm install apollo</code></p></body></html>`);
+      case '/portugues':
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(`<!doctype html><html lang="pt-BR"><title>Português</title><body>
+          <p>O navegador é rápido e não envia seus dados para ninguém. Você pode usar com as suas contas, e isso
+          também vale para os sites da faculdade. Foi feito para ser leve, mas com tudo que é preciso para o dia a dia.</p></body></html>`);
       case '/ctx':
         // Menu de contexto: link, imagem, campo com palavra errada, texto.
         return html(`<p id="texto">Universidade Federal</p>
@@ -613,4 +626,32 @@ export class Apollo {
     clearTimeout(timer);
     this.ui?.close();
   }
+}
+
+/**
+ * Proxy HTTP de teste (com usuário e senha): responde ele mesmo às páginas pedidas por ele
+ * (não sai para a internet). "trace.example" imita o endereço que o "Testar" do Apollo usa.
+ */
+export async function startProxy(user: string, pass: string) {
+  const seen: string[] = [];
+  let authFailures = 0;
+  const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
+  const server = http.createServer((req, res) => {
+    if (req.headers['proxy-authorization'] !== expected) {
+      authFailures++;
+      res.writeHead(407, { 'proxy-authenticate': 'Basic realm="teste"', 'content-type': 'text/plain' });
+      return res.end('auth');
+    }
+    seen.push(req.url ?? '');
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.hostname === 'trace.example') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      return res.end('fl=1\nip=203.0.113.5\nloc=BR\n');
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><title>${u.searchParams.get('title') ?? 'Proxy'}</title><body>via proxy</body>`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  return { port, seen, authFailures: () => authFailures, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

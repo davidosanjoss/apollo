@@ -31,9 +31,11 @@
       <button id="key-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg><span id="key-count" class="badge" hidden></span></button>
       <button id="shield-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg><span id="blocked-count" hidden></span></button>
       <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
+      <button id="translate-btn" class="icon-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
       <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
       <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
       <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
+      <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
       <button id="bookmark-btn" class="icon-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden>☆</button>
     </nav>
 
@@ -189,6 +191,10 @@
         <option value="off">Desligado</option>
       </select></label>
       <p class="hint">O dicionário é baixado uma vez dos servidores do Google, sem nenhum dado seu. "Desligado" evita até isso.</p>
+            <h3>Tradução de páginas</h3>
+      <label>Traduzir páginas para <select id="translate-to"></select></label>
+      <p class="hint">A tradução é feita no seu computador (motor do Firefox Translations): o texto da página não sai daqui. Na primeira vez que você traduz de um idioma, o modelo dele (~20 a 45 MB) é baixado e conferido; depois funciona sem internet.</p>
+      <div class="settings-row"><span id="translate-models"></span><button type="button" id="translate-delete">Apagar modelos baixados</button></div>
           </div>
 
           <div class="settings-section" data-section="sync" hidden>
@@ -313,6 +319,7 @@
         <span class="spacer"></span>
         <!-- Ferramentas (rodapé da barra direita) -->
         <button id="palette-btn" class="rail-btn tool" title="Buscar abas e comandos (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <button id="reading-list-btn" class="rail-btn tool" title="Ler depois"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="reading-unread" class="badge" hidden></span></button>
         <button id="history-btn" class="rail-btn tool" title="Histórico (Ctrl+H)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button>
         <button id="downloads-btn" class="rail-btn tool" title="Downloads"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
         <button id="memory-btn" class="rail-btn tool" title="Monitor de memória (Shift+Esc)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1.5"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg></button>
@@ -337,6 +344,31 @@
       <label>Hibernar abas paradas após <select id="ws-hibernate"></select></label>
       <label>Quando este workspace não está na tela, hibernar as abas dele <select id="ws-hidden-hibernate"></select></label>
       <div id="ws-privacy"></div>
+      <fieldset id="ws-proxy" class="ws-proxy">
+        <legend>Rede (proxy)</legend>
+        <label>Conexão <select id="ws-proxy-scheme">
+          <option value="">Proxy do sistema (padrão)</option>
+          <option value="direct">Direta, sem proxy</option>
+          <option value="http">Proxy HTTP</option>
+          <option value="https">Proxy HTTPS</option>
+          <option value="socks5">Proxy SOCKS5</option>
+        </select></label>
+        <div id="ws-proxy-fields">
+          <div class="settings-row">
+            <input id="ws-proxy-host" placeholder="Servidor (ex.: proxy.empresa.com)" autocomplete="off" spellcheck="false" aria-label="Servidor do proxy">
+            <input id="ws-proxy-port" type="number" min="1" max="65535" placeholder="Porta" aria-label="Porta do proxy">
+          </div>
+          <div class="settings-row">
+            <input id="ws-proxy-user" placeholder="Usuário (opcional)" autocomplete="off" spellcheck="false" aria-label="Usuário do proxy">
+            <input id="ws-proxy-pass" type="password" placeholder="Senha" autocomplete="new-password" aria-label="Senha do proxy">
+          </div>
+          <label>Não usar o proxy para <input id="ws-proxy-bypass" placeholder="ex.: *.empresa.com, 10.0.0.0/8" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="settings-row">
+          <button type="button" id="ws-proxy-test">Salvar e testar</button>
+          <span id="ws-proxy-result" class="hint" role="status"></span>
+        </div>
+      </fieldset>
       <label class="remember" id="ws-temporary-row"><input type="checkbox" id="ws-temporary">
         Temporário: logins e dados só na memória; apagado ao fechar o Apollo</label>
       <div class="dialog-actions">
@@ -440,6 +472,36 @@
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
         <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar a barra (Ctrl+Shift+B)</label>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="reading-dialog">
+    <form method="dialog">
+      <h2>Ler depois</h2>
+      <p class="hint">Páginas guardadas para ler depois neste workspace (separadas dos favoritos). Abrir pela lista marca como lida.</p>
+      <ul id="reading-list"></ul>
+      <details id="reading-read-box" hidden>
+        <summary id="reading-read-title">Lidos</summary>
+        <ul id="reading-read"></ul>
+      </details>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="qr-dialog">
+    <form method="dialog">
+      <h2>Abrir no celular</h2>
+      <p class="hint">Aponte a câmera do celular para o código.</p>
+      <img id="qr-img" alt="QR code do endereço">
+      <p id="qr-url"></p>
+      <div class="dialog-actions">
+        <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>

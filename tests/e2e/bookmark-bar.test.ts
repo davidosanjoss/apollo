@@ -174,7 +174,7 @@ describe('barra de favoritos', () => {
 describe('ferramentas na barra direita e histórico', () => {
   it('busca, histórico, downloads e memória ficam no rodapé da barra direita', async () => {
     expect(await ui<string[]>(`[...document.querySelectorAll('#panel-rail .tool')].map((b) => b.id)`))
-      .toEqual(['palette-btn', 'history-btn', 'downloads-btn', 'memory-btn']);
+      .toEqual(['palette-btn', 'reading-list-btn', 'history-btn', 'downloads-btn', 'memory-btn']);
     expect(await ui<number>(`document.querySelectorAll('#navbar #palette-btn, #navbar #memory-btn, #navbar #downloads-btn').length`)).toBe(0);
   });
 

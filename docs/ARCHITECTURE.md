@@ -129,6 +129,12 @@ Código do Apollo que roda nas páginas usa mundos isolados próprios (a página
 ### D14: Sincronização
 Google Drive (pasta do app) ou OneDrive (pasta do app), com OAuth + PKCE e retorno em 127.0.0.1. Um arquivo só, cifrado com a senha do usuário (scrypt + AES-256-GCM) antes de sair do computador; mesclagem em três vias contra a última versão sincronizada (`src/main/sync/`). Detalhes e como criar o ID do aplicativo: [SYNC.md](SYNC.md).
 
+### D15: Proteções por site e proxy por workspace
+Só HTTPS, impressão digital e "apagar ao fechar" são interruptores das mesmas regras em camadas do bloqueador (D3). Só HTTPS é um módulo do pipeline de rede (sobe a navegação principal para https; o aviso é a página `apollo://error?kind=https`, e "continuar" só vale com o aviso aberto naquela aba). Impressão digital é um script no mundo da página (como as passkeys), com semente HMAC(chave da execução, workspace + site). O proxy é `session.setProxy` por partição; a senha fica cifrada (chaveiro do sistema) e só responde ao evento `login` do próprio proxy.
+
+### D16: Tradução local
+Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do processo principal (`src/main/translate/`), encerrado após 5 min parado. Modelos baixados sob demanda, conferidos pelo SHA-256 de uma lista embutida (`registry.json`) e guardados no perfil; sem modelo direto, passa pelo inglês. A página é traduzida pelo preload trocando o texto dos nós no lugar (sem recriar elementos), com o original guardado para desfazer. O idioma é detectado localmente (palavras comuns + `lang`). O texto das páginas nunca sai do computador.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

@@ -170,6 +170,26 @@ const MIGRATIONS: string[] = [
   /* v13: ícone do workspace (emoji; null = primeira letra do nome) */ `
   ALTER TABLE workspaces ADD COLUMN icon TEXT;
   `,
+
+  /* v14: proxy por workspace (settings em JSON; senha cifrada pelo chaveiro do sistema) */ `
+  CREATE TABLE workspace_proxy (
+    workspace_id TEXT PRIMARY KEY,
+    settings     TEXT NOT NULL,
+    secret       BLOB
+  );
+  `,
+  /* v15: lista "Ler depois" (por workspace) e sites com modo escuro forçado */ `
+  CREATE TABLE reading_list (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    url          TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    added_at     INTEGER NOT NULL,
+    read_at      INTEGER,
+    UNIQUE (workspace_id, url)
+  );
+  CREATE TABLE dark_sites (site TEXT PRIMARY KEY);
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
