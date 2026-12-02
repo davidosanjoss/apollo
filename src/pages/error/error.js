@@ -7,7 +7,6 @@ document.getElementById('host').textContent = host;
 
 if (params.get('kind') === 'focus') {
   // Modo foco: liberar ou desligar fica na barra do Apollo (a página não consegue sozinha).
-  document.title = 'Modo foco';
   document.body.classList.add('focus');
   document.querySelector('h1').textContent = 'Hora de focar';
   const until = Number(params.get('until'));
@@ -20,7 +19,6 @@ if (params.get('kind') === 'focus') {
 } else if (params.get('kind') === 'https') {
   // Só HTTPS: o site não tem versão segura. "Continuar" abre o http:// (o Apollo libera esse
   // endereço só nesta aba, e só porque o aviso está aberto).
-  document.title = 'Site sem conexão segura';
   document.querySelector('h1').textContent = 'Este site não oferece conexão segura';
   document.getElementById('detail').textContent =
     'O Apollo tentou abrir a versão segura (HTTPS), mas o site não respondeu por ela. Sem HTTPS, '

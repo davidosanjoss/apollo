@@ -1,16 +1,18 @@
 // Modo foco: bloqueia os sites da lista (inclusive abas já abertas), libera por 5 min, desliga;
 // horário e workspaces.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Apollo, startSite, tempProfile, waitFor, type TestSite } from './harness';
+import { Apollo, startSite, tempProfile, waitFor, type Cdp, type TestSite } from './harness';
 
 let site: TestSite;
 let app: Apollo;
 let profile: ReturnType<typeof tempProfile>;
+let main: Cdp;
 
 beforeAll(async () => {
   site = await startSite();
   profile = tempProfile();
   app = await Apollo.launch(profile.dir, { APOLLO_TEST_HOOKS: '1' });
+  main = await app.main();
 });
 afterAll(async () => {
   await app?.quit();
@@ -28,8 +30,13 @@ describe('modo foco', () => {
     await app.send(settings());
     await app.send({ type: 'tab:navigate', url: `${site.url}/page?title=Antes` });
     await app.until((s) => app.activeTab(s).title === 'Antes' && !app.activeTab(s).loading, 'aberta');
+    // Regressão (instável no CI): a página do aviso nascia com o título "Erro ao carregar" e só
+    // depois virava "Modo foco"; a aba mostrava o título errado por um instante.
+    await main.eval(`(() => { const b = globalThis.__apolloTest.browser; const t = b.activeTab();
+      globalThis.__titles = []; b.views.get(t.id).webContents.on('page-title-updated', (_e, title) => globalThis.__titles.push(title)); return true; })()`);
     await app.send({ type: 'focus:start', minutes: 25 });
-    const s = await app.until((x) => x.focus.blockedSite === '127.0.0.1', 'aviso');
+    const s = await app.until((x) => x.focus.blockedSite === '127.0.0.1' && app.activeTab(x).title !== 'Antes' && !app.activeTab(x).loading, 'aviso');
+    expect(await main.eval<string[]>(`globalThis.__titles`)).not.toContain('Erro ao carregar');
     expect(s.focus).toMatchObject({ active: true, reason: 'manual' });
     expect(s.focus.until).toBeGreaterThan(Date.now() + 24 * 60_000);
     expect(app.activeTab(s).url).toBe(`${site.url}/page?title=Antes`);
