@@ -15,6 +15,7 @@ import { AI_PROVIDERS } from '../shared/ai';
 import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
 import { SPEECH_RATES } from '../shared/types';
 import { voiceById } from './tts/voices';
+import { isAssistant } from './ai/sites';
 
 const speechRate = (v: unknown): v is number => (SPEECH_RATES as readonly unknown[]).includes(v);
 
@@ -81,6 +82,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'qr:show':
     case 'qr:close':
     case 'ai:toggle':
+    case 'ai:new-chat':
+    case 'ai:reload':
+    case 'ai:attach-selection':
+    case 'ai:dismiss':
     case 'ai:attach-page':
     case 'capture:show-file':
     case 'capture:close': return { type: c.type } as UiCommand;
@@ -98,6 +103,12 @@ export function parseCommand(raw: unknown): UiCommand | null {
       if (s.schedule !== null && parsed.schedule === null) return null;
       return { type: c.type, settings: parsed } as UiCommand;
     }
+    case 'ai:send-to-menu': return num(c.x) && num(c.y) ? ({ type: c.type, x: c.x, y: c.y } as UiCommand) : null;
+    case 'ai:assistant':
+    case 'ai:send-to': return isAssistant(c.assistant) ? ({ type: c.type, assistant: c.assistant } as UiCommand) : null;
+    case 'settings:ai-assistants': return Array.isArray(c.assistants) && c.assistants.length >= 1 && c.assistants.length <= 4
+      && c.assistants.every(isAssistant) && new Set(c.assistants).size === c.assistants.length
+      ? ({ type: c.type, assistants: c.assistants } as UiCommand) : null;
     case 'speech:start':
     case 'speech:pause':
     case 'speech:resume':

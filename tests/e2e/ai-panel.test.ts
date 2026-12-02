@@ -48,7 +48,11 @@ describe('painel de IA', () => {
   it('abre pelo botão da barra direita e, sem chave, manda configurar', async () => {
     await go('/page?title=Artigo', 'Artigo');
     await app.ui.mouseClick('#ai-btn');
-    await app.until((s) => s.ai.open, 'painel aberto');
+    const open = await app.until((s) => s.ai.open, 'painel aberto');
+    // Começa no primeiro assistente (site); a conversa com chave de API é a aba "Chave de API".
+    expect(open.ai.assistant).toBe('claude');
+    await app.ui.mouseClick('#ai-tabs button[data-assistant="api"]');
+    await app.until((s) => s.ai.assistant === 'api', 'aba da chave de API');
     panel = await app.page('apollo://ai/');
     await waitFor(() => inPanel<boolean>(`!document.getElementById('empty-settings').hidden`), 'pedido de chave');
     expect(await app.ui.eval<boolean>(`!document.getElementById('panel-area').hidden`)).toBe(true);

@@ -344,7 +344,11 @@
 
           <div class="settings-section" data-section="ai" hidden>
             <h2>IA</h2>
-            <p class="hint">O painel de IA (botão ✦ na barra da direita) conversa com o Claude, o ChatGPT ou o Gemini usando a <strong>sua chave de API</strong>. A chave fica cifrada no computador e só é enviada ao próprio provedor. A conversa não é guardada: some ao começar outra ou ao fechar o Apollo.</p>
+            <h3>Assistentes no painel</h3>
+            <p class="hint">O painel de IA (botão ✦ na barra da direita) tem uma barra para trocar de assistente. Claude, ChatGPT e Gemini abrem o <strong>site oficial</strong>, logado com a sua conta: vale a sua assinatura, e as conversas ficam no histórico do próprio site. Os botões da barra põem a página, o trecho selecionado ou uma captura no campo de mensagem; enviar é sempre com você. O login fica salvo no workspace (cada workspace pode ter outra conta).</p>
+            <div id="ai-assistants"></div>
+            <h3>Chave de API</h3>
+            <p class="hint">"Chave de API" conversa dentro do Apollo, sem site, usando a <strong>sua chave de API</strong> de um dos provedores. A chave fica cifrada no computador e só é enviada ao próprio provedor. A conversa não é guardada: some ao começar outra ou ao fechar o Apollo.</p>
             <p class="hint" id="ai-no-keyring" hidden>Sem chaveiro do sistema: a chave vale só até fechar o Apollo.</p>
             <div id="ai-providers"></div>
             <p class="hint">O uso é cobrado pelo provedor, na sua conta de API (é separado da assinatura do app de chat). Só o que você manda no painel sai do computador: o texto da página ou uma captura vão apenas quando você os anexa.</p>
@@ -395,6 +399,22 @@
       <!-- Painel lateral aberto: o processo principal desenha o site aqui. -->
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
       <div id="panel-area" hidden>
+        <!-- Painel de IA: barra dos assistentes (o site de cada um ou a conversa com chave de API fica embaixo, nativa). -->
+        <div id="ai-bar" hidden>
+          <div id="ai-tabs" role="tablist" aria-label="Assistentes"></div>
+          <div id="ai-row2">
+            <div id="ai-actions">
+              <button id="ai-page" class="icon-btn" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></button>
+              <button id="ai-selection" class="icon-btn" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg></button>
+              <button id="ai-capture" class="icon-btn" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+              <button id="ai-send-to" class="icon-btn" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button>
+              <span class="spacer"></span>
+              <button id="ai-new" class="icon-btn" title="Nova conversa"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button id="ai-reload" class="icon-btn" title="Recarregar o site"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button>
+            </div>
+            <div id="ai-notice" hidden><span id="ai-notice-text"></span><button id="ai-notice-close" class="icon-btn" title="Fechar o aviso">✕</button></div>
+          </div>
+        </div>
         <!-- Notas por site: desenhadas aqui mesmo (sem página nativa por cima). -->
         <section id="notes-pane" hidden>
           <header><h2>Notas</h2><span id="notes-site"></span><span class="spacer"></span>

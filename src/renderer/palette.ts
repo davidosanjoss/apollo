@@ -136,6 +136,9 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('ai-page', 'Perguntar à IA sobre esta página', cmd({ type: 'ai:attach-page' }));
   }
   a('ai', s.ai?.open ? 'Fechar o painel de IA' : 'Painel de IA (Claude, ChatGPT, Gemini)', cmd({ type: 'ai:toggle' }));
+  for (const x of s.ai?.assistants ?? []) {
+    if (!(s.ai.open && x.id === s.ai.assistant)) a(`ai-${x.id}`, `Painel de IA: ${x.id === 'api' ? 'conversa com chave de API' : x.name}`, cmd({ type: 'ai:assistant', assistant: x.id }));
+  }
   if (s.focus?.active) a('focus-stop', s.focus.reason === 'schedule' ? 'Modo foco: desligar até o fim do horário' : 'Desligar o modo foco', cmd({ type: 'focus:stop' }));
   else if (s.focus) {
     a('focus-25', 'Modo foco por 25 minutos (bloqueia os sites que distraem)', cmd({ type: 'focus:start', minutes: 25 }));

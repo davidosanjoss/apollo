@@ -248,6 +248,10 @@ export class Browser {
         if (hidden) await new Promise((r) => setTimeout(r, 120)); // um quadro pintado antes de capturar
         try { return await fn(); } finally { this.capturing = false; this.layout(); }
       },
+      activeWorkspaceId: () => this.activeWorkspaceId,
+      siteView: (workspaceId) => this.sideView(workspaceId),
+      sessionReady: (workspaceId) => this.sessionsReady.get(workspaceId) ?? Promise.resolve(),
+      popup: (items, x, y) => this.popup(items, x, y),
       push: () => this.push(),
       sendUi: (ev) => { if (ev.type === 'open-settings') this.focusUi(); this.emit(ev); },
       downloadsDir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
@@ -1524,41 +1528,52 @@ export class Browser {
     if (existing && !existing.webContents.isDestroyed()) return existing;
     const p = this.store.getPanel(id);
     if (!p) return null;
+    const view = this.sideView(p.workspaceId, p.mobile);
+    const wc = view.webContents;
+    wc.on('page-title-updated', (_e, title) => { this.store.updatePanel(id, { title }); this.push(); });
+    wc.on('page-favicon-updated', (_e, icons) => { this.store.updatePanel(id, { favicon: icons[0] ?? null }); this.push(); });
+    wc.on('render-process-gone', () => this.destroyPanelView(id));
+    wc.on('dom-ready', () => this.applyCustomizations(wc));
+    this.panelViews.set(id, view);
+    void this.sessionsReady.get(p.workspaceId)?.then(() => { if (!wc.isDestroyed()) wc.loadURL(p.url).catch(() => {}); });
+    return view;
+  }
+
+  /**
+   * Página ao lado (painel lateral ou assistente do painel de IA) com os logins do workspace:
+   * atalhos do navegador, menu de contexto, links "nova aba" viram abas e pop-ups (login com
+   * Google etc.) abrem numa janelinha com a mesma sessão.
+   */
+  private sideView(workspaceId: string, mobile = false): WebContentsView {
     const view = new WebContentsView({
       webPreferences: {
-        session: this.sessionFor(p.workspaceId), // logins do workspace escolhido
+        session: this.sessionFor(workspaceId), // logins do workspace escolhido
         sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: true,
         preload: path.join(__dirname, 'tab-preload.js'),
       },
     });
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
-    applyUserAgent(wc, p.mobile ? Browser.mobileUA() : app.userAgentFallback, p.mobile);
-    wc.on('page-title-updated', (_e, title) => { this.store.updatePanel(id, { title }); this.push(); });
-    wc.on('page-favicon-updated', (_e, icons) => { this.store.updatePanel(id, { favicon: icons[0] ?? null }); this.push(); });
-    wc.on('render-process-gone', () => this.destroyPanelView(id));
-    wc.on('dom-ready', () => this.applyCustomizations(wc));
+    applyUserAgent(wc, mobile ? Browser.mobileUA() : app.userAgentFallback, mobile);
     wc.on('before-input-event', (event, input) => {
       const action = shortcutFor(input);
       if (!action || PAGE_FIRST.has(action)) return; // esses a página recebe primeiro (preload avisa se ela não usou)
       event.preventDefault();
       this.runShortcut(action);
     });
-    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, p.workspaceId, null));
+    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, workspaceId, null));
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      // Link "nova aba" do painel: abre como aba no workspace do painel.
+      // Link "nova aba": abre como aba no workspace da página.
       if (disposition === 'foreground-tab' || disposition === 'background-tab' || disposition === 'new-window') {
         if (/^https?:/i.test(url)) {
-          this.switchWorkspace(p.workspaceId);
-          this.createTab(p.workspaceId, url, { activate: true });
+          this.switchWorkspace(workspaceId);
+          this.createTab(workspaceId, url, { activate: true });
         }
         return { action: 'deny' };
       }
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true,
-        webPreferences: { session: this.sessionFor(p.workspaceId), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
+        webPreferences: { session: this.sessionFor(workspaceId), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     });
-    this.panelViews.set(id, view);
-    void this.sessionsReady.get(p.workspaceId)?.then(() => { if (!wc.isDestroyed()) wc.loadURL(p.url).catch(() => {}); });
     return view;
   }
 
@@ -2754,6 +2769,7 @@ export class Browser {
     this.store.setKv('activeWorkspaceId', workspaceId);
     this.ensureHasTab(workspaceId);
     this.showActive();
+    this.ai.layout(); // o assistente do painel de IA mostra o site com os logins do workspace novo
   }
 
   createWorkspace(name: string, color: string, home: string, hibernateAfterMin?: number, temporary?: boolean, hiddenHibernateMin?: number | null, icon?: string | null): void {
@@ -2783,6 +2799,7 @@ export class Browser {
       this.switchWorkspace(all.find((w) => w.id !== workspaceId)!.id);
     }
     for (const p of this.store.listPanels()) if (p.workspaceId === workspaceId) this.destroyPanelView(p.id);
+    this.ai.forgetWorkspace(workspaceId);
     // A partição depende do workspace (temporário ou não): calcular ANTES de apagá-lo.
     const partition = this.partitionOf(workspaceId);
     this.store.deleteWorkspace(workspaceId); // abas, grupos e permissões vão junto (cascade)
@@ -2847,7 +2864,7 @@ export class Browser {
   }
 
   handleCommand(cmd: UiCommand): void {
-    if (cmd.type.startsWith('ai:') || cmd.type.startsWith('capture:')) {
+    if (cmd.type.startsWith('ai:') || cmd.type.startsWith('capture:') || cmd.type === 'settings:ai-assistants') {
       void this.ai.handleUiCommand(cmd).catch((err) => console.error(`[apollo] ${cmd.type} falhou:`, err));
       return;
     }

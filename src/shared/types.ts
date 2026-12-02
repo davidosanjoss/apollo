@@ -366,8 +366,16 @@ export interface UiState {
   downloads: DownloadInfo[];
   /** Busca na página (Ctrl+F) da aba ativa: resultado atual / total. */
   find: { text: string; active: number; matches: number } | null;
-  /** Painel de IA aberto (no espaço dos painéis laterais) e a largura dele. */
-  ai: { open: boolean; width: number };
+  /** Painel de IA aberto (no espaço dos painéis laterais), a largura dele e os assistentes da barra
+   * de cima: o site oficial (assinatura) de cada um ou a conversa com chave de API. */
+  ai: {
+    open: boolean;
+    width: number;
+    assistant: import('../main/ai/sites').AiAssistant;
+    assistants: { id: import('../main/ai/sites').AiAssistant; name: string; loaded: boolean }[];
+    loading: boolean;
+    notice: string | null;
+  };
   /** Captura de página aberta (a imagem chega pelo evento 'capture-image'). */
   capture: CaptureInfo | null;
   /** Notas por site: painel aberto; site da aba ativa (null = página sem site) e a nota dele;
@@ -397,6 +405,9 @@ export interface SpeechInfo {
   downloadMb: number;
   error: string | null;
 }
+
+/** Altura de cada linha da barra no topo do painel de IA (px): assistentes; e, nos sites, as ações. */
+export const AI_BAR_ROW = 34;
 
 /** Velocidades oferecidas na leitura em voz alta. */
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -723,6 +734,17 @@ export type UiCommand =
   | { type: 'qr:show' }
   | { type: 'qr:close' }
   | { type: 'ai:toggle' }
+  | { type: 'ai:assistant'; assistant: import('../main/ai/sites').AiAssistant }
+  | { type: 'ai:new-chat' }
+  | { type: 'ai:reload' }
+  /** Põe o trecho selecionado na aba ativa no assistente. */
+  | { type: 'ai:attach-selection' }
+  /** Leva o texto escrito no assistente ativo para outro. */
+  | { type: 'ai:send-to'; assistant: import('../main/ai/sites').AiAssistant }
+  | { type: 'ai:dismiss' }
+  /** Menu "Levar para…" (os outros assistentes). */
+  | { type: 'ai:send-to-menu'; x: number; y: number }
+  | { type: 'settings:ai-assistants'; assistants: import('../main/ai/sites').AiAssistant[] }
   /** Anexa o texto da página ativa no painel de IA (e abre o painel). */
   | { type: 'ai:attach-page' }
   | { type: 'ai:width'; width: number }

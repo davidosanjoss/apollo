@@ -70,5 +70,6 @@ Lidas pelo app apenas para tornar cenários de tempo determinísticos (sem efeit
 | `APOLLO_AI_BASE_ANTHROPIC` / `_OPENAI` / `_GEMINI` | Endereço das APIs de IA (servidor falso de `tests/fixtures/ai-server.ts`; use `aiEnv(servidor)`) |
 | `APOLLO_TEST_FAKE_TRANSLATE` | Tradutor falso ("[pt] texto"), sem baixar modelos |
 | `APOLLO_TEST_FAKE_TTS` | Voz falsa (um tom curto por trecho), sem baixar vozes |
+| `APOLLO_TEST_AI_SITES` | Endereço dos sites dos assistentes do painel de IA (JSON `{ "claude": "…" }`). O harness já põe páginas em branco; `ai-sites.test.ts` usa o site falso `/fake-ai` |
 
 Passe com `Apollo.launch(perfil, { VAR: 'valor' })`.

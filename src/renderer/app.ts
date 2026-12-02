@@ -1,6 +1,7 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
+import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
 import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
@@ -1387,7 +1388,38 @@ captureDialog.addEventListener('close', () => { if (state?.capture) send({ type:
 // ------------------------------------------------------------ IA (configurações: chaves de API)
 
 const aiRows = new Map<string, HTMLElement>();
+const ALL_ASSISTANTS = Object.keys(AI_ASSISTANT_NAMES) as AiAssistant[];
+let aiAssistantsKey = '';
+function renderAiAssistants(s: UiState): void {
+  const on = s.ai.assistants.map((a) => a.id);
+  const key = on.join(',');
+  if (key === aiAssistantsKey) return;
+  aiAssistantsKey = key;
+  const order = [...on, ...ALL_ASSISTANTS.filter((a) => !on.includes(a))];
+  const save = (list: AiAssistant[]) => { if (list.length) send({ type: 'settings:ai-assistants', assistants: list }); };
+  $('#ai-assistants').replaceChildren(...order.map((id) => {
+    const row = el('div', { className: 'settings-row ai-assistant' });
+    row.dataset.assistant = id;
+    const box = el('input', { type: 'checkbox', checked: on.includes(id) });
+    box.disabled = on.length === 1 && on[0] === id; // pelo menos um
+    box.onchange = () => save(box.checked ? [...on, id] : on.filter((x) => x !== id));
+    const label = el('label', { className: 'remember' });
+    label.append(box, ` ${AI_ASSISTANT_NAMES[id]}${id === 'api' ? ' (conversa no Apollo)' : ''}`);
+    const i = on.indexOf(id);
+    const up = el('button', { type: 'button', className: 'icon-btn', textContent: '↑', title: 'Subir' });
+    const down = el('button', { type: 'button', className: 'icon-btn', textContent: '↓', title: 'Descer' });
+    up.disabled = i <= 0;
+    down.disabled = i < 0 || i >= on.length - 1;
+    const move = (d: number) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; save(l); };
+    up.onclick = () => move(-1);
+    down.onclick = () => move(1);
+    row.append(label, el('span', { className: 'spacer' }), up, down);
+    return row;
+  }));
+}
+
 function renderAiSettings(s: UiState): void {
+  renderAiAssistants(s);
   $('#ai-no-keyring').hidden = s.settings.ai.keyring;
   reconcile($('#ai-providers'), aiRows, s.settings.ai.providers, (p) => p.id, (p) => {
     const row = el('div', { className: 'ai-provider' });
@@ -1921,10 +1953,50 @@ function renderPanels(s: UiState): void {
   $('#panel-resizer').hidden = !open;
   const width = s.ai.open ? s.ai.width : s.notes.open ? s.notes.width : active?.width;
   renderNotes(s);
+  renderAiBar(s);
   if (width && !resizing) panelArea.style.width = `${width}px`;
   $('#ai-btn').classList.toggle('active', s.ai.open);
 }
 $('#ai-btn').onclick = () => send({ type: 'ai:toggle' });
+
+// Barra do painel de IA: troca de assistente (site oficial com a assinatura, ou chave de API) e
+// ações que põem a página, o trecho ou a captura no campo de mensagem do site.
+const aiTabEls = new Map<string, HTMLElement>();
+function renderAiBar(s: UiState): void {
+  const a = s.ai;
+  const bar = $('#ai-bar');
+  bar.hidden = !a.open;
+  if (!a.open) return;
+  bar.classList.toggle('api', a.assistant === 'api');
+  bar.classList.toggle('loading', a.loading);
+  reconcile($('#ai-tabs'), aiTabEls, a.assistants, (x) => x.id, (x) => {
+    const b = el('button', { type: 'button', textContent: x.name });
+    b.setAttribute('role', 'tab');
+    b.dataset.assistant = x.id;
+    b.onclick = () => send({ type: 'ai:assistant', assistant: x.id });
+    return b;
+  }, (b, x) => {
+    b.setAttribute('aria-selected', String(x.id === a.assistant));
+    b.classList.toggle('loaded', x.loaded && x.id !== 'api' && x.id !== a.assistant);
+    b.title = x.id === 'api' ? 'Conversa no Apollo com a sua chave de API' : `${x.name} com a sua conta (site oficial)${x.loaded ? ' — aberto' : ''}`;
+  });
+  const others = a.assistants.filter((x) => x.id !== 'api' && x.id !== a.assistant).length;
+  ($('#ai-send-to') as HTMLButtonElement).disabled = others === 0;
+  $('#ai-notice').hidden = !a.notice;
+  $('#ai-actions').hidden = Boolean(a.notice);
+  $('#ai-notice-text').textContent = a.notice ?? '';
+  $('#ai-notice-text').title = a.notice ?? '';
+}
+$('#ai-page').onclick = () => send({ type: 'ai:attach-page' });
+$('#ai-selection').onclick = () => send({ type: 'ai:attach-selection' });
+$('#ai-capture').onclick = () => send({ type: 'capture:start', forAi: true });
+$('#ai-new').onclick = () => send({ type: 'ai:new-chat' });
+$('#ai-reload').onclick = () => send({ type: 'ai:reload' });
+$('#ai-notice-close').onclick = () => send({ type: 'ai:dismiss' });
+$('#ai-send-to').onclick = (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  send({ type: 'ai:send-to-menu', x: Math.round(r.left), y: Math.round(r.bottom) });
+};
 
 // ------------------------------------------------------------ notas por site
 

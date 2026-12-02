@@ -174,6 +174,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - O texto vem do script do modo leitura (`text()`): a seleção, senão o artigo (Readability) em parágrafos, senão o texto visível. É dividido em trechos curtos (`sentences.ts`); `SpeechReader` (puro) sintetiza o atual e os dois seguintes, e manda cada áudio (PCM) à UI, que toca com Web Audio e avisa quando acabou. Pausar é a UI suspender o áudio; a velocidade muda o `length_scale` dos próximos trechos.
 - Uma leitura por vez. Para ao fechar a aba lida ou navegar para outra página nela; continua ao trocar de aba (a barra oferece "Ir para a aba"). O texto nunca sai do computador.
 
+### D24: Assistentes por assinatura no painel de IA
+- Claude, ChatGPT e Gemini são o **site oficial** numa `WebContentsView` com a sessão do workspace (mesma configuração dos painéis laterais: atalhos, menu de contexto, pop-ups de login com a mesma sessão, compatibilidade do login do Google). Não há API não oficial nem uso do login fora do site: a assinatura vale porque é o próprio site, e os termos de uso continuam respeitados.
+- Uma vista por workspace e assistente (`src/main/ai/feature.ts`), viva ao trocar de assistente; fecha ao tirar o assistente da lista ou excluir o workspace. A barra (duas linhas de `AI_BAR_ROW`; uma só na "Chave de API") é desenhada pela UI em `#panel-area`, e a vista fica embaixo dela.
+- "Página", "Trecho", "Captura" e "Levar para…" focam o campo de mensagem num mundo isolado (seletores por site em `src/main/ai/sites.ts`; sem eles, o campo editável visível mais embaixo) e colam com `webContents.paste()`, como um Ctrl+V: os editores dos sites tratam colagem melhor que digitação simulada, e imagem só entra assim. O texto que a pessoa tinha na área de transferência volta depois. **Nunca envia.** Sem achar o campo (não logado, site mudou), o conteúdo fica na área de transferência e a barra avisa.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))
