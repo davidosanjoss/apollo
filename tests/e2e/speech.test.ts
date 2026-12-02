@@ -35,8 +35,11 @@ describe('leitura em voz alta', () => {
     expect(await ui<boolean>(`document.getElementById('speech-btn').hidden`)).toBe(false);
     await app.ui.mouseClick('#speech-btn');
     const s = await app.until((x) => x.speech?.status === 'playing', 'lendo');
-    expect(s.speech).toMatchObject({ index: 0, sentence: 'Limites e derivadas', voice: 'Faber (português do Brasil)', rate: 1 });
+    expect(s.speech).toMatchObject({ voice: 'Faber (português do Brasil)', rate: 1 });
+    // Regressão (instável no CI): com a voz falsa o título dura menos de 0,1 s e a leitura já
+    // podia estar no trecho 2 quando o estado era lido. O primeiro trecho vem da lista.
     const all = (await sentences())!;
+    expect(all[0]).toBe('Limites e derivadas');
     expect(all.length).toBe(s.speech!.total);
     expect(all.some((t) => t.startsWith('Parágrafo 12.'))).toBe(true);
     expect(all.join(' ')).not.toMatch(/COMPRE AGORA|Rodapé|Esportes|INVADIU/);

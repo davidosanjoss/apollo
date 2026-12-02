@@ -38,7 +38,10 @@ async function gesture(page: Cdp, path: [number, number][]) {
     }
     [x, y] = [sx + dx, sy + dy];
   }
-  await page.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 });
+  // Regressão (instável no CI): o gesto age ao soltar o botão; se ele fecha a aba, a conexão
+  // com ela pode cair antes da resposta do "soltar". Isso é o próprio gesto funcionando.
+  await page.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 })
+    .catch((err: Error) => { if (!/conexão de depuração fechada/.test(err.message)) throw err; });
 }
 const menuShown = () => main.eval<boolean>(`Boolean(globalThis.__apolloTest.browser.lastPageMenu)`);
 const resetMenu = () => main.eval(`globalThis.__apolloTest.browser.lastPageMenu = null; true`);
