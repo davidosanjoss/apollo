@@ -158,6 +158,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - O painel é desenhado pela própria UI dentro de `#panel-area` (não é uma `WebContentsView`): nada nativo por cima, então não precisa de preload nem de outra página. Divide o espaço com os painéis laterais e o de IA (um por vez, controlado no main).
 - A UI salva 400 ms depois da última tecla (e ao sair da caixa ou trocar de site), sempre dizendo o site: trocar de aba no meio não grava a nota no site errado.
 
+### D21: Cartão e endereço do Bitwarden
+- O cofre abre também os itens de cartão (tipo 3) e identidade (tipo 4). Na lista só ficam nome, bandeira, os 4 últimos dígitos e um resumo (nome, cidade/UF); número, código e o resto do endereço são decifrados na hora de preencher ou copiar, como as senhas.
+- Preencher só por escolha do usuário (menu da chave ou do botão direito) e só no frame principal da aba ativa; cartão só em página https (ou do próprio computador). Quadros de pagamento de outro site (iframes) não são preenchidos: para eles há "Copiar número/código" (a área de transferência é limpa depois, como a senha).
+- A página é lida por `src/preload/wallet-fill.ts` (puro): `autocomplete` padrão primeiro, depois nome/id/rótulo/placeholder em português e inglês; campos de login, busca e senha ficam de fora; o que já foi digitado não é trocado.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

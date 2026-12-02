@@ -35,7 +35,7 @@ import type { BlockKind } from './privacy/blocker';
 import { privacyMenu } from './privacy/menu';
 import { permissionsMenu } from './permissions-menu';
 import type { MenuModelItem } from './menu-model';
-import { vaultMenu } from './vault/menu';
+import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
 import { customizationsFor } from './customizations';
 import { parseSpellcheck, spellcheckLanguages } from './spellcheck';
@@ -2497,10 +2497,11 @@ export class Browser {
   /** Último menu nativo montado (os testes acionam os itens por aqui). */
   lastMenu: MenuItemConstructorOptions[] | null = null;
 
-  private popup(items: MenuItemConstructorOptions[], x: number, y: number): void {
+  /** Sem x/y: onde está o cursor (ex.: aberto pelo menu do botão direito na página). */
+  private popup(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
     this.lastMenu = items;
     if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
+    Menu.buildFromTemplate(items).popup(x === undefined || y === undefined ? { window: this.win } : { window: this.win, x: Math.round(x), y: Math.round(y) });
   }
 
   // ------------------------------------------------------------ menu de contexto das páginas
@@ -2513,6 +2514,7 @@ export class Browser {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
+      hasWallet: Boolean(this.vaultProvider?.vault()?.cards.length || this.vaultProvider?.vault()?.identities.length),
       darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
       tab: tabId !== null && tabId === this.activeTab()?.id,
     });
@@ -2557,7 +2559,7 @@ export class Browser {
       case 'print': this.print(wc); break;
       case 'pip': void this.togglePip(wc, tabId); break;
       case 'inspect': wc.inspectElement(params.x, params.y); break;
-      case 'vault': if (a.op === 'autofill') this.autofill(); else this.generate(true); break;
+      case 'vault': if (a.op === 'autofill') this.autofill(); else if (a.op === 'wallet') this.showWalletMenu(); else this.generate(true); break;
       case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
       case 'dark': this.toggleDark(wc.getURL()); break;
       case 'qr': void this.showQr(wc.getURL()); break;
@@ -2758,6 +2760,8 @@ export class Browser {
       case 'privacy:menu': this.showPrivacyMenu(cmd.x, cmd.y); break;
       case 'vault:menu': this.showVaultMenu(cmd.x, cmd.y); break;
       case 'vault:fill': this.fillLogin(cmd.itemId); break;
+      case 'vault:fill-card': this.fillCard(cmd.itemId); break;
+      case 'vault:fill-identity': this.fillIdentity(cmd.itemId); break;
       case 'vault:copy': this.copyFromVault(cmd.itemId, cmd.what); break;
       case 'vault:open': this.emit({ type: 'open-vault' }); break;
       case 'vault:autofill': this.autofill(); break;
@@ -3147,7 +3151,36 @@ export class Browser {
     const v = this.vaultProvider?.vault();
     const site = siteOf(url) ?? url;
     this.popup(this.toTemplate(vaultMenu(this.vaultProvider?.status() ?? 'disconnected', v ? loginsFor(v.logins, url, this.vaultMatch()) : [], site,
-      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null))), x, y);
+      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url))), x, y);
+  }
+
+  /** Botão direito num campo: só os cartões e endereços. */
+  private showWalletMenu(): void {
+    const v = this.vaultProvider?.vault();
+    if (!v) return;
+    const items = walletMenu(v, securePage(this.liveUrl() ?? this.activeTab()?.url ?? ''));
+    this.popup(this.toTemplate(items.length ? items : [{ kind: 'info', label: 'Nenhum cartão ou endereço no cofre' }]));
+  }
+
+  /** Página ativa (frame principal) para preencher cartão/endereço; o cartão só em página segura. */
+  private walletTarget(card: boolean): WebContents | null {
+    const tab = this.activeTab();
+    const wc = tab && this.views.get(tab.id)?.webContents;
+    if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.mainFrame.url)) return null;
+    if (card && !securePage(wc.mainFrame.url)) return null;
+    return wc;
+  }
+
+  fillCard(itemId: string): void {
+    const data = this.vaultProvider?.vault()?.card(itemId);
+    const wc = this.walletTarget(true);
+    if (data && wc) wc.mainFrame.send('apollo:fill-card', data);
+  }
+
+  fillIdentity(itemId: string): void {
+    const data = this.vaultProvider?.vault()?.identity(itemId);
+    const wc = this.walletTarget(false);
+    if (data && wc) wc.mainFrame.send('apollo:fill-identity', data);
   }
 
   /** Preenche só se a página ATUAL ainda casa com o login (e só no frame principal). */
@@ -3288,8 +3321,14 @@ export class Browser {
   }
 
   /** Copia e apaga da área de transferência em 30 s (se ainda for o mesmo conteúdo). */
-  copyFromVault(itemId: string, what: 'username' | 'password' | 'totp'): void {
+  copyFromVault(itemId: string, what: 'username' | 'password' | 'totp' | 'card-number' | 'card-code'): void {
     const v = this.vaultProvider?.vault();
+    if (what === 'card-number' || what === 'card-code') {
+      const card = v?.card(itemId);
+      const value = what === 'card-number' ? card?.number?.replace(/\s+/g, '') : card?.code;
+      if (value) this.copySecret(value);
+      return;
+    }
     const login = v?.logins.find((l) => l.id === itemId);
     if (!v || !login) return;
     let value: string | null = null;

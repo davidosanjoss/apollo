@@ -152,7 +152,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'vault:disconnect': return { type: c.type } as UiCommand;
     case 'vault:menu': return num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'vault:fill': return id(c.itemId) ? (c as UiCommand) : null;
-    case 'vault:copy': return id(c.itemId) && ['username', 'password', 'totp'].includes(c.what as string) ? (c as UiCommand) : null;
+    case 'vault:copy': return id(c.itemId) && ['username', 'password', 'totp', 'card-number', 'card-code'].includes(c.what as string)
+      ? ({ type: c.type, itemId: c.itemId, what: c.what } as UiCommand) : null;
+    case 'vault:fill-card':
+    case 'vault:fill-identity': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
     case 'vault:open':
     case 'vault:autofill': return { type: c.type } as UiCommand;
     case 'palette:toggle': return typeof c.open === 'boolean' ? (c as UiCommand) : null;

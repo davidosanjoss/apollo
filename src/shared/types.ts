@@ -533,7 +533,9 @@ export type UiCommand =
   /** Menu da chave na barra de endereço (logins do site da aba ativa). */
   | { type: 'vault:menu'; x: number; y: number }
   | { type: 'vault:fill'; itemId: string }
-  | { type: 'vault:copy'; itemId: string; what: 'username' | 'password' | 'totp' }
+  | { type: 'vault:copy'; itemId: string; what: 'username' | 'password' | 'totp' | 'card-number' | 'card-code' }
+  | { type: 'vault:fill-card'; itemId: string }
+  | { type: 'vault:fill-identity'; itemId: string }
   | { type: 'vault:open' }
   | { type: 'vault:autofill' }
   | { type: 'palette:toggle'; open: boolean }

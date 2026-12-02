@@ -22,6 +22,8 @@ export interface ContextState {
   canGoForward: boolean;
   /** Cofre do Bitwarden desbloqueado. */
   vaultUnlocked: boolean;
+  /** O cofre tem cartões ou endereços (identidades). */
+  hasWallet?: boolean;
   /** Modo escuro forçado no site da página (null = não é um site: página interna). */
   darkOn?: boolean | null;
   /** Clique na aba ativa (não num painel): dá para perguntar à IA e capturar. */
@@ -42,7 +44,7 @@ export type ContextAction =
   | { kind: 'print' }
   | { kind: 'pip' }
   | { kind: 'inspect' }
-  | { kind: 'vault'; op: 'autofill' | 'generate' }
+  | { kind: 'vault'; op: 'autofill' | 'generate' | 'wallet' }
   | { kind: 'read-later'; url: string; title: string }
   | { kind: 'dark' }
   | { kind: 'qr' }
@@ -120,6 +122,7 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
     if (s.vaultUnlocked) {
       groups.push([
         item('Bitwarden: preencher login', { kind: 'vault', op: 'autofill' }),
+        ...(s.hasWallet ? [item('Bitwarden: cartão ou endereço…', { kind: 'vault', op: 'wallet' })] : []),
         ...(p.formControlType === 'input-password' ? [item('Bitwarden: gerar senha aqui', { kind: 'vault', op: 'generate' })] : []),
       ]);
     }

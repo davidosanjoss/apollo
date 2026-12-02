@@ -3,6 +3,7 @@
 import { ipcRenderer, webFrame } from 'electron';
 import { DOMMonitor } from '@ghostery/adblocker-content';
 import { fillLogin, fillNewPassword } from './fill';
+import { fillCard, fillIdentity, type CardData, type IdentityData } from './wallet-fill';
 import { fillOtp, watchOtpField } from './otp';
 import { watchLogins } from './capture';
 import { NOTIFICATION_CLICK_EVENT, notificationShim } from './notifications';
@@ -68,6 +69,9 @@ if (window === window.top) {
   ipcRenderer.on('apollo:fill', (_e, data: { username: string | null; password: string | null }) => {
     fillLogin(document, data?.username ?? null, data?.password ?? null);
   });
+  // Cartão e endereço do Bitwarden: só o main manda (mainFrame.send), depois de o usuário escolher.
+  ipcRenderer.on('apollo:fill-card', (_e, data: CardData) => { if (data && typeof data === 'object') fillCard(document, data); });
+  ipcRenderer.on('apollo:fill-identity', (_e, data: IdentityData) => { if (data && typeof data === 'object') fillIdentity(document, data); });
   ipcRenderer.on('apollo:fill-new-password', (_e, password: string) => {
     if (typeof password === 'string') fillNewPassword(document, password);
   });

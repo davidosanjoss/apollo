@@ -34,7 +34,7 @@ for (const [label, kdf] of [
     });
 
     it('itens criados pelo CLI oficial abrem no Apollo (chave de API + senha mestra)', async () => {
-      bw.createItem({ type: 1, name: 'Outlook Trabalho', login: { username: 'davi@empresa.com', password: 'S3nh@-Trab!',
+      bw.createItem({ type: 1, name: 'Outlook Trabalho', login: { username: 'ana@empresa.com', password: 'S3nh@-Trab!',
         totp: 'JBSWY3DPEHPK3PXP', uris: [{ uri: 'https://outlook.office.com/mail/', match: null }] } });
       bw.createItem({ type: 1, name: 'Moodle', login: { username: 'aluno', password: 'çãõ ✓ unicode', uris: [{ uri: 'https://moodle.ufmg.br', match: 0 }] } });
       bw.createItem({ type: 2, name: 'Nota segura', secureNote: { type: 0 }, notes: 'não é login' });
@@ -55,7 +55,7 @@ for (const [label, kdf] of [
       expect(vault.skipped).toBe(0);
       const byName = Object.fromEntries(vault.logins.map((l) => [l.name, l]));
       expect(Object.keys(byName).sort()).toEqual(['Moodle', 'Outlook Trabalho']); // nota segura não é login
-      expect(byName['Outlook Trabalho']).toMatchObject({ username: 'davi@empresa.com', hasTotp: true,
+      expect(byName['Outlook Trabalho']).toMatchObject({ username: 'ana@empresa.com', hasTotp: true,
         uris: [{ uri: 'https://outlook.office.com/mail/', match: null }] });
       expect(byName.Moodle.uris).toEqual([{ uri: 'https://moodle.ufmg.br', match: 0 }]);
       expect(vault.password(byName['Outlook Trabalho'].id)).toBe('S3nh@-Trab!');

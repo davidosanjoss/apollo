@@ -258,3 +258,12 @@ describe('notas por site', () => {
     expect(parseCommand({ type: 'notes:width', width: 10 })).toBeNull();
   });
 });
+
+describe('cartão e endereço do cofre', () => {
+  it('comandos com id; cópia só dos campos conhecidos', () => {
+    expect(parseCommand({ type: 'vault:fill-card', itemId: 'k1' })).toEqual({ type: 'vault:fill-card', itemId: 'k1' });
+    expect(parseCommand({ type: 'vault:fill-identity', itemId: '' })).toBeNull();
+    expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-code' })).not.toBeNull();
+    expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-pin' })).toBeNull();
+  });
+});

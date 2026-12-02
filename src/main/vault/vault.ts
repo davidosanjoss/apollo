@@ -30,6 +30,17 @@ export interface VaultLogin {
   passkeys: VaultPasskey[];
 }
 
+/** Cartão: só o que aparece no menu. Número inteiro e código são decifrados na hora de preencher. */
+export interface VaultCard { id: string; name: string; brand: string | null; last4: string | null; organizationId: string | null }
+/** Identidade (endereço): nome do item e um resumo; o resto é decifrado na hora de preencher. */
+export interface VaultIdentity { id: string; name: string; summary: string; organizationId: string | null }
+
+export type CardSecret = { cardholderName: string | null; number: string | null; expMonth: string | null; expYear: string | null; code: string | null };
+export type IdentitySecret = Record<typeof IDENTITY_FIELDS[number], string | null>;
+const CARD_FIELDS = ['cardholderName', 'number', 'expMonth', 'expYear', 'code'] as const;
+const IDENTITY_FIELDS = ['title', 'firstName', 'middleName', 'lastName', 'company', 'email', 'phone', 'ssn',
+  'address1', 'address2', 'address3', 'city', 'state', 'postalCode', 'country'] as const;
+
 /** Passkey nova, decifrada (o Apollo cifra com a chave do item ao gravar). */
 export interface NewPasskey {
   credentialId: string;
@@ -63,6 +74,8 @@ const KEEP_ON_UPDATE = ['type', 'organizationId', 'folderId', 'favorite', 'repro
   'secureNote', 'card', 'identity', 'sshKey'];
 
 const CIPHER_LOGIN = 1;
+const CIPHER_CARD = 3;
+const CIPHER_IDENTITY = 4;
 
 export class UnlockedVault {
   private constructor(
@@ -71,6 +84,10 @@ export class UnlockedVault {
     private readonly keys: SymKey[],
     private readonly secrets: Map<string, StoredCipher>,
     readonly logins: VaultLogin[],
+    readonly cards: VaultCard[],
+    readonly identities: VaultIdentity[],
+    /** Cartões e identidades como vieram (cifrados), com a chave do item. */
+    private readonly wallet: Map<string, { key: SymKey; data: unknown }>,
     /** Itens que não deu para abrir (chave errada, formato desconhecido): não derrubam o resto. */
     readonly skipped: number,
   ) {}
@@ -115,9 +132,42 @@ export class UnlockedVault {
 
     const secrets = new Map<string, StoredCipher>();
     const logins: VaultLogin[] = [];
+    const cards: VaultCard[] = [];
+    const identities: VaultIdentity[] = [];
+    const wallet = new Map<string, { key: SymKey; data: unknown }>();
     let skipped = 0;
     for (const c of field<unknown[]>(sync, 'ciphers') ?? []) {
-      if (field(c, 'type') !== CIPHER_LOGIN || field(c, 'deletedDate')) continue;
+      const type = field(c, 'type');
+      if (field(c, 'deletedDate')) continue;
+      if (type === CIPHER_CARD || type === CIPHER_IDENTITY) {
+        try {
+          const orgId = field<string>(c, 'organizationId') ?? null;
+          const owner = orgId ? orgKeys.get(orgId) : userKey;
+          if (!owner) throw new VaultCryptoError('organização sem chave');
+          const ownKey = field<string>(c, 'key');
+          const key = ownKey ? symKeyFrom(decrypt(ownKey, owner)) : owner;
+          if (ownKey) keys.push(key);
+          const dec = (v: unknown) => (typeof v === 'string' && v ? decryptString(v, key) : null);
+          const id = field<string>(c, 'id')!;
+          const name = dec(field(c, 'name')) ?? '';
+          if (type === CIPHER_CARD) {
+            const data = field(c, 'card');
+            const number = dec(field(data, 'number'));
+            cards.push({ id, name, brand: dec(field(data, 'brand')), last4: number ? number.replace(/\D/g, '').slice(-4) || null : null, organizationId: orgId });
+            wallet.set(id, { key, data });
+          } else {
+            const data = field(c, 'identity');
+            const who = [dec(field(data, 'firstName')), dec(field(data, 'lastName'))].filter(Boolean).join(' ');
+            const where = [dec(field(data, 'city')), dec(field(data, 'state'))].filter(Boolean).join('/');
+            identities.push({ id, name, summary: [who, where].filter(Boolean).join(' · '), organizationId: orgId });
+            wallet.set(id, { key, data });
+          }
+        } catch {
+          skipped++;
+        }
+        continue;
+      }
+      if (type !== CIPHER_LOGIN) continue;
       try {
         const orgId = field<string>(c, 'organizationId') ?? null;
         const owner = orgId ? orgKeys.get(orgId) : userKey;
@@ -160,7 +210,27 @@ export class UnlockedVault {
         skipped++;
       }
     }
-    return new UnlockedVault(field<string>(profile, 'id') ?? null, keys, secrets, logins, skipped);
+    return new UnlockedVault(field<string>(profile, 'id') ?? null, keys, secrets, logins, cards, identities, wallet, skipped);
+  }
+
+  /** Dados do cartão, decifrados na hora de preencher/copiar. */
+  card(id: string): CardSecret | null {
+    const w = this.cards.some((c) => c.id === id) ? this.wallet.get(id) : undefined;
+    return w ? this.decryptFields(w, CARD_FIELDS) as CardSecret : null;
+  }
+
+  identity(id: string): IdentitySecret | null {
+    const w = this.identities.some((c) => c.id === id) ? this.wallet.get(id) : undefined;
+    return w ? this.decryptFields(w, IDENTITY_FIELDS) as IdentitySecret : null;
+  }
+
+  private decryptFields(w: { key: SymKey; data: unknown }, names: readonly string[]): Record<string, string | null> {
+    const out: Record<string, string | null> = {};
+    for (const n of names) {
+      const v = field(w.data, n);
+      out[n] = typeof v === 'string' && v ? decryptString(v, w.key) : null;
+    }
+    return out;
   }
 
   /** Decifra a senha na hora (não fica guardada em texto). */
@@ -321,6 +391,9 @@ export class UnlockedVault {
   lock(): void {
     for (const k of this.keys) wipe(k);
     this.secrets.clear();
+    this.wallet.clear();
     this.logins.length = 0;
+    this.cards.length = 0;
+    this.identities.length = 0;
   }
 }

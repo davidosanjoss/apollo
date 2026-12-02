@@ -31,6 +31,12 @@ async function fixture() {
       { id: 'c5', type: 2, name: encrypt('nota', uk) },
       { id: 'c6', ...login(symKeyFrom(crypto.randomBytes(64)), 'corrompido') },
       { id: 'c7', organizationId: 'org-sem-chave', ...login(orgKey, 'orfao') },
+      { id: 'k1', type: 3, name: encrypt('Nubank', uk), card: { cardholderName: encrypt('ANA SOUZA', uk), brand: encrypt('Mastercard', uk),
+        number: encrypt('5555 4444 3333 1234', uk), expMonth: encrypt('7', uk), expYear: encrypt('2030', uk), code: encrypt('321', uk) } },
+      { id: 'k2', type: 3, organizationId: 'org1', name: encrypt('Cartão da empresa', orgKey), card: { number: encrypt('4111111111119999', orgKey) } },
+      { id: 'i1', type: 4, name: encrypt('Casa', uk), identity: { firstName: encrypt('Ana', uk), lastName: encrypt('Souza', uk),
+        city: encrypt('Recife', uk), state: encrypt('PE', uk), postalCode: encrypt('50050-000', uk), ssn: encrypt('123.456.789-09', uk) } },
+      { id: 'i2', type: 4, name: encrypt('Apagado', uk), identity: {}, deletedDate: '2026-01-01' },
     ],
   };
   return { sync, masterKey };
@@ -54,6 +60,24 @@ describe('UnlockedVault', () => {
     const v = UnlockedVault.open(sync, masterKey);
     expect(v.skipped).toBe(2); // corrompido + organização sem chave
     expect(v.logins.some((l) => l.name === 'lixeira' || l.name === 'nota')).toBe(false);
+  });
+
+  it('cartões e endereços: lista só com nome/bandeira/final e resumo; o resto na hora de usar', async () => {
+    const { sync, masterKey } = await fixture();
+    const v = UnlockedVault.open(sync, masterKey);
+    expect(v.cards).toEqual([
+      { id: 'k1', name: 'Nubank', brand: 'Mastercard', last4: '1234', organizationId: null },
+      { id: 'k2', name: 'Cartão da empresa', brand: null, last4: '9999', organizationId: 'org1' },
+    ]);
+    expect(v.identities).toEqual([{ id: 'i1', name: 'Casa', summary: 'Ana Souza · Recife/PE', organizationId: null }]);
+    expect(JSON.stringify([v.cards, v.identities])).not.toMatch(/5555|321|123\.456/);
+    expect(v.card('k1')).toEqual({ cardholderName: 'ANA SOUZA', number: '5555 4444 3333 1234', expMonth: '7', expYear: '2030', code: '321' });
+    expect(v.identity('i1')).toMatchObject({ firstName: 'Ana', postalCode: '50050-000', ssn: '123.456.789-09', address1: null });
+    expect(v.card('i1')).toBeNull(); // identidade não sai como cartão
+    expect(v.identity('c1')).toBeNull();
+    v.lock();
+    expect([v.cards, v.identities]).toEqual([[], []]);
+    expect(v.card('k1')).toBeNull();
   });
 
   it('senha mestra errada', async () => {

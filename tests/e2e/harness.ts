@@ -86,6 +86,13 @@ export async function startSite(): Promise<TestSite> {
       case '/links':
         return html(`<a id="novo" href="/page?title=Aberto+do+painel" target="_blank">abrir</a>
           <p id="ua"></p><script>document.getElementById('ua').textContent = navigator.userAgent;</script>`, 'Links');
+      case '/checkout':
+        // Loja: endereço de entrega e cartão (sem autocomplete, como muitos sites brasileiros).
+        return html(`<form onsubmit="return false"><input id="nome" name="nome_completo"><input id="cpf" name="cpf">
+          <input id="cep" name="cep"><input id="rua" name="endereco"><input id="bairro" name="bairro"><input id="cidade" name="cidade">
+          <select id="uf" name="uf"><option value="">UF</option><option value="PE">Pernambuco</option><option value="SP">São Paulo</option></select>
+          <label for="num">Número do cartão</label><input id="num"><input id="titular" name="titular">
+          <input id="validade" name="validade" placeholder="MM/AA"><input id="cvv" name="cvv" placeholder="CVV"></form>`, 'Pagamento');
       case '/login':
         return html(`<form><input id="busca" type="search" name="q">
           <input id="email" type="email" name="email"><input id="senha" type="password" name="senha"></form>`, 'Entrar');
