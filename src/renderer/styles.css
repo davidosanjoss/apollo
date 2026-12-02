@@ -565,3 +565,12 @@ dialog::backdrop { background: #0008; }
 #update-notes ul { margin: 0; padding-left: 20px; }
 #update-notes li { margin-bottom: 6px; line-height: 1.45; }
 #update-notes p { margin: 0 0 8px; line-height: 1.45; }
+
+/* Proxy do workspace */
+.ws-proxy { border: 1px solid var(--panel-2); border-radius: 8px; padding: 8px 12px 12px; margin: 4px 0; }
+.ws-proxy legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.ws-proxy .settings-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.ws-proxy .settings-row input { flex: 1; min-width: 0; }
+.ws-proxy #ws-proxy-port { flex: 0 0 90px; }
+#ws-proxy-result.ok { color: #3ecf8e; }
+#ws-proxy-result.error { color: #ff6b6b; }

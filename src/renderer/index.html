@@ -337,6 +337,31 @@
       <label>Hibernar abas paradas após <select id="ws-hibernate"></select></label>
       <label>Quando este workspace não está na tela, hibernar as abas dele <select id="ws-hidden-hibernate"></select></label>
       <div id="ws-privacy"></div>
+      <fieldset id="ws-proxy" class="ws-proxy">
+        <legend>Rede (proxy)</legend>
+        <label>Conexão <select id="ws-proxy-scheme">
+          <option value="">Proxy do sistema (padrão)</option>
+          <option value="direct">Direta, sem proxy</option>
+          <option value="http">Proxy HTTP</option>
+          <option value="https">Proxy HTTPS</option>
+          <option value="socks5">Proxy SOCKS5</option>
+        </select></label>
+        <div id="ws-proxy-fields">
+          <div class="settings-row">
+            <input id="ws-proxy-host" placeholder="Servidor (ex.: proxy.empresa.com)" autocomplete="off" spellcheck="false" aria-label="Servidor do proxy">
+            <input id="ws-proxy-port" type="number" min="1" max="65535" placeholder="Porta" aria-label="Porta do proxy">
+          </div>
+          <div class="settings-row">
+            <input id="ws-proxy-user" placeholder="Usuário (opcional)" autocomplete="off" spellcheck="false" aria-label="Usuário do proxy">
+            <input id="ws-proxy-pass" type="password" placeholder="Senha" autocomplete="new-password" aria-label="Senha do proxy">
+          </div>
+          <label>Não usar o proxy para <input id="ws-proxy-bypass" placeholder="ex.: *.empresa.com, 10.0.0.0/8" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="settings-row">
+          <button type="button" id="ws-proxy-test">Salvar e testar</button>
+          <span id="ws-proxy-result" class="hint" role="status"></span>
+        </div>
+      </fieldset>
       <label class="remember" id="ws-temporary-row"><input type="checkbox" id="ws-temporary">
         Temporário: logins e dados só na memória; apagado ao fechar o Apollo</label>
       <div class="dialog-actions">

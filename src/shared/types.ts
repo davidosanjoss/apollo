@@ -16,6 +16,28 @@ export interface WorkspaceInfo {
   privacy: Record<PrivacyFeature, boolean | null>;
   /** Sessão só em memória; some ao fechar o Apollo. */
   temporary: boolean;
+  /** Proxy do workspace (null = o do sistema, como antes). A senha nunca vem para a UI. */
+  proxy: (ProxySettings & { hasPassword: boolean }) | null;
+}
+
+/** Proxy por workspace: "direct" = sem proxy; os outros, um servidor fixo. */
+export type ProxyScheme = 'direct' | 'http' | 'https' | 'socks5';
+export interface ProxySettings {
+  scheme: ProxyScheme;
+  host: string;
+  port: number;
+  /** Endereços que não passam pelo proxy (separados por vírgula: "*.empresa.com, 10.0.0.0/8"). */
+  bypass: string;
+  username: string;
+}
+
+/** Resultado do "Testar" do proxy (o IP e o país com que os sites veem você). */
+export interface ProxyTestInfo {
+  workspaceId: string;
+  status: 'testing' | 'ok' | 'error';
+  ip: string | null;
+  country: string | null;
+  error: string | null;
 }
 
 /** Opções de "hibernar abas inativas após" (minutos; 0 = nunca). */
@@ -259,6 +281,8 @@ export interface UiState {
   /** Pedido de passkey (entrar ou criar) da aba ativa, à espera da escolha. */
   passkeyPrompt: PasskeyPromptInfo | null;
   totpSetup: TotpSetupInfo | null;
+  /** Resultado do "Testar" do proxy (diálogo do workspace). */
+  proxyTest: ProxyTestInfo | null;
   /** Favoritos e pastas do workspace ativo, em ordem (cada nível pela posição). */
   bookmarks: BookmarkInfo[];
   /** Importar favoritos: navegadores encontrados (null = ainda não procurou) e o último resultado. */
@@ -551,6 +575,8 @@ export type UiCommand =
   | { type: 'group:menu'; groupId: string; x: number; y: number }
   | { type: 'workspace:switch'; workspaceId: string }
   | { type: 'workspace:create'; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; temporary?: boolean; icon?: string | null }
+  | { type: 'workspace:proxy'; workspaceId: string; proxy: ProxySettings | null; password?: string | null }
+  | { type: 'workspace:proxy-test'; workspaceId: string }
   | { type: 'workspace:update'; workspaceId: string; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; icon?: string | null }
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }

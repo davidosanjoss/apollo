@@ -170,6 +170,14 @@ const MIGRATIONS: string[] = [
   /* v13: ícone do workspace (emoji; null = primeira letra do nome) */ `
   ALTER TABLE workspaces ADD COLUMN icon TEXT;
   `,
+
+  /* v14: proxy por workspace (settings em JSON; senha cifrada pelo chaveiro do sistema) */ `
+  CREATE TABLE workspace_proxy (
+    workspace_id TEXT PRIMARY KEY,
+    settings     TEXT NOT NULL,
+    secret       BLOB
+  );
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

@@ -1,7 +1,7 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -120,6 +120,7 @@ function render(): void {
   renderModules(s);
   renderScreenPicker(s);
   renderPasskey(s);
+  renderProxyTest(s);
   renderTotpSetup(s);
   renderPalette();
 }
@@ -1095,13 +1096,85 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
       send({ type: 'privacy:set', scope: 'workspace', workspaceId: ws.id, feature, enabled })));
     return label;
   }) : []));
+  fillProxy(ws);
   $('#ws-delete').hidden = !ws || (state?.workspaces.length ?? 0) <= 1;
   dialog.showModal();
   $('#ws-name').focus();
 }
 
 
-$('#ws-form').addEventListener('submit', () => {
+// --- proxy do workspace (só ao editar)
+
+const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
+const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
+
+function fillProxy(ws: WorkspaceInfo | null): void {
+  $('#ws-proxy').hidden = !ws;
+  const p = ws?.proxy ?? null;
+  proxyScheme.value = p?.scheme ?? '';
+  proxyField('host').value = p?.host ?? '';
+  proxyField('port').value = p && p.port ? String(p.port) : '';
+  proxyField('user').value = p?.username ?? '';
+  proxyField('pass').value = '';
+  proxyField('pass').placeholder = p?.hasPassword ? 'Senha guardada (vazio = manter)' : 'Senha';
+  proxyField('bypass').value = p?.bypass ?? '';
+  showProxyFields();
+  setProxyResult('', '');
+}
+function showProxyFields(): void {
+  $('#ws-proxy-fields').hidden = proxyScheme.value === '' || proxyScheme.value === 'direct';
+}
+proxyScheme.addEventListener('change', showProxyFields);
+function setProxyResult(text: string, kind: '' | 'ok' | 'error'): void {
+  const r = $('#ws-proxy-result');
+  r.textContent = text;
+  r.className = `hint ${kind}`;
+}
+
+/** O que está no formulário → comando (ou uma mensagem do que falta). */
+function proxyCommand(ws: WorkspaceInfo): UiCommand | string {
+  const scheme = proxyScheme.value;
+  if (!scheme) return { type: 'workspace:proxy', workspaceId: ws.id, proxy: null };
+  const host = proxyField('host').value.trim();
+  const port = Number(proxyField('port').value);
+  if (scheme !== 'direct' && (!host || !Number.isInteger(port) || port < 1 || port > 65535)) return 'Informe o servidor e a porta (1 a 65535) do proxy.';
+  const username = proxyField('user').value.trim();
+  const pass = proxyField('pass').value;
+  // Senha: vazia mantém a guardada (se o usuário não mudou); sem usuário, sem senha.
+  const password = !username ? null : pass ? pass : ws.proxy?.hasPassword && ws.proxy.username === username ? undefined : null;
+  return { type: 'workspace:proxy', workspaceId: ws.id,
+    proxy: { scheme: scheme as ProxyScheme, host, port: scheme === 'direct' ? 0 : port, bypass: proxyField('bypass').value.trim(), username },
+    ...(password !== undefined ? { password } : {}) };
+}
+const proxyChanged = (ws: WorkspaceInfo, cmd: UiCommand) => cmd.type === 'workspace:proxy'
+  && (JSON.stringify(cmd.proxy) !== JSON.stringify(ws.proxy ? { scheme: ws.proxy.scheme, host: ws.proxy.host, port: ws.proxy.port,
+    bypass: ws.proxy.bypass, username: ws.proxy.username } : null) || 'password' in cmd);
+
+$('#ws-proxy-test').onclick = () => {
+  if (!editing) return;
+  const cmd = proxyCommand(editing);
+  if (typeof cmd === 'string') { setProxyResult(cmd, 'error'); return; }
+  send(cmd);
+  proxyField('pass').value = '';
+  send({ type: 'workspace:proxy-test', workspaceId: editing.id });
+  setProxyResult('Testando…', '');
+};
+
+function renderProxyTest(s: UiState): void {
+  const t = s.proxyTest;
+  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id) return;
+  if (t.status === 'testing') setProxyResult('Testando…', '');
+  else if (t.status === 'ok') setProxyResult(`Funcionando: os sites veem o IP ${t.ip ?? '?'}${t.country ? ` (${t.country})` : ''}.`, 'ok');
+  else setProxyResult(t.error ?? 'Falhou.', 'error');
+}
+
+$('#ws-form').addEventListener('submit', (e) => {
+  // Proxy inválido: não fecha o diálogo, mostra o que falta.
+  if (editing && !$('#ws-proxy').hidden) {
+    const cmd = proxyCommand(editing);
+    if (typeof cmd === 'string') { e.preventDefault(); setProxyResult(cmd, 'error'); return; }
+    if (proxyChanged(editing, cmd)) send(cmd);
+  }
   const name = $<HTMLInputElement>('#ws-name').value.trim();
   const color = $<HTMLInputElement>('#ws-color').value;
   const home = normalizeUrl($<HTMLInputElement>('#ws-home').value) ?? '';

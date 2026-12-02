@@ -11,6 +11,18 @@ import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from
 import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { SiteDataCleaner } from './privacy/clear-on-close';
+import { isSameProxy, parseTrace, proxyConfig } from './proxy';
+
+/** Só quando o usuário clica em "Testar": devolve o IP e o país vistos pelos sites. */
+const PROXY_TEST_URL = process.env.APOLLO_TEST_PROXY_TEST_URL || 'https://www.cloudflare.com/cdn-cgi/trace';
+
+function proxyErrorText(msg: string): string {
+  if (/PROXY_CONNECTION_FAILED|CONNECTION_REFUSED/.test(msg)) return 'Não foi possível conectar ao proxy (endereço ou porta errados, ou ele está desligado).';
+  if (/NAME_NOT_RESOLVED/.test(msg)) return 'O endereço do proxy não existe.';
+  if (/TUNNEL_CONNECTION_FAILED|SOCKS/.test(msg)) return 'O proxy não conseguiu abrir a conexão.';
+  if (/PROXY_AUTH|407/.test(msg)) return 'O proxy recusou o usuário e a senha.';
+  return `Falhou: ${msg}`;
+}
 import { ALL_OFF, DEFAULT_TOGGLES, resolve as resolvePrivacy, siteOf, type Overrides, type Resolved } from './privacy/rules';
 import type { BlockKind } from './privacy/blocker';
 import { privacyMenu } from './privacy/menu';
@@ -81,7 +93,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -236,7 +248,9 @@ export class Browser {
       this.downloads.attach(ses);
       this.watchServiceWorkers(ses, workspaceId);
       ses.setDisplayMediaRequestHandler((request, callback) => { void this.handleDisplayMedia(request, callback); });
-      const ready = this.restoreCookies(ses, workspaceId);
+      // Proxy antes de qualquer carga: nada sai pelo caminho errado.
+      const ready = ses.setProxy(proxyConfig(this.store.getProxy(workspaceId)?.settings ?? null)).catch(() => {})
+        .then(() => this.restoreCookies(ses, workspaceId));
       this.sessionsReady.set(workspaceId, ready);
       // O que ficou de sites "apagar ao fechar" (o Apollo caiu antes de apagar): sem esperar.
       void ready.then(() => this.siteCleaner.sweep(workspaceId, true)).catch(() => {});
@@ -252,6 +266,96 @@ export class Browser {
     if (!data || !this.cipher) return;
     const n = await restoreSessionCookies(ses, data, this.cipher).catch(() => 0);
     if (n) console.log(`[apollo] ${n} cookies de sessão restaurados (workspace ${workspaceId})`);
+  }
+
+  // ------------------------------------------------------------ proxy por workspace
+
+  private proxyTestState: ProxyTestInfo | null = null;
+  /** Tentativas de autenticação no proxy por workspace (senha errada não vira laço infinito). */
+  private readonly proxyAuthTries = new Map<string, { n: number; at: number }>();
+
+  /**
+   * Muda o proxy do workspace. `password`: string = nova senha, null = sem senha,
+   * undefined = mantém a guardada. Aplica na hora (conexões abertas são fechadas).
+   */
+  async setWorkspaceProxy(workspaceId: string, settings: ProxySettings | null, password?: string | null): Promise<void> {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    let secret: Buffer | null | undefined;
+    if (password === null || settings === null || settings.scheme === 'direct') secret = null;
+    else if (typeof password === 'string') secret = password && this.cipher ? await this.cipher.encrypt(password) : null;
+    this.store.setProxy(workspaceId, settings, secret);
+    this.proxyAuthTries.delete(workspaceId);
+    if (this.proxyTestState?.workspaceId === workspaceId) this.proxyTestState = null;
+    if (this.sessionsReady.has(workspaceId)) {
+      const ses = this.sessionFor(workspaceId);
+      await ses.setProxy(proxyConfig(settings)).catch(() => {});
+      // O Chromium guarda a senha que funcionou: sem limpar, uma senha nova (ou errada) nem é usada.
+      await ses.clearAuthCache().catch(() => {});
+      await ses.closeAllConnections().catch(() => {});
+      if (workspaceId === this.activeWorkspaceId) this.withActiveView((wc) => wc.reload());
+    }
+    this.push();
+  }
+
+  /** O proxy pediu usuário e senha: os do workspace da página (ou do proxy que pediu). */
+  async proxyCredentials(wc: WebContents | null, host: string, port: number): Promise<{ username: string; password: string } | null> {
+    let ws: string | undefined;
+    if (wc) {
+      const tabId = this.tabIdOf(wc);
+      const panelId = tabId ? null : this.panelIdOf(wc);
+      ws = tabId ? this.store.getTab(tabId)?.workspaceId : panelId ? this.store.getPanel(panelId)?.workspaceId : undefined;
+    }
+    // Sem página (service worker, downloads): o único workspace com esse proxy.
+    if (!ws) {
+      const same = this.store.listWorkspaces().filter((w) => isSameProxy(this.store.getProxy(w.id)?.settings ?? null, host, port));
+      if (same.length !== 1) return null;
+      ws = same[0].id;
+    }
+    const p = this.store.getProxy(ws);
+    if (!p || !isSameProxy(p.settings, host, port) || !p.secret || !this.cipher) return null;
+    const now = Date.now();
+    const t = this.proxyAuthTries.get(ws);
+    const tries = t && now - t.at < 30_000 ? t.n + 1 : 1;
+    this.proxyAuthTries.set(ws, { n: tries, at: now });
+    if (tries > 3) return null; // senha errada: o proxy recusa e a página mostra o erro
+    try {
+      return { username: p.settings.username, password: await this.cipher.decrypt(p.secret) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** "Testar": abre um endereço da Cloudflare pelo proxy do workspace e mostra o IP e o país. */
+  async testWorkspaceProxy(workspaceId: string): Promise<void> {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    this.proxyTestState = { workspaceId, status: 'testing', ip: null, country: null, error: null };
+    this.push();
+    const ses = this.sessionFor(workspaceId);
+    await this.sessionsReady.get(workspaceId);
+    const result = await new Promise<ProxyTestInfo>((resolve) => {
+      const done = (r: Partial<ProxyTestInfo>) => resolve({ workspaceId, status: 'error', ip: null, country: null, error: null, ...r });
+      const req = net.request({ url: PROXY_TEST_URL, session: ses, useSessionCookies: false, credentials: 'omit' });
+      const timer = setTimeout(() => { req.abort(); done({ error: 'O proxy não respondeu em 15 segundos.' }); }, 15_000);
+      req.on('login', (authInfo, callback) => {
+        if (!authInfo.isProxy) return callback();
+        void this.proxyCredentials(null, authInfo.host, authInfo.port).then((c) => (c ? callback(c.username, c.password) : callback()));
+      });
+      req.on('response', (res) => {
+        let body = '';
+        res.on('data', (chunk) => { if (body.length < 4096) body += chunk.toString(); });
+        res.on('end', () => {
+          clearTimeout(timer);
+          if (res.statusCode === 407) return done({ error: 'O proxy recusou o usuário e a senha.' });
+          if (res.statusCode !== 200) return done({ error: `Resposta inesperada (HTTP ${res.statusCode}).` });
+          done({ status: 'ok', ...parseTrace(body) });
+        });
+      });
+      req.on('error', (err) => { clearTimeout(timer); done({ error: proxyErrorText(err.message) }); });
+      req.end();
+    });
+    if (this.proxyTestState?.workspaceId !== workspaceId) return; // mudou o proxy no meio
+    this.proxyTestState = result;
+    this.push();
   }
 
   /** Apagar ao fechar: o Apollo está fechando, então todos os sites marcados são apagados. */
@@ -2343,6 +2447,8 @@ export class Browser {
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
       case 'workspace:switch': this.switchWorkspace(cmd.workspaceId); break;
       case 'workspace:create': this.createWorkspace(cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.temporary, cmd.hiddenHibernateMin, cmd.icon); break;
+      case 'workspace:proxy': void this.setWorkspaceProxy(cmd.workspaceId, cmd.proxy, cmd.password); break;
+      case 'workspace:proxy-test': void this.testWorkspaceProxy(cmd.workspaceId); break;
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
       case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
@@ -2860,7 +2966,9 @@ export class Browser {
       workspaces: this.store.listWorkspaces().map(({ id, name, color, home, hibernateAfterMin }) => {
         const w = this.store.getPrivacyLayers(id, null).workspace;
         const full = this.store.getWorkspace(id)!;
-        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, icon: full.icon };
+        const proxy = this.store.getProxy(id);
+        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, icon: full.icon,
+          proxy: proxy ? { ...proxy.settings, hasPassword: Boolean(proxy.secret) } : null };
       }),
       activeWorkspaceId: ws.id,
       tabs,
@@ -2894,6 +3002,7 @@ export class Browser {
       customizations: this.store.listCustomizations(),
       screenPicker: this.screenRequest?.info ?? null,
       passkeyPrompt: this.passkeys.promptFor(this.activeTab()?.id ?? null),
+      proxyTest: this.proxyTestState,
       totpSetup: this.totpSetupState && this.totpSetupState.tabId === this.activeTab()?.id
         ? (({ tabId: _t, url: _u, secret: _s, ...info }) => info)(this.totpSetupState) : null,
       bookmarks: this.store.listBookmarks(ws.id).map(({ id, title, url, favicon, parentId, folder }) => ({ id, title, url, favicon, parentId, folder })),

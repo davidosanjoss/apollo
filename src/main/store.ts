@@ -2,8 +2,9 @@ import { fold } from '../shared/text';
 import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { PermissionDecision, PermissionKind, PrivacyFeature } from '../shared/types';
+import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings } from '../shared/types';
 import type { Overrides } from './privacy/rules';
+import { parseProxySettings } from './proxy';
 import { parseHistory, sanitizeHistory, type TabHistory } from './history';
 import type { OrderTab } from './tab-order';
 import type { Customization } from './customizations';
@@ -244,7 +245,29 @@ export class Store {
     this.tx(() => {
       this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
       this.db.prepare('DELETE FROM privacy_rules WHERE workspace_id = ?').run(id);
+      this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(id);
     });
+  }
+
+  // ------------------------------------------------------------ proxy do workspace
+
+  getProxy(workspaceId: string): { settings: ProxySettings; secret: Buffer | null } | null {
+    const row = this.db.prepare('SELECT settings, secret FROM workspace_proxy WHERE workspace_id = ?').get(workspaceId) as Row | undefined;
+    if (!row) return null;
+    const settings = parseProxySettings(JSON.parse(row.settings as string));
+    return settings ? { settings, secret: row.secret ? Buffer.from(row.secret as Uint8Array) : null } : null;
+  }
+
+  /** null = volta ao proxy do sistema. `secret` undefined = mantém a senha guardada. */
+  setProxy(workspaceId: string, settings: ProxySettings | null, secret?: Buffer | null): void {
+    if (!settings) {
+      this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(workspaceId);
+      return;
+    }
+    this.db.prepare(`INSERT INTO workspace_proxy(workspace_id, settings, secret) VALUES (?, ?, ?)
+      ON CONFLICT(workspace_id) DO UPDATE SET settings = excluded.settings,
+        secret = CASE WHEN ? THEN excluded.secret ELSE workspace_proxy.secret END`)
+      .run(workspaceId, JSON.stringify(settings), secret ?? null, secret === undefined ? 0 : 1);
   }
 
   setActiveTab(workspaceId: string, tabId: string | null): void {

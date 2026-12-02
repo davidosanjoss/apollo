@@ -614,3 +614,31 @@ export class Apollo {
     this.ui?.close();
   }
 }
+
+/**
+ * Proxy HTTP de teste (com usuário e senha): responde ele mesmo às páginas pedidas por ele
+ * (não sai para a internet). "trace.example" imita o endereço que o "Testar" do Apollo usa.
+ */
+export async function startProxy(user: string, pass: string) {
+  const seen: string[] = [];
+  let authFailures = 0;
+  const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
+  const server = http.createServer((req, res) => {
+    if (req.headers['proxy-authorization'] !== expected) {
+      authFailures++;
+      res.writeHead(407, { 'proxy-authenticate': 'Basic realm="teste"', 'content-type': 'text/plain' });
+      return res.end('auth');
+    }
+    seen.push(req.url ?? '');
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.hostname === 'trace.example') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      return res.end('fl=1\nip=203.0.113.5\nloc=BR\n');
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><title>${u.searchParams.get('title') ?? 'Proxy'}</title><body>via proxy</body>`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  return { port, seen, authFailures: () => authFailures, close: () => new Promise<void>((r) => server.close(() => r())) };
+}

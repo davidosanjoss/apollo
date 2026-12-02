@@ -200,6 +200,14 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   });
   ipcMain.handle('apollo:cosmetics-dom', (event, features) => { cosmeticsFor(event, features); });
 
+  // Proxy com senha: responde só ao pedido do PRÓPRIO proxy do workspace (nunca a sites).
+  app.on('login', (event, webContents, _details, authInfo, callback) => {
+    if (!authInfo.isProxy) return; // autenticação de site: o padrão do Chromium (cancela)
+    event.preventDefault();
+    void b.proxyCredentials(webContents, authInfo.host, authInfo.port)
+      .then((c) => (c ? callback(c.username, c.password) : callback()))
+      .catch(() => callback());
+  });
   // Impressão digital: semente do ruído (só o frame principal de uma aba ou painel).
   ipcMain.on('apollo:fingerprint', (event) => {
     try {
