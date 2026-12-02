@@ -339,9 +339,20 @@
 
       <!-- Painel lateral aberto: o processo principal desenha o site aqui. -->
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
-      <div id="panel-area" hidden></div>
+      <div id="panel-area" hidden>
+        <!-- Notas por site: desenhadas aqui mesmo (sem página nativa por cima). -->
+        <section id="notes-pane" hidden>
+          <header><h2>Notas</h2><span id="notes-site"></span><span class="spacer"></span>
+            <button id="notes-close" class="icon-btn" title="Fechar">✕</button></header>
+          <p id="notes-nosite" class="hint" hidden>Abra uma página de um site para anotar sobre ele.</p>
+          <textarea id="notes-text" placeholder="Escreva aqui: vale para todas as páginas deste site, neste workspace. Salva sozinho." spellcheck="true"></textarea>
+          <p id="notes-status" class="hint"></p>
+          <details id="notes-others-box" hidden><summary id="notes-others-title">Outras notas</summary><ul id="notes-others"></ul></details>
+        </section>
+      </div>
       <nav id="panel-rail">
         <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
+        <button id="notes-btn" class="rail-btn notes" title="Notas deste site"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
         <div id="panel-list"></div>
         <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
         <span class="spacer"></span>

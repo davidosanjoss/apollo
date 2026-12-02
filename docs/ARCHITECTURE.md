@@ -153,6 +153,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - O menu de contexto (que no Linux chega ao apertar o botão) espera o botão ser solto: sem gesto, aparece; com gesto, é descartado (também o que chega logo depois do soltar, no Windows).
 - Só nas abas (não nos painéis laterais), e a ação vale para a aba ativa.
 
+### D20: Notas por site
+- Tabela `site_notes` (schema v17), chave (workspace, domínio registrável de `siteOf`): uma nota vale para o site todo e cada workspace tem as suas. Apagadas com o workspace.
+- O painel é desenhado pela própria UI dentro de `#panel-area` (não é uma `WebContentsView`): nada nativo por cima, então não precisa de preload nem de outra página. Divide o espaço com os painéis laterais e o de IA (um por vez, controlado no main).
+- A UI salva 400 ms depois da última tecla (e ao sair da caixa ou trocar de site), sempre dizendo o site: trocar de aba no meio não grava a nota no site errado.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

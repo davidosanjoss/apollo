@@ -2,7 +2,7 @@ import { fold } from '../shared/text';
 import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings, ReadingItem } from '../shared/types';
+import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings, ReadingItem, SiteNote } from '../shared/types';
 import type { Overrides } from './privacy/rules';
 import { parseProxySettings } from './proxy';
 import { parseHistory, sanitizeHistory, type TabHistory } from './history';
@@ -247,6 +247,7 @@ export class Store {
       this.db.prepare('DELETE FROM privacy_rules WHERE workspace_id = ?').run(id);
       this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(id);
       this.db.prepare('DELETE FROM reading_list WHERE workspace_id = ?').run(id);
+      this.db.prepare('DELETE FROM site_notes WHERE workspace_id = ?').run(id);
     });
   }
 
@@ -303,6 +304,34 @@ export class Store {
 
   markReading(id: string, read: boolean): void {
     this.db.prepare('UPDATE reading_list SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
+  }
+
+  // ------------------------------------------------------------ notas por site
+
+  getNote(workspaceId: string, site: string): SiteNote | null {
+    const r = this.db.prepare('SELECT site, text, updated_at FROM site_notes WHERE workspace_id = ? AND site = ?').get(workspaceId, site) as Row | undefined;
+    return r ? { site: r.site as string, text: r.text as string, updatedAt: r.updated_at as number } : null;
+  }
+
+  /** Texto vazio (ou só espaços) apaga a nota. */
+  setNote(workspaceId: string, site: string, text: string): void {
+    if (!text.trim()) {
+      this.db.prepare('DELETE FROM site_notes WHERE workspace_id = ? AND site = ?').run(workspaceId, site);
+      return;
+    }
+    this.db.prepare(`INSERT INTO site_notes(workspace_id, site, text, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(workspace_id, site) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`)
+      .run(workspaceId, site, text, Date.now());
+  }
+
+  /** Mais recentes primeiro. */
+  listNotes(workspaceId: string): SiteNote[] {
+    return (this.db.prepare('SELECT site, text, updated_at FROM site_notes WHERE workspace_id = ? ORDER BY updated_at DESC').all(workspaceId) as Row[])
+      .map((r) => ({ site: r.site as string, text: r.text as string, updatedAt: r.updated_at as number }));
+  }
+
+  hasNote(workspaceId: string, site: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM site_notes WHERE workspace_id = ? AND site = ?').get(workspaceId, site));
   }
 
   // ------------------------------------------------------------ modo escuro forçado

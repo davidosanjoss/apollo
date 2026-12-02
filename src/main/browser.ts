@@ -185,6 +185,8 @@ export class Browser {
   private readonly offline = new OfflineCopies(path.join(app.getPath('userData'), 'reading-offline'));
   /** Abas mostrando a cópia offline (sem internet): quando ela foi salva. */
   private readonly offlineTabs = new Map<string, number>();
+  /** Painel de notas por site (desenhado pela UI no espaço dos painéis laterais). */
+  private notesOpen = false;
   /** Gestos do mouse por aba, e o menu de contexto esperando o botão direito ser solto. */
   private readonly gestures = new Map<string, GestureTracker>();
   private readonly pendingMenus = new Map<string, () => void>();
@@ -224,7 +226,7 @@ export class Browser {
         return { wc, title: wc.getTitle() || t.title, url: wc.getURL() };
       },
       openTab: (url) => this.createTab(this.activeWorkspaceId, url, { activate: true }),
-      closeSidePanel: () => this.closePanel(),
+      closeSidePanel: () => { this.closePanel(); this.notesOpen = false; },
       panelBounds: () => this.panelBounds,
       overlayOpen: () => this.overlayOpen,
       onKey: (input) => {
@@ -1546,6 +1548,7 @@ export class Browser {
     const view = this.ensurePanelView(id);
     if (!view) return;
     this.ai.close(); // um painel por vez
+    this.notesOpen = false;
     if (this.activePanelId && this.activePanelId !== id) {
       this.hidePanelView(this.activePanelId);
       this.panelClosedAt.set(this.activePanelId, Date.now());
@@ -2123,6 +2126,32 @@ export class Browser {
       this.saveOffline(tab.workspaceId, tab.url, wc && !wc.isDestroyed() && wc.getURL() === tab.url && !this.offlineTabs.has(tab.id) ? wc : null);
     }
     this.push();
+  }
+
+  // ------------------------------------------------------------ notas por site
+
+  private toggleNotes(): void {
+    if (this.notesOpen) this.notesOpen = false;
+    else {
+      this.closePanel();
+      this.ai.close();
+      this.notesOpen = true;
+    }
+    this.layoutPanel();
+    this.push();
+  }
+
+  private notesState(ws: string, active: Tab | null): UiState['notes'] {
+    const site = active ? siteOf(active.url) : null;
+    const note = site ? this.store.getNote(ws, site) : null;
+    return {
+      open: this.notesOpen,
+      width: Number(this.store.getKv('notes.width')) || PANEL_DEFAULT_WIDTH,
+      site,
+      note,
+      hasNote: note !== null,
+      others: this.notesOpen ? this.store.listNotes(ws).filter((n) => n.site !== site).slice(0, 200) : [],
+    };
   }
 
   private gesturesOn(): boolean {
@@ -2839,6 +2868,15 @@ export class Browser {
       case 'reading:open-offline': this.openReadingOffline(cmd.itemId); break;
       case 'reading:delete-offline': this.deleteOfflineCopies(); break;
       case 'settings:reading-offline': this.setReadingOffline(cmd.on); break;
+      case 'notes:toggle': this.toggleNotes(); break;
+      case 'notes:save': this.store.setNote(this.activeWorkspaceId, cmd.site, cmd.text); this.push(); break;
+      case 'notes:width': this.store.setKv('notes.width', String(cmd.width)); this.push(); break;
+      case 'notes:open-site': {
+        const tab = this.activeTab();
+        if (tab && isHomeUrl(tab.url)) this.navigate(`https://${cmd.site}/`);
+        else this.createTab(this.activeWorkspaceId, `https://${cmd.site}/`, { activate: true });
+        break;
+      }
       case 'settings:gestures': this.store.setKv('gestures', cmd.on ? '1' : '0'); this.push(); break;
       case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
       case 'dark:toggle': this.toggleDark(); break;
@@ -3437,6 +3475,7 @@ export class Browser {
         ? { text: this.findState.text, active: this.findState.active, matches: this.findState.matches } : null,
       activeBookmarkId: active && !isHomeUrl(active.url) ? this.store.findBookmark(ws.id, active.url)?.id ?? null : null,
       ...this.ai.uiState(),
+      notes: this.notesState(ws.id, active ?? null),
       offlineCopy: active && this.offlineTabs.has(active.id) ? { savedAt: this.offlineTabs.get(active.id)! } : null,
     };
   }

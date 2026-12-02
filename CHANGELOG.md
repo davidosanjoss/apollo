@@ -8,7 +8,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Painel de IA (botão ✦ na barra da direita, ou Ctrl+K): converse com o Claude, o ChatGPT ou o Gemini ao lado da página, com a sua chave de API (Configurações → IA: "Salvar e testar" confere a chave e lista os modelos da sua conta). A chave fica cifrada pelo chaveiro do sistema e só vai ao próprio provedor. Escolha o modelo no topo do painel; as respostas chegam aos poucos e dá para parar no meio. O botão de página inclui o texto da aba atual na pergunta; no botão direito, "Perguntar à IA sobre esta página" ou "…sobre o trecho" (com texto selecionado). A conversa não é guardada: some em "Nova conversa" ou ao fechar o Apollo.
 - Capturar página (Ctrl+Shift+S, botão direito na página, Ctrl+K ou a câmera do painel de IA): área visível ou página inteira, com pré-visualização. Arraste na imagem para ficar só com uma parte; depois copie, salve em PNG ou mande ao painel de IA ("Perguntar à IA").
 - Gestos do mouse: segure o botão direito na página, desenhe e solte. ← voltar, → avançar, ↑↓ recarregar, ↓ nova aba, ↓→ fechar a aba, ↑ reabrir a última fechada, ↑→ / ↑← próxima / anterior. Clique direito sem arrastar abre o menu (ao soltar o botão). Lista e opção para desligar em Configurações → Gestos do mouse.
+- Notas por site: botão de notas na barra da direita abre um painel ao lado da página para anotar sobre o site (vale para todas as páginas dele, em cada workspace). Salva sozinho enquanto você digita; o botão ganha um ponto quando o site tem nota, e o painel lista as outras notas do workspace (clique para abrir o site). Apagar o texto apaga a nota.
 - "Ler depois" offline: ao guardar uma página, o Apollo salva uma cópia dela (texto, imagens e estilo, num arquivo só). Sem internet ou com o site fora do ar, a página abre pela cópia, com um aviso e o botão "Tentar o site de novo"; na lista, o botão ⤓ abre a cópia direto. Tirar da lista apaga a cópia. Liga por padrão; em Configurações → Favoritos dá para desligar e apagar as cópias.
+
+### Corrigido
+- Configurações: as caixas de seleção apareciam em cima do texto (em vez de ao lado) em todas as seções.
 
 ## [0.13.0] - 2026-12-01
 

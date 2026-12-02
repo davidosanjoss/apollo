@@ -194,6 +194,15 @@ const MIGRATIONS: string[] = [
   ALTER TABLE reading_list ADD COLUMN offline_at INTEGER;
   ALTER TABLE reading_list ADD COLUMN offline_bytes INTEGER;
   `,
+  /* v17: notas por site (por workspace; site = domínio registrável) */ `
+  CREATE TABLE site_notes (
+    workspace_id TEXT NOT NULL,
+    site         TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, site)
+  );
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

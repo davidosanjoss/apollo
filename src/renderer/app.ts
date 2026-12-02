@@ -1767,14 +1767,72 @@ function renderPanels(s: UiState): void {
     dot.style.background = wsColor.get(p.workspaceId) ?? 'transparent';
   });
   const active = s.panels.find((p) => p.id === s.activePanelId);
-  const open = Boolean(active) || s.ai.open;
+  const open = Boolean(active) || s.ai.open || s.notes.open;
   panelArea.hidden = !open;
   $('#panel-resizer').hidden = !open;
-  const width = s.ai.open ? s.ai.width : active?.width;
+  const width = s.ai.open ? s.ai.width : s.notes.open ? s.notes.width : active?.width;
+  renderNotes(s);
   if (width && !resizing) panelArea.style.width = `${width}px`;
   $('#ai-btn').classList.toggle('active', s.ai.open);
 }
 $('#ai-btn').onclick = () => send({ type: 'ai:toggle' });
+
+// ------------------------------------------------------------ notas por site
+
+const notesText = $<HTMLTextAreaElement>('#notes-text');
+/** Nota sendo editada: site, e texto ainda não enviado (salva 400 ms depois de parar de digitar). */
+let notesSite: string | null = null;
+let notesTimer: ReturnType<typeof setTimeout> | null = null;
+let notesDirty = false;
+let notesOthersKey = '';
+function flushNote(): void {
+  if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; }
+  if (!notesDirty || !notesSite) return;
+  notesDirty = false;
+  send({ type: 'notes:save', site: notesSite, text: notesText.value });
+}
+notesText.addEventListener('input', () => {
+  notesDirty = true;
+  $('#notes-status').textContent = 'Salvando…';
+  if (notesTimer) clearTimeout(notesTimer);
+  notesTimer = setTimeout(flushNote, 400);
+});
+notesText.addEventListener('blur', flushNote);
+$('#notes-btn').onclick = () => { flushNote(); send({ type: 'notes:toggle' }); };
+$('#notes-close').onclick = () => { flushNote(); send({ type: 'notes:toggle' }); };
+
+function renderNotes(s: UiState): void {
+  const n = s.notes;
+  const btn = $('#notes-btn');
+  btn.classList.toggle('active', n.open);
+  btn.querySelector<HTMLElement>('.dot')!.hidden = !n.hasNote;
+  btn.title = n.hasNote ? `Notas: ${n.site} tem uma nota` : 'Notas deste site';
+  $('#notes-pane').hidden = !n.open;
+  if (!n.open) { flushNote(); notesSite = null; return; }
+  if (n.site !== notesSite) {
+    flushNote(); // trocou de site com texto ainda não salvo: vai para o site anterior
+    notesSite = n.site;
+    notesText.value = n.note?.text ?? '';
+  } else if (!notesDirty && document.activeElement !== notesText) {
+    notesText.value = n.note?.text ?? '';
+  }
+  $('#notes-site').textContent = n.site ?? '';
+  $('#notes-nosite').hidden = n.site !== null;
+  notesText.disabled = n.site === null;
+  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva ${ago(n.note.updatedAt)}` : '';
+  const key = JSON.stringify(n.others.map((o) => [o.site, o.updatedAt]));
+  if (key !== notesOthersKey) {
+    notesOthersKey = key;
+    $('#notes-others-box').hidden = !n.others.length;
+    $('#notes-others-title').textContent = `Outras notas deste workspace (${n.others.length})`;
+    $('#notes-others').replaceChildren(...n.others.map((o) => {
+      const li = el('li', { title: `Abrir ${o.site}` });
+      li.append(el('span', { className: 's', textContent: o.site }), el('span', { className: 'p', textContent: o.text.slice(0, 140) }));
+      li.onclick = () => send({ type: 'notes:open-site', site: o.site });
+      return li;
+    }));
+  }
+}
 
 // Arrastar a borda: largura ao vivo (o main acompanha pelo ResizeObserver) e salva ao soltar.
 /** id null = painel de IA. */
@@ -1783,11 +1841,11 @@ const resizer = $('#panel-resizer');
 const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, PANEL_MIN_WIDTH),
   Math.min(PANEL_MAX_WIDTH, window.innerWidth - 300)));
 resizer.addEventListener('pointerdown', (e) => {
-  if (!state?.activePanelId && !state?.ai.open) return;
+  if (!state?.activePanelId && !state?.ai.open && !state?.notes.open) return;
   e.preventDefault();
   resizer.setPointerCapture(e.pointerId); // continua recebendo o mouse mesmo sobre a página
   resizer.classList.add('dragging');
-  resizing = { id: state.ai.open ? null : state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
+  resizing = { id: state.ai.open ? null : state.notes.open ? 'notes' : state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
 });
 resizer.addEventListener('pointermove', (e) => {
   if (!resizing) return;
@@ -1800,12 +1858,13 @@ const endResize = (e: PointerEvent) => {
   resizer.classList.remove('dragging');
   if (resizer.hasPointerCapture(e.pointerId)) resizer.releasePointerCapture(e.pointerId);
   const width = clampWidth(panelArea.getBoundingClientRect().width);
-  send(id ? { type: 'panel:set', panelId: id, width } : { type: 'ai:width', width });
+  send(id === 'notes' ? { type: 'notes:width', width } : id ? { type: 'panel:set', panelId: id, width } : { type: 'ai:width', width });
 };
 resizer.addEventListener('pointerup', endResize);
 resizer.addEventListener('pointercancel', endResize);
 resizer.addEventListener('dblclick', () => {
   if (state?.ai.open) send({ type: 'ai:width', width: PANEL_DEFAULT_WIDTH });
+  else if (state?.notes.open) send({ type: 'notes:width', width: PANEL_DEFAULT_WIDTH });
   else if (state?.activePanelId) send({ type: 'panel:set', panelId: state.activePanelId, width: PANEL_DEFAULT_WIDTH });
 });
 

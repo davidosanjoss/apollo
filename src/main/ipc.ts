@@ -2,7 +2,7 @@ import type { IpcMainEvent, WebContents } from 'electron';
 import type { PermissionKind, UiCommand } from '../shared/types';
 import { parseProxySettings } from './proxy';
 import { LANGUAGE_NAMES } from './translate/models';
-import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS } from '../shared/types';
+import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, NOTE_MAX } from '../shared/types';
 import { UI_URL } from './protocol';
 import { validDohUrl } from './settings';
 import { LOCK_OPTIONS_MIN } from './vault/service';
@@ -36,6 +36,8 @@ const hiddenHibernate = (v: unknown) => v === undefined || (HIDDEN_HIBERNATE_OPT
 export const validIcon = (v: unknown) => v === undefined || v === null
   || (typeof v === 'string' && v.trim() === v && v.length > 0 && v.length <= 16
     && [...new Intl.Segmenter('pt', { granularity: 'grapheme' }).segment(v)].length <= 2 && !/[<>&"'\s]/.test(v));
+/** Site de uma nota: nome de host (sem esquema, caminho ou espaços). */
+const site = (v: unknown): v is string => str(v, 253) && /^[a-z0-9.-]+$|^\[[0-9a-f:]+\]$/i.test(v as string) && !(v as string).startsWith('.');
 const password = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 1024;
 const url = (v: unknown): v is string => str(v, 8192) && /^(https?|apollo|file|about|data|view-source):/i.test(v as string);
 
@@ -77,6 +79,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'ai:attach-page':
     case 'capture:show-file':
     case 'capture:close': return { type: c.type } as UiCommand;
+    case 'notes:toggle': return { type: c.type } as UiCommand;
+    case 'notes:save': return site(c.site) && str(c.text, NOTE_MAX) ? ({ type: c.type, site: c.site, text: c.text } as UiCommand) : null;
+    case 'notes:open-site': return site(c.site) ? ({ type: c.type, site: c.site } as UiCommand) : null;
+    case 'notes:width': return num(c.width) && c.width >= PANEL_MIN_WIDTH && c.width <= PANEL_MAX_WIDTH ? ({ type: c.type, width: Math.round(c.width) } as UiCommand) : null;
     case 'ai:width': return num(c.width) && c.width >= PANEL_MIN_WIDTH && c.width <= PANEL_MAX_WIDTH ? ({ type: c.type, width: Math.round(c.width) } as UiCommand) : null;
     case 'ai:set-key':
       return AI_PROVIDERS.some((p) => p.id === c.provider) && (c.key === null || (typeof c.key === 'string' && c.key.length <= 512 && !/[\s]/.test(c.key.trim())))

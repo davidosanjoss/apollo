@@ -681,6 +681,24 @@ describe('ler depois', () => {
   });
 });
 
+describe('notas por site', () => {
+  it('uma por site e workspace; vazia apaga; some com o workspace', () => {
+    ws('a'); ws('b');
+    store.setNote('a', 'ufpe.br', 'prova dia 10');
+    store.setNote('b', 'ufpe.br', 'outra');
+    store.setNote('a', 'github.com', 'repo');
+    expect(store.getNote('a', 'ufpe.br')?.text).toBe('prova dia 10');
+    expect(store.hasNote('a', 'github.com')).toBe(true);
+    store.setNote('a', 'ufpe.br', 'prova dia 12');
+    expect(store.listNotes('a').map((n) => [n.site, n.text]).sort()).toEqual([['github.com', 'repo'], ['ufpe.br', 'prova dia 12']]);
+    store.setNote('a', 'github.com', '   ');
+    expect(store.hasNote('a', 'github.com')).toBe(false);
+    store.deleteWorkspace('a');
+    expect(store.listNotes('a')).toEqual([]);
+    expect(store.getNote('b', 'ufpe.br')?.text).toBe('outra');
+  });
+});
+
 describe('proxy e modo escuro', () => {
   it('proxy: senha mantida quando não informada; null volta ao sistema', () => {
     ws('a');

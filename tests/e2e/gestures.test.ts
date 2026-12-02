@@ -111,4 +111,15 @@ describe('gestos do mouse', () => {
     page.close();
     await app.send({ type: 'settings:gestures', on: true });
   });
+
+  it('configurações: caixa ao lado do texto e a lista de gestos', async () => {
+    await app.ui.eval(`document.getElementById('settings-btn').click(); true`);
+    await app.ui.eval(`document.querySelector('#settings-nav button[data-section=gestures]').click(); true`);
+    await waitFor(() => app.ui.eval<boolean>(`!document.querySelector('.settings-section[data-section="gestures"]').hidden`), 'seção');
+    // Regressão: a regra das caixas de seleção ainda apontava para #settings-dialog (antigo) e a
+    // caixa ficava em cima do texto, em todas as seções das configurações.
+    expect(await app.ui.eval<string>(`getComputedStyle(document.getElementById('settings-gestures').closest('label')).flexDirection`)).toBe('row');
+    expect(await app.ui.eval<number>(`document.querySelectorAll('#gesture-list tr').length`)).toBe(8);
+    await app.ui.eval(`document.getElementById('settings-close').click(); true`);
+  });
 });

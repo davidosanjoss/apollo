@@ -136,6 +136,7 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('ai-page', 'Perguntar à IA sobre esta página', cmd({ type: 'ai:attach-page' }));
   }
   a('ai', s.ai?.open ? 'Fechar o painel de IA' : 'Painel de IA (Claude, ChatGPT, Gemini)', cmd({ type: 'ai:toggle' }));
+  if (s.notes) a('notes', s.notes.open ? 'Fechar as notas' : s.notes.site ? `Notas de ${s.notes.site}` : 'Notas por site', cmd({ type: 'notes:toggle' }));
   if (s.translate && s.translate.status !== 'downloading' && s.translate.status !== 'translating') {
     a('translate', s.translate.status === 'translated' ? 'Mostrar a página original (sem tradução)' : `Traduzir esta página do ${s.translate.fromName} para o ${s.translate.toName}`,
       cmd(s.translate.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' }));

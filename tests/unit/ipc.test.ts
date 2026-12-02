@@ -246,3 +246,15 @@ describe('ícone do workspace', () => {
     for (const bad of ['', ' 🏠', '<b>', 'abc', '🏠🏠🏠', 42, 'a"']) expect(validIcon(bad)).toBe(false);
   });
 });
+
+describe('notas por site', () => {
+  it('site é só um nome de host; texto com limite', () => {
+    expect(parseCommand({ type: 'notes:save', site: 'ufpe.br', text: 'x' })).not.toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: '127.0.0.1', text: '' })).not.toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: 'evil.com/x', text: 'x' })).toBeNull();
+    expect(parseCommand({ type: 'notes:open-site', site: 'javascript:alert(1)' })).toBeNull();
+    expect(parseCommand({ type: 'notes:open-site', site: 'a b.com' })).toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: 'ufpe.br', text: 'x'.repeat(20_001) })).toBeNull();
+    expect(parseCommand({ type: 'notes:width', width: 10 })).toBeNull();
+  });
+});

@@ -33,6 +33,16 @@ export interface TranslateInfo {
 }
 
 /** Item da lista "Ler depois" (separada dos favoritos; por workspace). */
+export interface SiteNote {
+  /** Domínio registrável (ex.: ufpe.br): a nota vale para todas as páginas do site. */
+  site: string;
+  text: string;
+  updatedAt: number;
+}
+
+/** Limite de uma nota (caracteres). */
+export const NOTE_MAX = 20_000;
+
 export interface ReadingItem {
   id: string;
   url: string;
@@ -354,6 +364,9 @@ export interface UiState {
   ai: { open: boolean; width: number };
   /** Captura de página aberta (a imagem chega pelo evento 'capture-image'). */
   capture: CaptureInfo | null;
+  /** Notas por site: painel aberto; site da aba ativa (null = página sem site) e a nota dele;
+   * com o painel aberto, as outras notas do workspace. hasNote acende o botão. */
+  notes: { open: boolean; width: number; site: string | null; note: SiteNote | null; hasNote: boolean; others: SiteNote[] };
   /** A aba ativa mostra a cópia offline do "Ler depois" (sem internet). */
   offlineCopy: { savedAt: number } | null;
 }
@@ -653,6 +666,10 @@ export type UiCommand =
   | { type: 'reading:delete-offline' }
   | { type: 'settings:reading-offline'; on: boolean }
   | { type: 'settings:gestures'; on: boolean }
+  | { type: 'notes:toggle' }
+  | { type: 'notes:save'; site: string; text: string }
+  | { type: 'notes:width'; width: number }
+  | { type: 'notes:open-site'; site: string }
   | { type: 'dark:toggle' }
   | { type: 'qr:show' }
   | { type: 'qr:close' }
