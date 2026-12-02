@@ -4,6 +4,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [0.13.0] - 2026-12-01
+
 ### Adicionado
 - Só conexões seguras (HTTPS), ligado por padrão: endereços http:// abrem pela versão segura. Se o site não tiver HTTPS, aparece um aviso com "Continuar no site sem segurança", que libera aquele site só naquela aba. Rede local (localhost, IPs, nomes sem ponto, .local, .lan…) fica de fora. Desligável por site (escudo → Mais proteções), workspace ou em Configurações, como as outras proteções.
 - Proteção contra impressão digital, ligada por padrão: canvas, WebGL e áudio respondem com um ruído mínimo e invisível, diferente para cada site e a cada vez que o Apollo abre; a placa de vídeo aparece como genérica e o número de núcleos varia. Assim, sites e rastreadores não conseguem reconhecer seu computador sem cookies. Desligável por site (escudo → Mais proteções) se algum site estranhar.
