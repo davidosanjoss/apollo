@@ -87,6 +87,13 @@
       <button id="save-never">Nunca neste site</button>
     </div>
 
+    <div id="focus-bar" class="bar" hidden>
+      <span id="focus-text"></span>
+      <span class="spacer"></span>
+      <button id="focus-allow">Liberar por 5 minutos</button>
+      <button id="focus-stop">Desligar o modo foco</button>
+    </div>
+
     <div id="offline-bar" class="bar" hidden>
       <span id="offline-text"></span>
       <span class="spacer"></span>
@@ -112,6 +119,7 @@
           <button type="button" data-section="bookmarks">Favoritos</button>
           <button type="button" data-section="media">Vídeo</button>
           <button type="button" data-section="gestures">Gestos do mouse</button>
+          <button type="button" data-section="focus">Modo foco</button>
           <button type="button" data-section="languages">Idiomas</button>
           <button type="button" data-section="sync">Sincronização</button>
           <button type="button" data-section="vault">Bitwarden</button>
@@ -185,6 +193,22 @@
             <label class="remember"><input type="checkbox" id="settings-reading-offline"> Guardar uma cópia de cada página para ler sem internet</label>
             <p class="hint">A cópia (texto, imagens e estilo, num arquivo só) é feita ao pôr a página na lista e apagada ao tirá-la. Sem conexão, a página abre pela cópia. <span id="reading-offline-size"></span></p>
             <p><button type="button" id="settings-reading-offline-delete">Apagar as cópias offline</button></p>
+          </div>
+
+          <div class="settings-section" data-section="focus" hidden>
+            <h2>Modo foco</h2>
+            <p class="hint">Com o modo foco ligado (botão ◎ na barra da direita), os sites abaixo não abrem nas abas: aparece um aviso, com a opção de liberar por 5 minutos.</p>
+            <label>Sites bloqueados (um por linha; vale para os subdomínios)
+              <textarea id="focus-sites" rows="8" spellcheck="false"></textarea></label>
+            <p class="hint" id="focus-sites-note"></p>
+            <h3>Ligar sozinho</h3>
+            <label class="remember"><input type="checkbox" id="focus-schedule-on"> Nos dias e horário abaixo</label>
+            <div id="focus-days" class="focus-days"></div>
+            <div class="row-inline focus-hours"><label>Das <input type="time" id="focus-start" value="08:00"></label>
+              <label>às <input type="time" id="focus-end" value="12:00"></label></div>
+            <h3>Workspaces</h3>
+            <div id="focus-workspaces"></div>
+            <p><button type="button" id="focus-save" class="primary">Salvar</button> <span id="focus-saved" class="hint"></span></p>
           </div>
 
           <div class="settings-section" data-section="gestures" hidden>
@@ -353,6 +377,7 @@
       <nav id="panel-rail">
         <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
         <button id="notes-btn" class="rail-btn notes" title="Notas deste site"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
+        <button id="focus-btn" class="rail-btn notes" title="Modo foco"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/></svg></button>
         <div id="panel-list"></div>
         <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
         <span class="spacer"></span>

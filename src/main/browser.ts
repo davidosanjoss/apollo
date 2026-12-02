@@ -85,6 +85,7 @@ import { captureSessionCookies, restoreSessionCookies, type Cipher } from './ses
 import { AiFeature } from './ai/feature';
 import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
 import { GestureTracker } from './gestures';
+import { blockedSite, FOCUS_ALLOW_MIN, FOCUS_DURATIONS, focusStatus, parseFocusSettings, type FocusSettings, type FocusStatus } from './focus';
 import { newId } from './store';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
@@ -164,7 +165,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -631,6 +632,7 @@ export class Browser {
       if (details.isMainFrame && !details.isSameDocument) {
         this.blocked.delete(tabId);
         if (!this.offline.isCopyUrl(details.url)) this.offlineTabs.delete(tabId);
+        if (!details.url.startsWith('apollo://error')) this.focusTabs.delete(tabId);
       }
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
@@ -647,6 +649,16 @@ export class Browser {
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
+      // Modo foco: o pipeline cancelou a navegação; a aba mostra o aviso (com o endereço do site).
+      const focused = this.focusCancelled.get(tabId);
+      if (focused) {
+        this.focusCancelled.delete(tabId);
+        this.focusTabs.set(tabId, focused);
+        update({ url: focused, title: 'Modo foco' });
+        const q = new URLSearchParams({ kind: 'focus', url: focused, until: String(this.focusNow().until ?? 0) });
+        wc.loadURL(`apollo://error/?${q}`).catch(() => {});
+        return;
+      }
       // Só HTTPS: o site não tem versão segura (ou voltou para http): aviso com "continuar".
       const httpUrl = this.httpsWarn.get(tabId);
       this.httpsWarn.delete(tabId);
@@ -2872,6 +2884,11 @@ export class Browser {
       case 'reading:open-offline': this.openReadingOffline(cmd.itemId); break;
       case 'reading:delete-offline': this.deleteOfflineCopies(); break;
       case 'settings:reading-offline': this.setReadingOffline(cmd.on); break;
+      case 'focus:start': this.startFocus(cmd.minutes); break;
+      case 'focus:stop': this.stopFocus(); break;
+      case 'focus:allow': this.allowFocusSite(); break;
+      case 'focus:menu': this.showFocusMenu(cmd.x, cmd.y); break;
+      case 'settings:focus': this.setFocusSettings(cmd.settings); break;
       case 'notes:toggle': this.toggleNotes(); break;
       case 'notes:save': this.store.setNote(this.activeWorkspaceId, cmd.site, cmd.text); this.push(); break;
       case 'notes:width': this.store.setKv('notes.width', String(cmd.width)); this.push(); break;
@@ -3105,6 +3122,113 @@ export class Browser {
   readonly httpsUpgrades = new HttpsUpgrades();
   /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
   private readonly httpsWarn = new Map<string, string>();
+
+  // ------------------------------------------------------------ modo foco
+
+  private focusSettingsCache: FocusSettings | null = null;
+  /** Abas cuja navegação o foco cancelou (did-fail-load mostra o aviso) e as que mostram o aviso. */
+  private readonly focusCancelled = new Map<string, string>();
+  private readonly focusTabs = new Map<string, string>();
+  /** "Liberar por 5 min": site → até quando. */
+  private readonly focusAllowed = new Map<string, number>();
+  private focusWasActive = false;
+  private focusTimer: NodeJS.Timeout | null = null;
+
+  private focusSettings(): FocusSettings {
+    return (this.focusSettingsCache ??= parseFocusSettings(this.store.getKv('focus.settings')));
+  }
+
+  private focusNow(): FocusStatus {
+    const manual = this.store.getKv('focus.until');
+    const skip = this.store.getKv('focus.skip');
+    return focusStatus(this.focusSettings(), manual === null ? null : manual === 'inf' ? Infinity : Number(manual),
+      skip === null ? null : Number(skip), Date.now());
+  }
+
+  /** O foco barra esta navegação? (pipeline de rede, só abas) */
+  focusBlocks(ctx: RequestContext, url: string): boolean {
+    if (!ctx.tabId) return false;
+    const st = this.focusNow();
+    if (!st.active) return false;
+    const s = this.focusSettings();
+    if (s.workspaces && !s.workspaces.includes(ctx.workspaceId)) return false;
+    const site = blockedSite(s.sites, url);
+    return site !== null && !((this.focusAllowed.get(site) ?? 0) > Date.now());
+  }
+
+  onFocusBlocked(ctx: RequestContext, url: string): void {
+    if (ctx.tabId) this.focusCancelled.set(ctx.tabId, url);
+  }
+
+  /** Confere de tempos em tempos se o foco ligou/desligou (horário, fim do tempo). Chamado ao abrir. */
+  checkFocus(): void {
+    const active = this.focusNow().active;
+    if (active && !this.focusWasActive) this.applyFocusToOpenTabs();
+    if (active !== this.focusWasActive) { this.focusWasActive = active; this.push(); }
+    if (!this.focusTimer) {
+      this.focusTimer = setInterval(() => this.checkFocus(), 20_000);
+      this.focusTimer.unref();
+    }
+  }
+
+  /** Foco ligou: abas abertas em sites bloqueados recarregam (e caem no aviso). */
+  private applyFocusToOpenTabs(): void {
+    for (const [tabId, view] of this.views) {
+      const wc = view.webContents;
+      const tab = this.store.getTab(tabId);
+      if (!tab || wc.isDestroyed() || this.focusTabs.has(tabId)) continue;
+      if (this.focusBlocks({ workspaceId: tab.workspaceId, tabId, tabUrl: tab.url }, wc.getURL())) wc.loadURL(wc.getURL()).catch(() => {});
+    }
+  }
+
+  private startFocus(minutes: number | null): void {
+    this.store.setKv('focus.until', minutes === null ? 'inf' : String(Date.now() + minutes * 60_000));
+    this.store.deleteKv('focus.skip');
+    this.focusAllowed.clear();
+    this.checkFocus();
+    this.push();
+  }
+
+  /** Desligar: o manual acaba; se for pelo horário, só até o fim desta faixa. Abas com aviso voltam ao site. */
+  private stopFocus(): void {
+    const st = this.focusNow();
+    this.store.deleteKv('focus.until');
+    if (st.reason === 'schedule' && st.until) this.store.setKv('focus.skip', String(st.until));
+    for (const [tabId, url] of this.focusTabs) this.views.get(tabId)?.webContents.loadURL(url).catch(() => {});
+    this.checkFocus();
+    this.push();
+  }
+
+  private allowFocusSite(): void {
+    const tab = this.activeTab();
+    const url = tab ? this.focusTabs.get(tab.id) : undefined;
+    const site = url ? blockedSite(this.focusSettings().sites, url) : null;
+    if (!tab || !url || !site) return;
+    this.focusAllowed.set(site, Date.now() + FOCUS_ALLOW_MIN * 60_000);
+    this.views.get(tab.id)?.webContents.loadURL(url).catch(() => {});
+  }
+
+  private setFocusSettings(s: FocusSettings): void {
+    this.store.setKv('focus.settings', JSON.stringify(s));
+    this.focusSettingsCache = null;
+    this.focusWasActive = false; // reaplica (lista nova) se estiver ligado
+    this.checkFocus();
+    this.push();
+  }
+
+  showFocusMenu(x: number, y: number): void {
+    const st = this.focusNow();
+    const label = (m: number | null) => (m === null ? 'Até desligar' : m < 60 ? `${m} minutos` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} horas`);
+    const time = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    this.popup([
+      { label: st.active ? `Modo foco ligado${st.until ? ` até ${time(st.until)}` : ''}` : 'Modo foco: bloquear os sites que distraem', enabled: false },
+      { type: 'separator' },
+      ...(st.active ? [{ label: st.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar', click: this.run({ type: 'focus:stop' }) }] : []),
+      ...FOCUS_DURATIONS.map((m) => ({ label: `${st.active ? 'Ligar de novo' : 'Ligar'}: ${label(m)}`, click: this.run({ type: 'focus:start', minutes: m }) })),
+      { type: 'separator' },
+      { label: 'Sites e horário…', click: () => this.emit({ type: 'open-settings', section: 'focus' }) },
+    ], x, y);
+  }
 
   onHttpsWarn(ctx: RequestContext, httpUrl: string): void {
     if (ctx.tabId) this.httpsWarn.set(ctx.tabId, httpUrl);
@@ -3477,6 +3601,7 @@ export class Browser {
         historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
         ai: this.ai.settingsInfo(this.cipher !== null),
         gestures: this.gesturesOn(),
+        focus: this.focusSettings(),
         readingOffline: { on: this.readingOfflineOn(), mb: Math.round(this.store.readingOfflineBytes() / 1e5) / 10 } },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,
@@ -3515,6 +3640,11 @@ export class Browser {
       activeBookmarkId: active && !isHomeUrl(active.url) ? this.store.findBookmark(ws.id, active.url)?.id ?? null : null,
       ...this.ai.uiState(),
       notes: this.notesState(ws.id, active ?? null),
+      focus: (() => {
+        const st = this.focusNow();
+        const blocked = active ? this.focusTabs.get(active.id) : undefined;
+        return { ...st, blockedSite: blocked ? blockedSite(this.focusSettings().sites, blocked) : null };
+      })(),
       offlineCopy: active && this.offlineTabs.has(active.id) ? { savedAt: this.offlineTabs.get(active.id)! } : null,
     };
   }

@@ -163,6 +163,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - Preencher só por escolha do usuário (menu da chave ou do botão direito) e só no frame principal da aba ativa; cartão só em página https (ou do próprio computador). Quadros de pagamento de outro site (iframes) não são preenchidos: para eles há "Copiar número/código" (a área de transferência é limpa depois, como a senha).
 - A página é lida por `src/preload/wallet-fill.ts` (puro): `autocomplete` padrão primeiro, depois nome/id/rótulo/placeholder em português e inglês; campos de login, busca e senha ficam de fora; o que já foi digitado não é trocado.
 
+### D22: Modo foco
+- Regras puras em `src/main/focus.ts` (lista, horário inclusive passando da meia-noite, estado). Guardado no kv: `focus.settings` (JSON), `focus.until` (ligado na mão; "inf" = até desligar) e `focus.skip` (horário desligado até o fim da faixa). Sobrevive a reiniciar o app.
+- O bloqueio é um módulo do pipeline de rede, o primeiro: navegação principal de uma aba para site da lista é cancelada (o site nem é pedido) e a aba carrega o aviso (`apollo://error/?kind=focus`), mantendo o endereço do site. Painéis laterais não entram.
+- A página de aviso não tem poder nenhum: liberar e desligar ficam na barra do Apollo (comandos da UI). Ao ligar (na mão ou pelo horário, conferido a cada 20 s), as abas abertas em sites bloqueados recarregam e caem no aviso.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

@@ -1,6 +1,8 @@
 // Contrato entre a UI (renderer, sem privilégios) e o processo principal.
 // A UI só recebe snapshots de estado e envia comandos; quem decide é o main.
 
+import type { FocusSettings } from '../main/focus';
+
 export interface WorkspaceInfo {
   id: string;
   name: string;
@@ -284,6 +286,8 @@ export interface SettingsInfo {
   readingOffline: { on: boolean; mb: number };
   /** Gestos do mouse (botão direito + arrastar). */
   gestures: boolean;
+  /** Modo foco: sites, horário e workspaces. */
+  focus: FocusSettings;
   ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
@@ -367,6 +371,8 @@ export interface UiState {
   /** Notas por site: painel aberto; site da aba ativa (null = página sem site) e a nota dele;
    * com o painel aberto, as outras notas do workspace. hasNote acende o botão. */
   notes: { open: boolean; width: number; site: string | null; note: SiteNote | null; hasNote: boolean; others: SiteNote[] };
+  /** Modo foco agora; blockedSite: a aba ativa mostra o aviso de bloqueio deste site. */
+  focus: { active: boolean; until: number | null; reason: 'manual' | 'schedule' | null; blockedSite: string | null };
   /** A aba ativa mostra a cópia offline do "Ler depois" (sem internet). */
   offlineCopy: { savedAt: number } | null;
 }
@@ -668,6 +674,11 @@ export type UiCommand =
   | { type: 'reading:delete-offline' }
   | { type: 'settings:reading-offline'; on: boolean }
   | { type: 'settings:gestures'; on: boolean }
+  | { type: 'focus:start'; minutes: number | null }
+  | { type: 'focus:stop' }
+  | { type: 'focus:allow' }
+  | { type: 'focus:menu'; x: number; y: number }
+  | { type: 'settings:focus'; settings: FocusSettings }
   | { type: 'notes:toggle' }
   | { type: 'notes:save'; site: string; text: string }
   | { type: 'notes:width'; width: number }

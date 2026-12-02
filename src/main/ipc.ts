@@ -12,6 +12,7 @@ import { SPELLCHECK_MODES } from './spellcheck';
 import { MAX_CODE } from './customizations';
 import { READER_SIZES } from '../reader/template';
 import { AI_PROVIDERS } from '../shared/ai';
+import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
 
 /**
  * Toda mensagem da UI é validada: tem que vir do frame principal da janela do
@@ -79,6 +80,20 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'ai:attach-page':
     case 'capture:show-file':
     case 'capture:close': return { type: c.type } as UiCommand;
+    case 'focus:start': return c.minutes === null || (Number.isInteger(c.minutes) && (c.minutes as number) >= 1 && (c.minutes as number) <= 24 * 60)
+      ? ({ type: c.type, minutes: c.minutes } as UiCommand) : null;
+    case 'focus:stop':
+    case 'focus:allow': return { type: c.type } as UiCommand;
+    case 'focus:menu': return num(c.x) && num(c.y) ? ({ type: c.type, x: c.x, y: c.y } as UiCommand) : null;
+    case 'settings:focus': {
+      const s = c.settings as Record<string, unknown> | null;
+      if (!s || !Array.isArray(s.sites) || s.sites.length > FOCUS_MAX_SITES || !s.sites.every((x) => str(x, 253))) return null;
+      if (!(s.workspaces === null || (Array.isArray(s.workspaces) && s.workspaces.length <= 100 && s.workspaces.every(id)))) return null;
+      // Sites e horário passam pela mesma limpeza das configurações guardadas.
+      const parsed = parseFocusSettings(JSON.stringify(s));
+      if (s.schedule !== null && parsed.schedule === null) return null;
+      return { type: c.type, settings: parsed } as UiCommand;
+    }
     case 'notes:toggle': return { type: c.type } as UiCommand;
     case 'notes:save': return site(c.site) && str(c.text, NOTE_MAX) ? ({ type: c.type, site: c.site, text: c.text } as UiCommand) : null;
     case 'notes:open-site': return site(c.site) ? ({ type: c.type, site: c.site } as UiCommand) : null;

@@ -657,3 +657,11 @@ dialog::backdrop { background: #0008; }
 #notes-others .s { font-weight: 600; display: block; }
 #notes-others .p { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #notes-pane header .spacer { flex: 1; }
+
+#focus-btn.active { color: var(--accent); background: var(--panel-2); }
+.focus-days { display: flex; gap: 6px; margin: 4px 0 10px; }
+.focus-days label { flex-direction: row !important; align-items: center; gap: 4px !important; margin: 0 !important; color: var(--text) !important; }
+.focus-hours { display: flex; gap: 14px; }
+.focus-hours label { flex-direction: row !important; align-items: center; gap: 6px !important; }
+#focus-workspaces label { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--text); }
+#focus-workspaces input, .focus-days input { width: auto; }

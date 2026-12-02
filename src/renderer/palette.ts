@@ -136,6 +136,12 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('ai-page', 'Perguntar à IA sobre esta página', cmd({ type: 'ai:attach-page' }));
   }
   a('ai', s.ai?.open ? 'Fechar o painel de IA' : 'Painel de IA (Claude, ChatGPT, Gemini)', cmd({ type: 'ai:toggle' }));
+  if (s.focus?.active) a('focus-stop', s.focus.reason === 'schedule' ? 'Modo foco: desligar até o fim do horário' : 'Desligar o modo foco', cmd({ type: 'focus:stop' }));
+  else if (s.focus) {
+    a('focus-25', 'Modo foco por 25 minutos (bloqueia os sites que distraem)', cmd({ type: 'focus:start', minutes: 25 }));
+    a('focus-60', 'Modo foco por 1 hora', cmd({ type: 'focus:start', minutes: 60 }));
+    a('focus-on', 'Modo foco até desligar', cmd({ type: 'focus:start', minutes: null }));
+  }
   if (s.notes) a('notes', s.notes.open ? 'Fechar as notas' : s.notes.site ? `Notas de ${s.notes.site}` : 'Notas por site', cmd({ type: 'notes:toggle' }));
   if (s.translate && s.translate.status !== 'downloading' && s.translate.status !== 'translating') {
     a('translate', s.translate.status === 'translated' ? 'Mostrar a página original (sem tradução)' : `Traduzir esta página do ${s.translate.fromName} para o ${s.translate.toName}`,

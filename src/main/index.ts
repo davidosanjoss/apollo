@@ -145,6 +145,12 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   const togglesFor = (ctx: RequestContext, firstParty: string | null) => browser?.privacyForRequest(ctx, firstParty) ?? DEFAULT_TOGGLES;
   const pipeline = new NetworkPipeline(
     [
+      // Modo foco: antes de tudo (o site bloqueado nem chega a ser pedido).
+      { name: 'focus', onBeforeRequest: (d, ctx) => {
+        if (d.resourceType !== 'mainFrame' || !browser?.focusBlocks(ctx, d.url)) return undefined;
+        browser.onFocusBlocked(ctx, d.url);
+        return { cancel: true };
+      } },
       // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
       httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
@@ -159,6 +165,7 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   );
   browser = new Browser(win, store, pipeline, box);
   const b = browser;
+  b.checkFocus();
   // Script do KWin (vídeo flutuante por cima) não fica para trás quando o Apollo fecha.
   app.on('will-quit', () => { void b.pipKeeper.unload(); });
 

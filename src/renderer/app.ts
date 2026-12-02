@@ -94,6 +94,17 @@ function render(): void {
   readerBtn.title = s.reader.active ? 'Sair do modo leitura (F9)' : 'Modo leitura (F9)';
   $('#reader-bar').hidden = !s.reader.active;
   $('#offline-bar').hidden = !s.offlineCopy;
+  $('#focus-bar').hidden = !s.focus.blockedSite;
+  if (s.focus.blockedSite) {
+    const until = s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+    $('#focus-text').textContent = `Modo foco: ${s.focus.blockedSite} está bloqueado${until}.`;
+    $('#focus-stop').textContent = s.focus.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar o modo foco';
+  }
+  const focusBtn = $('#focus-btn');
+  focusBtn.classList.toggle('active', s.focus.active);
+  focusBtn.title = s.focus.active
+    ? `Modo foco ligado${s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+    : 'Modo foco (bloquear sites que distraem)';
   if (s.offlineCopy) $('#offline-text').textContent = `Sem conexão: esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`;
   if (s.reader.active) {
     const f = $<HTMLSelectElement>('#reader-font'), t = $<HTMLSelectElement>('#reader-theme');
@@ -561,6 +572,12 @@ $('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
 $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
 $('#offline-retry').onclick = () => send({ type: 'tab:reload' });
+$('#focus-allow').onclick = () => send({ type: 'focus:allow' });
+$('#focus-stop').onclick = () => send({ type: 'focus:stop' });
+$('#focus-btn').onclick = (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  send({ type: 'focus:menu', x: r.left, y: r.bottom });
+};
 const readerStyle = (patch: Partial<ReaderStyle>) => { if (state) send({ type: 'reader:style', style: { ...state.reader.style, ...patch } }); };
 $('#reader-smaller').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, -1) });
 $('#reader-bigger').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, 1) });
@@ -1430,8 +1447,8 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
+type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
@@ -1479,6 +1496,47 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+// Modo foco: o formulário só é redesenhado ao abrir a seção (não apaga o que está sendo digitado).
+const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+$('#focus-days').replaceChildren(...DAY_NAMES.map((d, i) => {
+  const l = el('label');
+  const c = el('input', { type: 'checkbox' });
+  c.dataset.day = String(i);
+  l.append(c, d);
+  return l;
+}));
+let focusFormKey = '';
+function fillFocusForm(s: UiState): void {
+  const f = s.settings.focus;
+  const key = JSON.stringify([f, s.workspaces.map((w) => [w.id, w.name])]);
+  if (key === focusFormKey) return;
+  focusFormKey = key;
+  $<HTMLTextAreaElement>('#focus-sites').value = f.sites.join('\n');
+  $<HTMLInputElement>('#focus-schedule-on').checked = f.schedule !== null;
+  const days = f.schedule?.days ?? [1, 2, 3, 4, 5];
+  for (const c of document.querySelectorAll<HTMLInputElement>('#focus-days input')) c.checked = days.includes(Number(c.dataset.day));
+  $<HTMLInputElement>('#focus-start').value = f.schedule?.start ?? '08:00';
+  $<HTMLInputElement>('#focus-end').value = f.schedule?.end ?? '12:00';
+  $('#focus-workspaces').replaceChildren(...s.workspaces.filter((w) => !w.temporary).map((w) => {
+    const l = el('label');
+    const c = el('input', { type: 'checkbox' });
+    c.dataset.ws = w.id;
+    c.checked = f.workspaces === null || f.workspaces.includes(w.id);
+    l.append(c, w.name);
+    return l;
+  }));
+}
+$('.settings-section[data-section="focus"]').addEventListener('input', () => { $('#focus-saved').textContent = ''; });
+$('#focus-save').onclick = () => {
+  const lines = $<HTMLTextAreaElement>('#focus-sites').value.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const days = [...document.querySelectorAll<HTMLInputElement>('#focus-days input')].filter((c) => c.checked).map((c) => Number(c.dataset.day));
+  const ws = [...document.querySelectorAll<HTMLInputElement>('#focus-workspaces input')];
+  const schedule = $<HTMLInputElement>('#focus-schedule-on').checked && days.length
+    ? { days, start: $<HTMLInputElement>('#focus-start').value, end: $<HTMLInputElement>('#focus-end').value } : null;
+  focusFormKey = '';
+  send({ type: 'settings:focus', settings: { sites: lines, schedule, workspaces: ws.every((c) => c.checked) ? null : ws.filter((c) => c.checked).map((c) => c.dataset.ws!) } });
+  $('#focus-saved').textContent = 'Salvo.';
+};
 $<HTMLInputElement>('#settings-gestures').onchange = (e) => send({ type: 'settings:gestures', on: (e.target as HTMLInputElement).checked });
 $('#gesture-list').replaceChildren(...GESTURES.map((g) => {
   const tr = el('tr');
@@ -1548,6 +1606,8 @@ function renderSettings(s: UiState): void {
   $<HTMLInputElement>('#settings-bookmark-bar').checked = s.settings.bookmarkBar;
   $<HTMLInputElement>('#settings-reading-offline').checked = s.settings.readingOffline.on;
   $<HTMLInputElement>('#settings-gestures').checked = s.settings.gestures;
+  fillFocusForm(s);
+  $('#focus-sites-note').textContent = `${s.settings.focus.sites.length} site(s) na lista. Pode colar endereços inteiros: fica só o domínio.`;
   $('#gesture-list').classList.toggle('off', !s.settings.gestures);
   const offMb = s.settings.readingOffline.mb;
   $('#reading-offline-size').textContent = offMb > 0 ? `Em uso: ${offMb.toLocaleString('pt-BR')} MB.` : '';
