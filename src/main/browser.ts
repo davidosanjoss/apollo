@@ -82,6 +82,7 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
 import type { RequestContext } from './network';
 import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTab } from './tab-order';
 import { captureSessionCookies, restoreSessionCookies, type Cipher } from './session-cookies';
+import { AiFeature } from './ai/feature';
 import { newId } from './store';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
@@ -161,7 +162,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -175,6 +176,10 @@ export class Browser {
   private attachedTabId: string | null = null;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private overlayOpen = false;
+  /** Captura em andamento: a página aparece mesmo com o diálogo da captura aberto. */
+  private capturing = false;
+  readonly ai: AiFeature;
+  private aiPageKey = '';
   private update: UpdateStatus | null = null;
   private pushScheduled = false;
 
@@ -198,6 +203,37 @@ export class Browser {
         keepDays: () => this.downloadKeepDays(),
       },
     });
+
+    this.ai = new AiFeature({
+      win,
+      activePage: () => {
+        const t = this.activeTab();
+        const wc = t ? this.views.get(t.id)?.webContents : undefined;
+        if (!t || !wc || wc.isDestroyed() || !/^(https?|file):/i.test(wc.getURL())) return null;
+        return { wc, title: wc.getTitle() || t.title, url: wc.getURL() };
+      },
+      openTab: (url) => this.createTab(this.activeWorkspaceId, url, { activate: true }),
+      closeSidePanel: () => this.closePanel(),
+      panelBounds: () => this.panelBounds,
+      overlayOpen: () => this.overlayOpen,
+      onKey: (input) => {
+        const action = shortcutFor(input);
+        if (!action || PAGE_FIRST.has(action)) return false; // Ctrl+F, Ctrl+R… ficam com o painel
+        this.runShortcut(action);
+        return true;
+      },
+      withPageVisible: async (fn) => {
+        // Mesmo que o diálogo da captura abra no meio, a página continua à mostra até o fim.
+        const hidden = this.overlayOpen;
+        this.capturing = true;
+        this.layout();
+        if (hidden) await new Promise((r) => setTimeout(r, 120)); // um quadro pintado antes de capturar
+        try { return await fn(); } finally { this.capturing = false; this.layout(); }
+      },
+      push: () => this.push(),
+      sendUi: (ev) => { if (ev.type === 'open-settings') this.focusUi(); this.emit(ev); },
+      downloadsDir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
+    }, store, cipher, store);
 
     // Temporários de uma execução anterior (ex.: o app caiu) não sobrevivem.
     store.deleteTemporaryWorkspaces();
@@ -1443,6 +1479,7 @@ export class Browser {
   openPanel(id: string): void {
     const view = this.ensurePanelView(id);
     if (!view) return;
+    this.ai.close(); // um painel por vez
     if (this.activePanelId && this.activePanelId !== id) {
       this.hidePanelView(this.activePanelId);
       this.panelClosedAt.set(this.activePanelId, Date.now());
@@ -1516,6 +1553,7 @@ export class Browser {
   }
 
   private layoutPanel(): void {
+    this.ai.layout();
     const id = this.activePanelId;
     const view = id ? this.panelViews.get(id) : null;
     if (!view) return;
@@ -1883,13 +1921,14 @@ export class Browser {
       return;
     }
     // A view é nativa e fica POR CIMA do HTML da UI: com um diálogo aberto, escondemos a página.
-    view.setVisible(!this.overlayOpen && this.bounds.width > 0);
+    const hide = this.overlayOpen && !this.capturing;
+    view.setVisible(!hide && this.bounds.width > 0);
     const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
     if (second && split) {
       const b = splitBounds(this.bounds, split, this.attachedTabId);
       view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
-      second.setVisible(!this.overlayOpen && this.bounds.width > 0);
+      second.setVisible(!hide && this.bounds.width > 0);
       second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
     } else {
       view.setBounds(this.bounds);
@@ -2322,6 +2361,7 @@ export class Browser {
       canGoForward: wc.navigationHistory.canGoForward(),
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
       darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
+      tab: tabId !== null && tabId === this.activeTab()?.id,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
     this.lastPageMenu = {
@@ -2368,6 +2408,9 @@ export class Browser {
       case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
       case 'dark': this.toggleDark(wc.getURL()); break;
       case 'qr': void this.showQr(wc.getURL()); break;
+      case 'ai-page': void this.ai.attachPage(); break;
+      case 'ai-selection': this.ai.attachSelection(a.text, wc.getURL()); break;
+      case 'capture': void this.ai.startCapture(); break;
     }
   }
 
@@ -2504,6 +2547,7 @@ export class Browser {
       case 'history': this.focusUi(); this.emit({ type: 'open-history' }); break;
       case 'zoom-in': this.zoomActive('in'); break;
       case 'reader': void this.toggleReader(); break;
+      case 'capture': void this.ai.startCapture(); break;
       case 'print': this.withActiveWc((wc) => this.print(wc)); break;
       case 'fullscreen': this.toggleFullscreen(); break;
       case 'devtools': this.withActiveWc((wc) => this.toggleDevTools(wc)); break;
@@ -2527,6 +2571,10 @@ export class Browser {
   }
 
   handleCommand(cmd: UiCommand): void {
+    if (cmd.type.startsWith('ai:') || cmd.type.startsWith('capture:')) {
+      void this.ai.handleUiCommand(cmd).catch((err) => console.error(`[apollo] ${cmd.type} falhou:`, err));
+      return;
+    }
     switch (cmd.type) {
       case 'tab:new': this.createTab(this.activeWorkspaceId, cmd.url ?? null, { activate: true }); break;
       case 'tab:reopen': this.reopenClosedTab(); break;
@@ -3153,6 +3201,9 @@ export class Browser {
     queueMicrotask(() => {
       this.pushScheduled = false;
       if (!this.win.isDestroyed()) this.win.webContents.send('ui:state', this.snapshot());
+      const t = this.activeTab();
+      const key = t ? `${t.id}|${this.views.has(t.id) ? this.views.get(t.id)!.webContents.getURL() : ''}` : '';
+      if (key !== this.aiPageKey) { this.aiPageKey = key; this.ai.activeChanged(); }
     });
   }
 
@@ -3212,7 +3263,8 @@ export class Browser {
         translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
-        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn() },
+        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
+        ai: this.ai.settingsInfo(this.cipher !== null) },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,
       modules: MODULES.map((m) => ({ ...m, enabled: this.isModuleOn(m.id) })),
@@ -3248,6 +3300,7 @@ export class Browser {
       find: this.findState && this.findState.tabId === ws.activeTabId
         ? { text: this.findState.text, active: this.findState.active, matches: this.findState.matches } : null,
       activeBookmarkId: active && !isHomeUrl(active.url) ? this.store.findBookmark(ws.id, active.url)?.id ?? null : null,
+      ...this.ai.uiState(),
     };
   }
 }

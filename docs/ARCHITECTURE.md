@@ -135,6 +135,14 @@ Só HTTPS, impressão digital e "apagar ao fechar" são interruptores das mesmas
 ### D16: Tradução local
 Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do processo principal (`src/main/translate/`), encerrado após 5 min parado. Modelos baixados sob demanda, conferidos pelo SHA-256 de uma lista embutida (`registry.json`) e guardados no perfil; sem modelo direto, passa pelo inglês. A página é traduzida pelo preload trocando o texto dos nós no lugar (sem recriar elementos), com o original guardado para desfazer. O idioma é detectado localmente (palavras comuns + `lang`). O texto das páginas nunca sai do computador.
 
+### D17: Painel de IA e captura de página
+- O painel é uma página interna (`apollo://ai`, `src/aipanel/`) numa `WebContentsView` no espaço dos painéis laterais (um painel por vez). Sem privilégios: fala com o main só pelo canal `ai:command` (remetente e formato conferidos), e o main manda o estado (`AiViewState`).
+- A chave de API fica no main, cifrada pelo chaveiro (`kv: ai.key.<provedor>`); a página e a UI só sabem se ela existe. Sem chaveiro, vale até fechar o app.
+- Claude e OpenAI pelos SDKs oficiais (`@anthropic-ai/sdk`, `openai`); Gemini pela API REST (o SDK do Google traria google-auth-library e protobuf). Rede pelo `net.fetch` do Chromium (DNS seguro). Claude: modelo padrão Opus 5.5 e troca automática de modelo em caso de recusa (`fallbacks: "default"`); OpenAI com `store: false`.
+- A conversa fica só na memória. Página e seleção entram marcadas (`<pagina>`, `<trecho_selecionado>`) e o prompt do sistema manda tratá-las como material, nunca como instruções. Não há ferramentas: o modelo só responde texto.
+- Respostas em Markdown viram DOM sem `innerHTML` (`src/aipanel/markdown.ts`); links só http(s), abertos como aba nova pelo main.
+- Captura: `capturePage` (visível) ou `Page.captureScreenshot` com `captureBeyondViewport` pelo `webContents.debugger` (inteira, até 16.000 px). A imagem fica no main; a UI recebe uma cópia para mostrar e devolve só o recorte. Para a IA, o lado maior vai até 7.900 px e o arquivo até ~4,5 MB (PNG, ou JPEG reduzindo).
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

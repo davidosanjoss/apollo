@@ -11,6 +11,7 @@ import { MODULES } from './modules';
 import { SPELLCHECK_MODES } from './spellcheck';
 import { MAX_CODE } from './customizations';
 import { READER_SIZES } from '../reader/template';
+import { AI_PROVIDERS } from '../shared/ai';
 
 /**
  * Toda mensagem da UI é validada: tem que vir do frame principal da janela do
@@ -71,7 +72,25 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'reading:toggle':
     case 'dark:toggle':
     case 'qr:show':
-    case 'qr:close': return { type: c.type } as UiCommand;
+    case 'qr:close':
+    case 'ai:toggle':
+    case 'ai:attach-page':
+    case 'capture:show-file':
+    case 'capture:close': return { type: c.type } as UiCommand;
+    case 'ai:width': return num(c.width) && c.width >= PANEL_MIN_WIDTH && c.width <= PANEL_MAX_WIDTH ? ({ type: c.type, width: Math.round(c.width) } as UiCommand) : null;
+    case 'ai:set-key':
+      return AI_PROVIDERS.some((p) => p.id === c.provider) && (c.key === null || (typeof c.key === 'string' && c.key.length <= 512 && !/[\s]/.test(c.key.trim())))
+        ? ({ type: c.type, provider: c.provider, key: c.key } as UiCommand) : null;
+    case 'capture:start': return c.forAi === undefined || typeof c.forAi === 'boolean' ? ({ type: c.type, forAi: c.forAi === true } as UiCommand) : null;
+    case 'capture:mode': return c.mode === 'visible' || c.mode === 'full' ? ({ type: c.type, mode: c.mode } as UiCommand) : null;
+    case 'capture:copy':
+    case 'capture:save':
+    case 'capture:ai': {
+      if (c.rect === null) return { type: c.type, rect: null } as UiCommand;
+      const r = c.rect as Record<string, unknown> | undefined;
+      return r && num(r.x) && num(r.y) && num(r.width) && num(r.height)
+        ? ({ type: c.type, rect: { x: r.x, y: r.y, width: r.width, height: r.height } } as UiCommand) : null;
+    }
     case 'settings:translate-to': return typeof c.lang === 'string' && Object.hasOwn(LANGUAGE_NAMES, c.lang) ? ({ type: c.type, lang: c.lang } as UiCommand) : null;
     case 'reading:open':
     case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;

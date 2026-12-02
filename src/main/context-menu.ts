@@ -24,6 +24,8 @@ export interface ContextState {
   vaultUnlocked: boolean;
   /** Modo escuro forçado no site da página (null = não é um site: página interna). */
   darkOn?: boolean | null;
+  /** Clique na aba ativa (não num painel): dá para perguntar à IA e capturar. */
+  tab?: boolean;
 }
 
 export type ContextAction =
@@ -43,7 +45,10 @@ export type ContextAction =
   | { kind: 'vault'; op: 'autofill' | 'generate' }
   | { kind: 'read-later'; url: string; title: string }
   | { kind: 'dark' }
-  | { kind: 'qr' };
+  | { kind: 'qr' }
+  | { kind: 'ai-page' }
+  | { kind: 'ai-selection'; text: string }
+  | { kind: 'capture' };
 
 export type ContextItem =
   | { type: 'item'; label: string; action: ContextAction; enabled?: boolean }
@@ -124,7 +129,10 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
 
   if (p.selectionText.trim()) {
     const text = p.selectionText.trim();
-    groups.push([item(`Pesquisar no Google por “${shorten(text)}”`, { kind: 'search', url: SEARCH_URL + encodeURIComponent(text) })]);
+    groups.push([
+      item(`Pesquisar no Google por “${shorten(text)}”`, { kind: 'search', url: SEARCH_URL + encodeURIComponent(text) }),
+      ...(s.tab ? [item('Perguntar à IA sobre o trecho', { kind: 'ai-selection', text })] : []),
+    ]);
   }
 
   // Clique na página em si (nada específico): navegação.
@@ -137,6 +145,10 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
       ...(typeof s.darkOn === 'boolean' ? [
         item(s.darkOn ? 'Desligar o modo escuro neste site' : 'Modo escuro neste site', { kind: 'dark' }),
         item('QR code desta página (abrir no celular)', { kind: 'qr' }),
+        ...(s.tab ? [
+          item('Capturar página…', { kind: 'capture' }),
+          item('Perguntar à IA sobre esta página', { kind: 'ai-page' }),
+        ] : []),
       ] : []),
       item('Imprimir…', { kind: 'print' }),
       item('Ver código-fonte', { kind: 'view-source' }),

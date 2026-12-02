@@ -600,3 +600,32 @@ dialog::backdrop { background: #0008; }
 #translate-btn.on { color: var(--accent); }
 #translate-btn.busy .tr-icon { animation: pulse 1s ease-in-out infinite alternate; }
 #translate-btn.error { color: #ff6b6b; }
+
+/* ---------- painel de IA (configurações) ---------- */
+.ai-provider { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--panel-2); }
+.ai-provider .name { font-weight: 600; }
+.ai-provider .status { font-size: 12px; color: var(--muted); }
+.ai-provider .status.ok { color: #6bd58c; }
+.ai-provider .status.error { color: #ff6b6b; }
+.ai-provider .row { grid-column: 1 / -1; display: flex; gap: 6px; }
+.ai-provider .row input { flex: 1; }
+
+/* ---------- captura de página ---------- */
+#capture-dialog { width: min(1200px, 92vw); max-width: none; }
+#capture-dialog form { display: flex; flex-direction: column; gap: 10px; }
+.capture-bar { display: flex; align-items: center; gap: 10px; }
+.seg { display: inline-flex; background: var(--panel-2); border-radius: 8px; padding: 2px; }
+.seg button { background: transparent; border: 0; border-radius: 6px; padding: 4px 10px; color: var(--muted); cursor: pointer; }
+.seg button.on { background: var(--accent); color: #fff; }
+#capture-stage { position: relative; height: min(70vh, 760px); overflow: auto; background: var(--bg); border-radius: 8px; }
+#capture-inner { position: relative; width: fit-content; margin: 0 auto; cursor: crosshair; user-select: none; }
+#capture-img { display: block; max-width: 100%; }
+#capture-sel { position: absolute; border: 2px solid var(--accent); background: #7c5cff22; box-shadow: 0 0 0 9999px #0008; pointer-events: none; }
+#capture-busy { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--bg); }
+#capture-notice { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#capture-dialog .dialog-actions { align-items: center; }
+.ai-provider a { color: #a99bff; font-size: 12px; }
+.capture-bar .spacer { flex: 1; }
+.rail-btn.ai { background: transparent; color: var(--accent); display: grid; place-items: center; }
+.rail-btn.ai:hover { background: var(--panel-2); }
+.rail-btn.ai svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

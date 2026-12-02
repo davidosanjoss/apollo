@@ -417,6 +417,12 @@ app.whenReady().then(async () => {
     browser.pickSuggestion(index as number);
   });
 
+  // Painel de IA: só a própria página do painel fala por este canal.
+  ipcMain.on('ai:command', (event, raw: unknown) => {
+    if (!browser || !browser.ai.panel.isSender(event)) return;
+    try { browser.ai.handlePageCommand(raw); } catch (err) { console.error('[apollo] comando do painel de IA falhou:', err); }
+  });
+
   ipcMain.on('ui:command', (event, raw) => {
     if (!isTrustedSender(event, win.webContents)) return;
     const cmd = parseCommand(raw);

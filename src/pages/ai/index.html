@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <title>IA</title>
+  <link rel="stylesheet" href="ai.css">
+</head>
+<body>
+  <header>
+    <select id="model" title="Modelo" aria-label="Modelo"></select>
+    <button id="new-chat" class="icon" type="button" title="Nova conversa (apaga esta)">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button id="settings" class="icon" type="button" title="Chaves de API (Configurações → IA)">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></svg>
+    </button>
+  </header>
+
+  <main id="messages" aria-live="polite"></main>
+
+  <section id="empty" hidden>
+    <p id="empty-text"></p>
+    <button id="empty-settings" type="button" hidden>Abrir Configurações → IA</button>
+  </section>
+
+  <footer>
+    <div id="pending"></div>
+    <form id="composer">
+      <textarea id="input" rows="1" placeholder="Pergunte qualquer coisa…" aria-label="Mensagem"></textarea>
+      <div class="actions">
+        <button id="attach-page" class="icon" type="button" title="Incluir o texto da página atual">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>
+        </button>
+        <button id="capture" class="icon" type="button" title="Capturar a página e anexar">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </button>
+        <span class="spacer"></span>
+        <button id="send" type="submit" title="Enviar (Enter)">Enviar</button>
+        <button id="stop" type="button" hidden title="Parar a resposta">Parar</button>
+      </div>
+    </form>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

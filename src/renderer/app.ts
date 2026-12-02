@@ -1,7 +1,7 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -11,6 +11,7 @@ import { clampRatio, SPLIT_GAP } from '../main/split';
 import { childrenOf, dropPlace, dropTarget, folderOptions } from './bookmark-tree';
 import { hasCustomPermissions, shieldState } from '../shared/shield';
 import { reconcile } from './reconcile';
+import { AI_PROVIDERS } from '../shared/ai';
 import { fold } from '../shared/text';
 import { buildStrip, computeDrop, type DropTarget, type StripItem } from './tab-strip';
 import { buildItems, readableUrl, type PaletteItem } from './palette';
@@ -124,6 +125,7 @@ function render(): void {
   renderReading(s);
   renderTranslate(s);
   renderQr(s);
+  renderCapture(s);
   renderTotpSetup(s);
   renderPalette();
 }
@@ -1209,6 +1211,110 @@ function renderQr(s: UiState): void {
 qrDialog.addEventListener('close', () => { if (state?.qr) send({ type: 'qr:close' }); });
 $('#qr-copy').onclick = () => { if (state?.qr) void navigator.clipboard.writeText(state.qr.url); };
 
+// ------------------------------------------------------------ captura de página
+
+const captureDialog = $<HTMLDialogElement>('#capture-dialog');
+const captureImg = $<HTMLImageElement>('#capture-img');
+const captureSel = $('#capture-sel');
+/** Recorte em pixels da imagem (null = imagem inteira). */
+let captureRect: CaptureRect | null = null;
+
+function clearCaptureSelection(): void {
+  captureRect = null;
+  captureSel.hidden = true;
+}
+
+function renderCapture(s: UiState): void {
+  const c = s.capture;
+  if (!c) {
+    if (captureDialog.open) captureDialog.close();
+    if (captureImg.getAttribute('src')) { captureImg.removeAttribute('src'); clearCaptureSelection(); }
+    return;
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
+    b.classList.toggle('on', b.dataset.mode === c.mode);
+    b.disabled = c.busy;
+  }
+  $('#capture-busy').hidden = !c.busy;
+  $('#capture-notice').textContent = c.notice ?? (c.width ? `${c.width} × ${c.height} pixels` : '');
+  $('#capture-show').hidden = !c.savedPath;
+  const ready = !c.busy && c.width > 0;
+  for (const id of ['#capture-copy', '#capture-save', '#capture-ai']) $<HTMLButtonElement>(id).disabled = !ready;
+  $('#capture-ai').textContent = captureRect ? 'Perguntar à IA (recorte)' : 'Perguntar à IA';
+  if (!captureDialog.open) {
+    for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    captureDialog.showModal();
+  }
+}
+
+// Arrastar na imagem: recorte (coordenadas convertidas para os pixels da imagem).
+let captureDrag: { x: number; y: number } | null = null;
+const imgPoint = (e: PointerEvent) => {
+  const r = captureImg.getBoundingClientRect();
+  return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height) };
+};
+$('#capture-inner').addEventListener('pointerdown', (e) => {
+  if (!captureImg.naturalWidth || state?.capture?.busy) return;
+  e.preventDefault();
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  captureDrag = imgPoint(e);
+  clearCaptureSelection();
+});
+$('#capture-inner').addEventListener('pointermove', (e) => {
+  if (!captureDrag) return;
+  const p = imgPoint(e);
+  const x = Math.min(p.x, captureDrag.x), y = Math.min(p.y, captureDrag.y);
+  const w = Math.abs(p.x - captureDrag.x), h = Math.abs(p.y - captureDrag.y);
+  if (w < 4 || h < 4) { captureSel.hidden = true; captureRect = null; return; }
+  Object.assign(captureSel.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  captureSel.hidden = false;
+  const k = captureImg.naturalWidth / captureImg.getBoundingClientRect().width;
+  captureRect = { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(w * k), height: Math.round(h * k) };
+});
+const endCaptureDrag = () => { captureDrag = null; if (state) renderCapture(state); };
+$('#capture-inner').addEventListener('pointerup', endCaptureDrag);
+$('#capture-inner').addEventListener('pointercancel', endCaptureDrag);
+for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
+  b.onclick = () => { clearCaptureSelection(); send({ type: 'capture:mode', mode: b.dataset.mode as 'visible' | 'full' }); };
+}
+$('#capture-copy').onclick = () => send({ type: 'capture:copy', rect: captureRect });
+$('#capture-save').onclick = () => send({ type: 'capture:save', rect: captureRect });
+$('#capture-ai').onclick = () => send({ type: 'capture:ai', rect: captureRect });
+$('#capture-show').onclick = () => send({ type: 'capture:show-file' });
+$('#capture-close').onclick = () => captureDialog.close();
+captureDialog.addEventListener('close', () => { if (state?.capture) send({ type: 'capture:close' }); });
+
+// ------------------------------------------------------------ IA (configurações: chaves de API)
+
+const aiRows = new Map<string, HTMLElement>();
+function renderAiSettings(s: UiState): void {
+  $('#ai-no-keyring').hidden = s.settings.ai.keyring;
+  reconcile($('#ai-providers'), aiRows, s.settings.ai.providers, (p) => p.id, (p) => {
+    const row = el('div', { className: 'ai-provider' });
+    const info = AI_PROVIDERS.find((x) => x.id === p.id)!;
+    const name = el('div', { className: 'name', textContent: p.name });
+    const link = el('a', { href: '#', textContent: 'Criar uma chave' });
+    link.onclick = (e) => { e.preventDefault(); send({ type: 'tab:new', url: info.keyUrl }); };
+    const input = el('input', { type: 'password', placeholder: `Chave de API (${info.keyHint})`, autocomplete: 'off', spellcheck: false });
+    const save = el('button', { type: 'button', textContent: 'Salvar e testar' });
+    const remove = el('button', { type: 'button', textContent: 'Remover' });
+    save.onclick = () => { if (input.value.trim()) { send({ type: 'ai:set-key', provider: p.id, key: input.value.trim() }); input.value = ''; } };
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } };
+    remove.onclick = () => send({ type: 'ai:set-key', provider: p.id, key: null });
+    const r = el('div', { className: 'row' });
+    r.append(input, save, remove);
+    row.append(name, link, el('div', { className: 'status' }), r);
+    return row;
+  }, (row, p) => {
+    const status = row.querySelector<HTMLElement>('.status')!;
+    status.textContent = p.checking ? 'Verificando a chave…' : p.error ? p.error
+      : p.hasKey ? `Conectado · ${p.models} modelo${p.models === 1 ? '' : 's'}` : 'Sem chave';
+    status.className = `status${p.error ? ' error' : p.hasKey && !p.checking ? ' ok' : ''}`;
+    row.querySelector<HTMLButtonElement>('button:last-child')!.hidden = !p.hasKey;
+    row.querySelector<HTMLInputElement>('input')!.placeholder = p.hasKey ? 'Chave salva (cole outra para trocar)' : `Chave de API (${AI_PROVIDERS.find((x) => x.id === p.id)!.keyHint})`;
+  });
+}
+
 // --- proxy do workspace (só ao editar)
 
 const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
@@ -1314,8 +1420,8 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'languages' | 'sync' | 'vault' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'languages', 'sync', 'vault', 'modules', 'about'];
+type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
@@ -1427,6 +1533,7 @@ function renderSettings(s: UiState): void {
   $<HTMLInputElement>('#google-compat').checked = s.settings.googleCompat;
   $<HTMLSelectElement>('#vault-match').value = s.settings.vaultMatch === 'domain' ? '0' : '1';
   renderSync(s);
+  renderAiSettings(s);
   $('#settings-vault-status').textContent = s.vault.status === 'unlocked' ? 'Cofre conectado e desbloqueado.'
     : s.vault.status === 'locked' ? 'Cofre conectado e bloqueado.' : 'Nenhum cofre conectado. Funciona com o Bitwarden oficial ou um servidor próprio (Vaultwarden).';
   const a = s.updateAbout;
@@ -1636,22 +1743,27 @@ function renderPanels(s: UiState): void {
     dot.style.background = wsColor.get(p.workspaceId) ?? 'transparent';
   });
   const active = s.panels.find((p) => p.id === s.activePanelId);
-  panelArea.hidden = !active;
-  $('#panel-resizer').hidden = !active;
-  if (active && !resizing) panelArea.style.width = `${active.width}px`;
+  const open = Boolean(active) || s.ai.open;
+  panelArea.hidden = !open;
+  $('#panel-resizer').hidden = !open;
+  const width = s.ai.open ? s.ai.width : active?.width;
+  if (width && !resizing) panelArea.style.width = `${width}px`;
+  $('#ai-btn').classList.toggle('active', s.ai.open);
 }
+$('#ai-btn').onclick = () => send({ type: 'ai:toggle' });
 
 // Arrastar a borda: largura ao vivo (o main acompanha pelo ResizeObserver) e salva ao soltar.
-let resizing: { id: string; startX: number; startWidth: number } | null = null;
+/** id null = painel de IA. */
+let resizing: { id: string | null; startX: number; startWidth: number } | null = null;
 const resizer = $('#panel-resizer');
 const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, PANEL_MIN_WIDTH),
   Math.min(PANEL_MAX_WIDTH, window.innerWidth - 300)));
 resizer.addEventListener('pointerdown', (e) => {
-  if (!state?.activePanelId) return;
+  if (!state?.activePanelId && !state?.ai.open) return;
   e.preventDefault();
   resizer.setPointerCapture(e.pointerId); // continua recebendo o mouse mesmo sobre a página
   resizer.classList.add('dragging');
-  resizing = { id: state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
+  resizing = { id: state.ai.open ? null : state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
 });
 resizer.addEventListener('pointermove', (e) => {
   if (!resizing) return;
@@ -1663,12 +1775,14 @@ const endResize = (e: PointerEvent) => {
   resizing = null;
   resizer.classList.remove('dragging');
   if (resizer.hasPointerCapture(e.pointerId)) resizer.releasePointerCapture(e.pointerId);
-  send({ type: 'panel:set', panelId: id, width: clampWidth(panelArea.getBoundingClientRect().width) });
+  const width = clampWidth(panelArea.getBoundingClientRect().width);
+  send(id ? { type: 'panel:set', panelId: id, width } : { type: 'ai:width', width });
 };
 resizer.addEventListener('pointerup', endResize);
 resizer.addEventListener('pointercancel', endResize);
 resizer.addEventListener('dblclick', () => {
-  if (state?.activePanelId) send({ type: 'panel:set', panelId: state.activePanelId, width: PANEL_DEFAULT_WIDTH });
+  if (state?.ai.open) send({ type: 'ai:width', width: PANEL_DEFAULT_WIDTH });
+  else if (state?.activePanelId) send({ type: 'panel:set', panelId: state.activePanelId, width: PANEL_DEFAULT_WIDTH });
 });
 
 const sendPanelBounds = () => {
@@ -2288,6 +2402,11 @@ window.apollo.onEvent((event) => {
     if (!historyDialog.open) openHistory();
   } else if (event.type === 'edit-group') {
     openGroupDialog(event.groupId);
+  } else if (event.type === 'open-settings') {
+    if (SETTINGS_SECTIONS.includes(event.section as SettingsSection)) openSettings(event.section as SettingsSection);
+  } else if (event.type === 'capture-image') {
+    captureImg.src = event.dataUrl;
+    clearCaptureSelection();
   } else if (event.type === 'focus-address') {
     const input = $<HTMLInputElement>('#address');
     input.focus();

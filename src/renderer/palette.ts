@@ -131,6 +131,11 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('read-later', s.readingSaved ? 'Tirar da lista "Ler depois"' : 'Ler depois (guardar esta página)', cmd({ type: 'reading:toggle' }));
     a('qr', 'QR code desta página (abrir no celular)', cmd({ type: 'qr:show' }));
   }
+  if (active?.live && /^(https?|file):/i.test(active.url)) {
+    a('capture', 'Capturar página (imagem)', cmd({ type: 'capture:start' }), 'Ctrl+Shift+S');
+    a('ai-page', 'Perguntar à IA sobre esta página', cmd({ type: 'ai:attach-page' }));
+  }
+  a('ai', s.ai?.open ? 'Fechar o painel de IA' : 'Painel de IA (Claude, ChatGPT, Gemini)', cmd({ type: 'ai:toggle' }));
   if (s.translate && s.translate.status !== 'downloading' && s.translate.status !== 'translating') {
     a('translate', s.translate.status === 'translated' ? 'Mostrar a página original (sem tradução)' : `Traduzir esta página do ${s.translate.fromName} para o ${s.translate.toName}`,
       cmd(s.translate.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' }));

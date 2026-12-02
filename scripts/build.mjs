@@ -79,6 +79,24 @@ await Promise.all([
     target: 'node24',
     external: ['electron'],
   }),
+  // Painel de IA: ponte da página (sandbox) e a página em si.
+  build({
+    ...common,
+    entryPoints: ['src/preload/ai.ts'],
+    outfile: 'build/ai-preload.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/aipanel/app.ts'],
+    outfile: 'build/pages/ai/app.js',
+    platform: 'browser',
+    format: 'iife',
+    target: 'chrome140',
+  }),
   // UI
   build({
     ...common,

@@ -267,6 +267,8 @@ export interface SettingsInfo {
   translateTo: string;
   translateLanguages: { code: string; name: string }[];
   translateModelsMb: number;
+  /** Painel de IA: provedores (a chave nunca vem para a UI) e se há chaveiro para guardá-las. */
+  ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
 export interface UiState {
@@ -342,7 +344,25 @@ export interface UiState {
   downloads: DownloadInfo[];
   /** Busca na página (Ctrl+F) da aba ativa: resultado atual / total. */
   find: { text: string; active: number; matches: number } | null;
+  /** Painel de IA aberto (no espaço dos painéis laterais) e a largura dele. */
+  ai: { open: boolean; width: number };
+  /** Captura de página aberta (a imagem chega pelo evento 'capture-image'). */
+  capture: CaptureInfo | null;
 }
+
+export interface CaptureInfo {
+  mode: 'visible' | 'full';
+  /** Tamanho da imagem, em pixels. */
+  width: number;
+  height: number;
+  busy: boolean;
+  /** Aviso (ex.: página inteira cortada por ser longa demais) ou erro. */
+  notice: string | null;
+  /** Arquivo salvo (para "mostrar na pasta"). */
+  savedPath: string | null;
+}
+
+export interface CaptureRect { x: number; y: number; width: number; height: number }
 
 export interface DownloadInfo {
   id: string;
@@ -624,6 +644,17 @@ export type UiCommand =
   | { type: 'dark:toggle' }
   | { type: 'qr:show' }
   | { type: 'qr:close' }
+  | { type: 'ai:toggle' }
+  /** Anexa o texto da página ativa no painel de IA (e abre o painel). */
+  | { type: 'ai:attach-page' }
+  | { type: 'ai:width'; width: number }
+  | { type: 'ai:set-key'; provider: import('./ai').AiProvider; key: string | null }
+  | { type: 'capture:start'; forAi?: boolean }
+  | { type: 'capture:mode'; mode: 'visible' | 'full' }
+  /** Ações sobre a captura (ou só o recorte escolhido). */
+  | { type: 'capture:copy' | 'capture:save' | 'capture:ai'; rect: CaptureRect | null }
+  | { type: 'capture:show-file' }
+  | { type: 'capture:close' }
   | { type: 'workspace:update'; workspaceId: string; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; icon?: string | null }
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }
@@ -655,7 +686,11 @@ export type UiEvent =
   /** Abrir a lista de códigos de verificação (TOTP) do cofre. */
   | { type: 'open-totp-list' }
   /** Códigos de verificação atuais (resposta a vault:totp-codes). */
-  | { type: 'totp-codes'; items: TotpCodeInfo[] };
+  | { type: 'totp-codes'; items: TotpCodeInfo[] }
+  /** Imagem da captura de página (só para mostrar; o original fica no main). */
+  | { type: 'capture-image'; dataUrl: string }
+  /** Abrir as Configurações numa seção (ex.: "IA" pelo painel). */
+  | { type: 'open-settings'; section: string };
 
 export interface TotpCodeInfo {
   id: string;

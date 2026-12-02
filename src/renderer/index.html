@@ -108,6 +108,7 @@
           <button type="button" data-section="languages">Idiomas</button>
           <button type="button" data-section="sync">Sincronização</button>
           <button type="button" data-section="vault">Bitwarden</button>
+          <button type="button" data-section="ai">IA</button>
           <button type="button" data-section="modules">Módulos e personalizações</button>
           <button type="button" data-section="about">Sobre o Apollo</button>
         </nav>
@@ -268,6 +269,14 @@
       </div>
           </div>
 
+          <div class="settings-section" data-section="ai" hidden>
+            <h2>IA</h2>
+            <p class="hint">O painel de IA (botão ✦ na barra da direita) conversa com o Claude, o ChatGPT ou o Gemini usando a <strong>sua chave de API</strong>. A chave fica cifrada no computador e só é enviada ao próprio provedor. A conversa não é guardada: some ao começar outra ou ao fechar o Apollo.</p>
+            <p class="hint" id="ai-no-keyring" hidden>Sem chaveiro do sistema: a chave vale só até fechar o Apollo.</p>
+            <div id="ai-providers"></div>
+            <p class="hint">O uso é cobrado pelo provedor, na sua conta de API (é separado da assinatura do app de chat). Só o que você manda no painel sai do computador: o texto da página ou uma captura vão apenas quando você os anexa.</p>
+          </div>
+
           <div class="settings-section" data-section="about" hidden>
             <h2>Sobre o Apollo</h2>
             <p id="about-version"></p>
@@ -314,6 +323,7 @@
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
       <div id="panel-area" hidden></div>
       <nav id="panel-rail">
+        <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
         <div id="panel-list"></div>
         <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
         <span class="spacer"></span>
@@ -504,6 +514,32 @@
         <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="capture-dialog">
+    <form method="dialog">
+      <div class="capture-bar">
+        <div class="seg" role="radiogroup" aria-label="O que capturar">
+          <button type="button" data-mode="visible">Área visível</button>
+          <button type="button" data-mode="full">Página inteira</button>
+        </div>
+        <span class="hint" id="capture-hint">Arraste na imagem para recortar uma parte.</span>
+        <span class="spacer"></span>
+        <button type="button" id="capture-close" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="capture-stage">
+        <div id="capture-inner"><img id="capture-img" alt="Captura da página" draggable="false"><div id="capture-sel" hidden></div></div>
+        <div id="capture-busy" hidden>Capturando…</div>
+      </div>
+      <div class="dialog-actions">
+        <span id="capture-notice" class="hint"></span>
+        <button type="button" id="capture-show" hidden>Mostrar na pasta</button>
+        <span class="spacer"></span>
+        <button type="button" id="capture-copy">Copiar</button>
+        <button type="button" id="capture-save">Salvar…</button>
+        <button type="button" id="capture-ai" class="primary">Perguntar à IA</button>
       </div>
     </form>
   </dialog>
