@@ -160,6 +160,11 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('split-open', `Dividir a tela com "${other.title || readableUrl(other.url)}"`, cmd({ type: 'split:open', tabId: other.id }));
   }
   if (s.reader?.available) a('reader', s.reader.active ? 'Sair do modo leitura' : 'Modo leitura', cmd({ type: 'reader:toggle' }), 'F9');
+  if (s.speech) {
+    a('speech-stop', 'Parar a leitura em voz alta', cmd({ type: 'speech:stop' }), 'Ctrl+Shift+U');
+    if (s.speech.status === 'paused') a('speech-resume', 'Continuar a leitura em voz alta', cmd({ type: 'speech:resume' }));
+    else if (s.speech.status === 'playing') a('speech-pause', 'Pausar a leitura em voz alta', cmd({ type: 'speech:pause' }));
+  } else if (active?.live && /^(https?|file):/i.test(active.url)) a('speech', 'Ler a página em voz alta', cmd({ type: 'speech:start' }), 'Ctrl+Shift+U');
   if (s.pip?.available) a('pip', s.pip.active ? 'Fechar o vídeo flutuante' : 'Vídeo flutuante (picture-in-picture)', cmd({ type: 'tab:pip' }));
   if (active?.live) {
     a('print', 'Imprimir esta página', cmd({ type: 'tab:print' }), 'Ctrl+P');

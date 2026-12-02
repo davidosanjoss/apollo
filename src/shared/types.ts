@@ -288,6 +288,8 @@ export interface SettingsInfo {
   gestures: boolean;
   /** Modo foco: sites, horário e workspaces. */
   focus: FocusSettings;
+  /** Leitura em voz alta (Piper): voz ('auto' = pelo idioma da página), velocidade padrão, vozes e espaço usado. */
+  speech: { voice: string; rate: number; voices: { id: string; name: string; lang: string; license: string; downloaded: boolean }[]; mb: number };
   ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
@@ -375,7 +377,29 @@ export interface UiState {
   focus: { active: boolean; until: number | null; reason: 'manual' | 'schedule' | null; blockedSite: string | null };
   /** A aba ativa mostra a cópia offline do "Ler depois" (sem internet). */
   offlineCopy: { savedAt: number } | null;
+  /** Leitura em voz alta em andamento (de qualquer aba do workspace); null = parada. */
+  speech: SpeechInfo | null;
 }
+
+export interface SpeechInfo {
+  /** Identifica a leitura (os áudios e os avisos de "acabou de tocar" levam o mesmo id). */
+  id: number;
+  status: 'downloading' | 'loading' | 'playing' | 'paused' | 'error';
+  tabId: string;
+  title: string;
+  /** Trecho atual (0…total-1). */
+  index: number;
+  total: number;
+  sentence: string;
+  voice: string;
+  rate: number;
+  /** Baixando a voz: quanto (MB). */
+  downloadMb: number;
+  error: string | null;
+}
+
+/** Velocidades oferecidas na leitura em voz alta. */
+export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface CaptureInfo {
   mode: 'visible' | 'full';
@@ -679,6 +703,18 @@ export type UiCommand =
   | { type: 'focus:allow' }
   | { type: 'focus:menu'; x: number; y: number }
   | { type: 'settings:focus'; settings: FocusSettings }
+  /** Ler em voz alta a aba ativa (a seleção, se houver; senão o artigo ou a página). */
+  | { type: 'speech:start' }
+  | { type: 'speech:pause' }
+  | { type: 'speech:resume' }
+  | { type: 'speech:stop' }
+  | { type: 'speech:skip'; delta: 1 | -1 }
+  | { type: 'speech:rate'; rate: number }
+  /** A UI terminou de tocar o trecho `index` da leitura `id`. */
+  | { type: 'speech:played'; id: number; index: number }
+  | { type: 'speech:show-tab' }
+  | { type: 'speech:delete-voices' }
+  | { type: 'settings:speech'; voice: string; rate: number }
   | { type: 'notes:toggle' }
   | { type: 'notes:save'; site: string; text: string }
   | { type: 'notes:width'; width: number }
@@ -732,7 +768,9 @@ export type UiEvent =
   /** Imagem da captura de página (só para mostrar; o original fica no main). */
   | { type: 'capture-image'; dataUrl: string }
   /** Abrir as Configurações numa seção (ex.: "IA" pelo painel). */
-  | { type: 'open-settings'; section: string };
+  | { type: 'open-settings'; section: string }
+  /** Áudio de um trecho da leitura em voz alta (substitui o que estiver tocando). */
+  | { type: 'speech-audio'; id: number; index: number; samples: Float32Array; sampleRate: number };
 
 export interface TotpCodeInfo {
   id: string;

@@ -123,6 +123,13 @@ describe('parseCommand (validação dos comandos da UI)', () => {
       { type: 'group:close', groupId: 'g' },
       { type: 'group:new-tab', groupId: 'g' },
       { type: 'group:menu', groupId: 'g', x: 0, y: 0 },
+      { type: 'speech:start' },
+      { type: 'speech:pause' },
+      { type: 'speech:skip', delta: -1 },
+      { type: 'speech:rate', rate: 1.5 },
+      { type: 'speech:played', id: 3, index: 0 },
+      { type: 'settings:speech', voice: 'auto', rate: 1 },
+      { type: 'settings:speech', voice: 'pt_BR-faber-medium', rate: 0.75 },
     ];
     for (const cmd of valid) expect(parseCommand(cmd), JSON.stringify(cmd)).not.toBeNull();
   });
@@ -138,6 +145,12 @@ describe('parseCommand (validação dos comandos da UI)', () => {
       { type: 'tab:close' },
       { type: 'tab:close', tabId: 'x'.repeat(65) },
       { type: 'tab:navigate', url: 'javascript:alert(1)' },
+      { type: 'speech:skip', delta: 5 },
+      { type: 'speech:rate', rate: 9 },
+      { type: 'speech:played', id: 1, index: -1 },
+      { type: 'speech:played', id: '1', index: 0 },
+      { type: 'settings:speech', voice: 'voz-que-nao-existe', rate: 1 },
+      { type: 'settings:speech', voice: 'auto', rate: 1.1 },
       { type: 'tab:navigate', url: 'chrome://settings' },
       { type: 'tab:new', url: 'javascript:alert(1)' },
       { type: 'workspace:create', name: '', color: '#000000', home: '' },

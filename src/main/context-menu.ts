@@ -50,7 +50,8 @@ export type ContextAction =
   | { kind: 'qr' }
   | { kind: 'ai-page' }
   | { kind: 'ai-selection'; text: string }
-  | { kind: 'capture' };
+  | { kind: 'capture' }
+  | { kind: 'speak'; text: string | null };
 
 export type ContextItem =
   | { type: 'item'; label: string; action: ContextAction; enabled?: boolean }
@@ -134,7 +135,7 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
     const text = p.selectionText.trim();
     groups.push([
       item(`Pesquisar no Google por “${shorten(text)}”`, { kind: 'search', url: SEARCH_URL + encodeURIComponent(text) }),
-      ...(s.tab ? [item('Perguntar à IA sobre o trecho', { kind: 'ai-selection', text })] : []),
+      ...(s.tab ? [item('Perguntar à IA sobre o trecho', { kind: 'ai-selection', text }), item('Ler o trecho em voz alta', { kind: 'speak', text })] : []),
     ]);
   }
 
@@ -151,6 +152,7 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
         ...(s.tab ? [
           item('Capturar página…', { kind: 'capture' }),
           item('Perguntar à IA sobre esta página', { kind: 'ai-page' }),
+          item('Ler a página em voz alta', { kind: 'speak', text: null }),
         ] : []),
       ] : []),
       item('Imprimir…', { kind: 'print' }),

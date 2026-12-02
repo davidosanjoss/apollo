@@ -13,6 +13,10 @@ import { MAX_CODE } from './customizations';
 import { READER_SIZES } from '../reader/template';
 import { AI_PROVIDERS } from '../shared/ai';
 import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
+import { SPEECH_RATES } from '../shared/types';
+import { voiceById } from './tts/voices';
+
+const speechRate = (v: unknown): v is number => (SPEECH_RATES as readonly unknown[]).includes(v);
 
 /**
  * Toda mensagem da UI é validada: tem que vir do frame principal da janela do
@@ -94,6 +98,18 @@ export function parseCommand(raw: unknown): UiCommand | null {
       if (s.schedule !== null && parsed.schedule === null) return null;
       return { type: c.type, settings: parsed } as UiCommand;
     }
+    case 'speech:start':
+    case 'speech:pause':
+    case 'speech:resume':
+    case 'speech:stop':
+    case 'speech:show-tab':
+    case 'speech:delete-voices': return { type: c.type } as UiCommand;
+    case 'speech:skip': return c.delta === 1 || c.delta === -1 ? ({ type: c.type, delta: c.delta } as UiCommand) : null;
+    case 'speech:rate': return speechRate(c.rate) ? ({ type: c.type, rate: c.rate } as UiCommand) : null;
+    case 'speech:played': return Number.isSafeInteger(c.id) && Number.isSafeInteger(c.index) && (c.index as number) >= 0
+      ? ({ type: c.type, id: c.id, index: c.index } as UiCommand) : null;
+    case 'settings:speech': return (c.voice === 'auto' || (str(c.voice, 64) && voiceById(c.voice) !== null)) && speechRate(c.rate)
+      ? ({ type: c.type, voice: c.voice, rate: c.rate } as UiCommand) : null;
     case 'notes:toggle': return { type: c.type } as UiCommand;
     case 'notes:save': return site(c.site) && str(c.text, NOTE_MAX) ? ({ type: c.type, site: c.site, text: c.text } as UiCommand) : null;
     case 'notes:open-site': return site(c.site) ? ({ type: c.type, site: c.site } as UiCommand) : null;

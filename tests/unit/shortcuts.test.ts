@@ -30,6 +30,7 @@ describe('shortcutFor', () => {
     [key('p', { control: true }), 'print'],
     [key('F11'), 'fullscreen'],
     [key('F9'), 'reader'],
+    [key('U', { control: true, shift: true }), 'speech'],
     [key('F12'), 'devtools'],
     [key('I', { control: true, shift: true }), 'devtools'],
     [key('=', { control: true }), 'zoom-in'],

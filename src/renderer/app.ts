@@ -94,6 +94,7 @@ function render(): void {
   readerBtn.title = s.reader.active ? 'Sair do modo leitura (F9)' : 'Modo leitura (F9)';
   $('#reader-bar').hidden = !s.reader.active;
   $('#offline-bar').hidden = !s.offlineCopy;
+  renderSpeech(s);
   $('#focus-bar').hidden = !s.focus.blockedSite;
   if (s.focus.blockedSite) {
     const until = s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
@@ -570,6 +571,78 @@ $('#bookmark-btn').onclick = bookmarkCurrent;
 $('#zoom-btn').onclick = () => send({ type: 'zoom:set', dir: 'reset' });
 $('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
+
+// --- leitura em voz alta: o áudio de cada trecho chega pronto do main e toca aqui (Web Audio).
+
+let speechCtx: AudioContext | null = null;
+let speechSrc: AudioBufferSourceNode | null = null;
+let speechState: UiState['speech'] = null;
+
+function stopSpeechAudio(): void {
+  const src = speechSrc;
+  speechSrc = null;
+  if (src) { src.onended = null; try { src.stop(); } catch { /* já parou */ } }
+}
+
+function playSpeech(id: number, index: number, samples: Float32Array, sampleRate: number): void {
+  if (!speechState || speechState.id !== id) return; // leitura que já parou
+  speechCtx ??= new AudioContext();
+  stopSpeechAudio();
+  const buf = speechCtx.createBuffer(1, samples.length, sampleRate);
+  buf.copyToChannel(new Float32Array(samples), 0);
+  const src = speechCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(speechCtx.destination);
+  src.onended = () => {
+    if (speechSrc !== src) return;
+    speechSrc = null;
+    send({ type: 'speech:played', id, index });
+  };
+  speechSrc = src;
+  src.start();
+  if (speechState.status === 'paused') void speechCtx.suspend(); else void speechCtx.resume();
+}
+
+function renderSpeech(s: UiState): void {
+  const sp = s.speech;
+  speechState = sp;
+  if (!sp) stopSpeechAudio();
+  if (speechCtx) {
+    if (sp?.status === 'paused' && speechCtx.state === 'running') void speechCtx.suspend();
+    else if (sp && sp.status !== 'paused' && speechCtx.state === 'suspended') void speechCtx.resume();
+  }
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  $('#speech-btn').hidden = !sp && !(tab?.live && /^(https?|file):/i.test(tab.url));
+  $('#speech-btn').classList.toggle('on', Boolean(sp));
+  $('#speech-btn').title = sp ? 'Parar a leitura em voz alta (Ctrl+Shift+U)' : 'Ler em voz alta (Ctrl+Shift+U)';
+  $('#speech-bar').hidden = !sp;
+  if (!sp) return;
+  const text = $('#speech-text');
+  text.classList.toggle('error', sp.status === 'error');
+  text.textContent = sp.status === 'error' ? sp.error ?? 'A leitura falhou.'
+    : sp.status === 'downloading' ? `Baixando a voz ${sp.voice} (${sp.downloadMb} MB, só na primeira vez)…`
+    : sp.status === 'loading' && sp.index === 0 ? `Preparando a voz ${sp.voice}…`
+    : sp.sentence;
+  text.title = sp.title;
+  $('#speech-pos').textContent = `${sp.index + 1}/${sp.total}`;
+  const play = $('#speech-play');
+  const paused = sp.status === 'paused' || sp.status === 'error';
+  play.textContent = paused ? '▶' : '⏸';
+  play.title = sp.status === 'error' ? 'Tentar de novo' : paused ? 'Continuar' : 'Pausar';
+  ($('#speech-prev') as HTMLButtonElement).disabled = sp.index === 0;
+  ($('#speech-next') as HTMLButtonElement).disabled = sp.index >= sp.total - 1;
+  const rate = $<HTMLSelectElement>('#speech-rate');
+  if (document.activeElement !== rate) rate.value = String(sp.rate);
+  $('#speech-tab').hidden = sp.tabId === s.activeTabId;
+}
+
+$('#speech-btn').onclick = () => send(speechState ? { type: 'speech:stop' } : { type: 'speech:start' });
+$('#speech-play').onclick = () => send(speechState?.status === 'paused' || speechState?.status === 'error' ? { type: 'speech:resume' } : { type: 'speech:pause' });
+$('#speech-prev').onclick = () => send({ type: 'speech:skip', delta: -1 });
+$('#speech-next').onclick = () => send({ type: 'speech:skip', delta: 1 });
+$('#speech-stop').onclick = () => send({ type: 'speech:stop' });
+$('#speech-tab').onclick = () => send({ type: 'speech:show-tab' });
+$<HTMLSelectElement>('#speech-rate').onchange = (e) => send({ type: 'speech:rate', rate: Number((e.target as HTMLSelectElement).value) });
 $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
 $('#offline-retry').onclick = () => send({ type: 'tab:reload' });
 $('#focus-allow').onclick = () => send({ type: 'focus:allow' });
@@ -1545,6 +1618,11 @@ $('#gesture-list').replaceChildren(...GESTURES.map((g) => {
 }));
 $<HTMLInputElement>('#settings-reading-offline').onchange = (e) => send({ type: 'settings:reading-offline', on: (e.target as HTMLInputElement).checked });
 $('#settings-reading-offline-delete').onclick = () => send({ type: 'reading:delete-offline' });
+const sendSpeechSettings = () => send({ type: 'settings:speech', voice: $<HTMLSelectElement>('#speech-voice').value,
+  rate: Number($<HTMLSelectElement>('#speech-default-rate').value) });
+$('#speech-voice').onchange = sendSpeechSettings;
+$('#speech-default-rate').onchange = sendSpeechSettings;
+$('#speech-delete').onclick = () => send({ type: 'speech:delete-voices' });
 $<HTMLInputElement>('#settings-bookmark-bar').onchange = (e) => send({ type: 'settings:bookmark-bar', show: (e.target as HTMLInputElement).checked });
 $('#about-check').onclick = () => send({ type: 'update:check' });
 $('#default-set').onclick = () => send({ type: 'default-browser:set' });
@@ -1643,6 +1721,17 @@ function renderSettings(s: UiState): void {
     tt.replaceChildren(...s.settings.translateLanguages.map((l) => el('option', { value: l.code, textContent: l.name })));
   }
   if (document.activeElement !== tt) tt.value = s.settings.translateTo;
+  const sv = $<HTMLSelectElement>('#speech-voice');
+  if (sv.options.length !== s.settings.speech.voices.length + 1) {
+    sv.replaceChildren(el('option', { value: 'auto', textContent: 'Automática (pelo idioma da página)' }),
+      ...s.settings.speech.voices.map((v) => el('option', { value: v.id, textContent: `${v.name} — ${v.license}` })));
+  }
+  if (document.activeElement !== sv) sv.value = s.settings.speech.voice;
+  const sr = $<HTMLSelectElement>('#speech-default-rate');
+  if (document.activeElement !== sr) sr.value = String(s.settings.speech.rate);
+  const got = s.settings.speech.voices.filter((v) => v.downloaded).map((v) => v.name);
+  $('#speech-voices').textContent = s.settings.speech.mb ? `Baixado: ${s.settings.speech.mb} MB${got.length ? ` (${got.join(', ')})` : ''}` : 'Nenhuma voz baixada.';
+  $<HTMLButtonElement>('#speech-delete').disabled = !s.settings.speech.mb;
   $('#translate-models').textContent = s.settings.translateModelsMb ? `Modelos baixados: ${s.settings.translateModelsMb} MB` : 'Nenhum modelo baixado.';
   $<HTMLButtonElement>('#translate-delete').disabled = !s.settings.translateModelsMb;
   const sc = $<HTMLSelectElement>('#spellcheck');
@@ -2547,6 +2636,8 @@ window.apollo.onEvent((event) => {
     openGroupDialog(event.groupId);
   } else if (event.type === 'open-settings') {
     if (SETTINGS_SECTIONS.includes(event.section as SettingsSection)) openSettings(event.section as SettingsSection);
+  } else if (event.type === 'speech-audio') {
+    playSpeech(event.id, event.index, event.samples, event.sampleRate);
   } else if (event.type === 'capture-image') {
     captureImg.src = event.dataUrl;
     clearCaptureSelection();

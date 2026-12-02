@@ -168,6 +168,12 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - O bloqueio é um módulo do pipeline de rede, o primeiro: navegação principal de uma aba para site da lista é cancelada (o site nem é pedido) e a aba carrega o aviso (`apollo://error/?kind=focus`), mantendo o endereço do site. Painéis laterais não entram.
 - A página de aviso não tem poder nenhum: liberar e desligar ficam na barra do Apollo (comandos da UI). Ao ligar (na mão ou pelo horário, conferido a cada 20 s), as abas abertas em sites bloqueados recarregam e caem no aviso.
 
+### D23: Leitura em voz alta (Piper)
+- Voz neural local, sem a voz do sistema: o fonemizador do Piper (`piper_phonemize`, espeak-ng compilado em WASM, do pacote `@diffusionstudio/piper-wasm`) transforma o texto em fonemas e o modelo da voz (ONNX) roda no `onnxruntime-web` (WASM, até 4 threads). Tudo num `worker_thread` do main (`src/main/tts/`), encerrado após 3 min parado (a voz ocupa ~300 MB carregada). Sem binário nativo: o mesmo app em todo sistema.
+- Vai no app só o código (`build/tts/`, fora do asar: o JS do fonemizador e os `.wasm`, ~16 MB). Os dados são baixados na primeira leitura e conferidos pelo SHA-256 da lista em `src/main/tts/voices.ts`: os dados do espeak-ng (18 MB, uma vez) e a voz do idioma (~63 MB; Hugging Face `rhasspy/piper-voices` numa revisão fixa). Uma voz por idioma (pt-BR, inglês, espanhol), escolhidas por licença livre (CC0 / domínio público). O espeak-ng é GPL-3.0, compatível com a licença do Apollo.
+- O texto vem do script do modo leitura (`text()`): a seleção, senão o artigo (Readability) em parágrafos, senão o texto visível. É dividido em trechos curtos (`sentences.ts`); `SpeechReader` (puro) sintetiza o atual e os dois seguintes, e manda cada áudio (PCM) à UI, que toca com Web Audio e avisa quando acabou. Pausar é a UI suspender o áudio; a velocidade muda o `length_scale` dos próximos trechos.
+- Uma leitura por vez. Para ao fechar a aba lida ou navegar para outra página nela; continua ao trocar de aba (a barra oferece "Ir para a aba"). O texto nunca sai do computador.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

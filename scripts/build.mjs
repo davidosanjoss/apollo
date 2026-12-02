@@ -97,6 +97,18 @@ await Promise.all([
     format: 'iife',
     target: 'chrome140',
   }),
+  // Leitura em voz alta (Piper): a thread que fonemiza e sintetiza.
+  build({
+    ...common,
+    entryPoints: ['src/main/tts/worker.ts'],
+    outfile: 'build/tts/tts-worker.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    // O onnxruntime-web (ESM) usa import.meta.url; em CJS vira o endereço deste arquivo.
+    define: { 'import.meta.url': '__importMetaUrl' },
+    banner: { js: "const __importMetaUrl = require('node:url').pathToFileURL(__filename).href;" },
+  }),
   // UI
   build({
     ...common,
@@ -118,6 +130,15 @@ cpSync('src/pages', 'build/pages', { recursive: true });
 mkdirSync('build/translate', { recursive: true });
 for (const f of ['translator-worker.js', 'bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
   cpSync(`node_modules/@browsermt/bergamot-translator/worker/${f}`, `build/translate/${f}`);
+}
+
+// Leitura em voz alta: o fonemizador (espeak-ng) e o motor ONNX em WASM, como vieram dos pacotes.
+// Os dados (espeak-ng e as vozes) são baixados na primeira leitura.
+for (const f of ['piper_phonemize.js', 'piper_phonemize.wasm']) {
+  cpSync(`node_modules/@diffusionstudio/piper-wasm/build/${f}`, `build/tts/${f}`);
+}
+for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+  cpSync(`node_modules/onnxruntime-web/dist/${f}`, `build/tts/${f}`);
 }
 
 await buildFilters();

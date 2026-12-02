@@ -85,3 +85,13 @@ describe('ler depois, modo escuro e QR code', () => {
     expect(labels(buildContextMenu(info(), { ...st, darkOn: null }))).not.toContain('Modo escuro neste site');
   });
 });
+
+describe('leitura em voz alta', () => {
+  it('trecho selecionado: "Ler o trecho em voz alta" com o texto; página: "Ler a página em voz alta"', () => {
+    const tab = { ...st, tab: true, darkOn: false };
+    expect(find(buildContextMenu(info({ selectionText: '  Um trecho.  ' }), tab), 'Ler o trecho em voz alta').action).toEqual({ kind: 'speak', text: 'Um trecho.' });
+    expect(find(buildContextMenu(info(), tab), 'Ler a página em voz alta').action).toEqual({ kind: 'speak', text: null });
+    // Fora de uma aba (painel lateral): não oferece.
+    expect(labels(buildContextMenu(info({ selectionText: 'x' }), { ...st, darkOn: false }))).not.toContain('Ler o trecho em voz alta');
+  });
+});

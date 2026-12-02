@@ -33,6 +33,7 @@
       <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
       <button id="translate-btn" class="icon-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
       <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
+      <button id="speech-btn" class="icon-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
       <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
       <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
       <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
@@ -85,6 +86,24 @@
       <button id="save-yes" class="primary"></button>
       <button id="save-no">Agora não</button>
       <button id="save-never">Nunca neste site</button>
+    </div>
+
+    <div id="speech-bar" class="bar" hidden>
+      <button id="speech-prev" class="icon-btn" title="Trecho anterior">⏮</button>
+      <button id="speech-play" class="icon-btn" title="Pausar">⏸</button>
+      <button id="speech-next" class="icon-btn" title="Próximo trecho">⏭</button>
+      <span id="speech-text" aria-live="polite"></span>
+      <span id="speech-pos"></span>
+      <select id="speech-rate" aria-label="Velocidade da leitura">
+        <option value="0.75">0,75×</option>
+        <option value="1">1×</option>
+        <option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option>
+        <option value="1.75">1,75×</option>
+        <option value="2">2×</option>
+      </select>
+      <button id="speech-tab" hidden>Ir para a aba</button>
+      <button id="speech-stop" class="icon-btn" title="Parar a leitura">✕</button>
     </div>
 
     <div id="focus-bar" class="bar" hidden>
@@ -238,6 +257,18 @@
       <label>Traduzir páginas para <select id="translate-to"></select></label>
       <p class="hint">A tradução é feita no seu computador (motor do Firefox Translations): o texto da página não sai daqui. Na primeira vez que você traduz de um idioma, o modelo dele (~20 a 45 MB) é baixado e conferido; depois funciona sem internet.</p>
       <div class="settings-row"><span id="translate-models"></span><button type="button" id="translate-delete">Apagar modelos baixados</button></div>
+            <h3>Leitura em voz alta</h3>
+      <label>Voz <select id="speech-voice"><option value="auto">Automática (pelo idioma da página)</option></select></label>
+      <label>Velocidade <select id="speech-default-rate">
+        <option value="0.75">0,75×</option>
+        <option value="1">1×</option>
+        <option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option>
+        <option value="1.75">1,75×</option>
+        <option value="2">2×</option>
+      </select></label>
+      <p class="hint">A voz é gerada no seu computador (Piper): o texto da página não sai daqui. Na primeira leitura num idioma, a voz dele (~63 MB, mais 18 MB de dados de pronúncia uma vez só) é baixada e conferida; depois funciona sem internet. Ctrl+Shift+U lê a página (ou o trecho selecionado) e para a leitura.</p>
+      <div class="settings-row"><span id="speech-voices"></span><button type="button" id="speech-delete">Apagar vozes baixadas</button></div>
           </div>
 
           <div class="settings-section" data-section="sync" hidden>

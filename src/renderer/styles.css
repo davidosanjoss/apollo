@@ -338,6 +338,9 @@ body { display: flex; }
   flex-wrap: wrap;
 }
 .bar[hidden] { display: none; }
+#speech-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#speech-text.error { color: #ff8a80; }
+#speech-pos { color: var(--muted); font-variant-numeric: tabular-nums; }
 .bar .spacer { flex: 1; }
 .bar button, .bar select {
   border: 0;

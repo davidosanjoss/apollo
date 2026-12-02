@@ -15,6 +15,10 @@ import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
 import { detectLanguage } from './translate/detect';
 import { TranslationEngine } from './translate/engine';
+import { PiperEngine, type SpeechEngine } from './tts/engine';
+import { SpeechReader } from './tts/speech';
+import { splitSentences } from './tts/sentences';
+import { VOICES, cachedBytes as voicesCachedBytes, missingBytes as voiceMissingBytes, voiceById, voiceFor } from './tts/voices';
 import { LANGUAGE_NAMES, cachedBytes, missingBytes, route } from './translate/models';
 
 /** Título de reserva para "Ler depois" (página sem título): o host. */
@@ -95,7 +99,7 @@ import { clampRatio, parseSplits, partnerOf, splitBounds, type Split } from './s
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
-import { DEFAULT_DOWNLOAD_KEEP_DAYS, DOWNLOAD_KEEP_DAYS } from '../shared/types';
+import { DEFAULT_DOWNLOAD_KEEP_DAYS, DOWNLOAD_KEEP_DAYS, SPEECH_RATES } from '../shared/types';
 import type { UpdateCheck } from './update-check';
 import type { SyncService } from './sync/service';
 import type { ApplyHooks } from './sync/local';
@@ -165,7 +169,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -608,6 +612,8 @@ export class Browser {
       // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
+      // Leitura em voz alta da página que saiu: para (a nova página é outro texto).
+      if (this.speech.tabId === tabId && url !== this.speechUrl) this.speech.stop();
       // Apagar ao fechar: o site passa a ter dados; o que a aba deixou para trás é conferido.
       this.siteCleaner.touch(workspaceId, url);
       this.siteCleaner.schedule(workspaceId);
@@ -2044,6 +2050,7 @@ export class Browser {
     this.videoTabs.delete(tabId);
     this.readerAvailable.delete(tabId);
     this.readerActive.delete(tabId);
+    if (this.speech.tabId === tabId) this.speech.stop();
     if (this.screenRequest?.requesterTabId === tabId) this.pickScreen(this.screenRequest.info.id, null, false);
     const closed = this.store.getTab(tabId)!;
     if (!isHomeUrl(closed.url)) {
@@ -2385,6 +2392,99 @@ export class Browser {
     this.push();
   }
 
+  // ------------------------------------------------------------ leitura em voz alta (Piper)
+
+  private speechEngine: SpeechEngine | null = null;
+  /** Endereço da página sendo lida (navegar para outra para a leitura). */
+  private speechUrl: string | null = null;
+  readonly speech = new SpeechReader({
+    synth: (v, text, rate) => this.ttsEngine().synth(v, text, rate),
+    missingBytes: (v) => this.ttsEngine().missingBytes(v),
+    stop: () => this.speechEngine?.stop(),
+  }, {
+    audio: (id, index, a) => this.emit({ type: 'speech-audio', id, index, samples: a.samples, sampleRate: a.sampleRate }),
+    changed: () => this.push(),
+  });
+
+  private voicesDir(): string { return path.join(app.getPath('userData'), 'voices'); }
+
+  private ttsEngine(): SpeechEngine {
+    // Testes: voz falsa (um tom curto por trecho, proporcional ao texto), sem baixar nada.
+    if (process.env.APOLLO_TEST_FAKE_TTS) {
+      this.speechEngine ??= {
+        synth: async (v, text, rate) => ({ samples: new Float32Array(Math.round(v.sampleRate * Math.min(0.6, text.length / 200) / rate)).fill(0.01), sampleRate: v.sampleRate }),
+        missingBytes: () => 0,
+        stop: () => {},
+      };
+    }
+    this.speechEngine ??= new PiperEngine({
+      // No app empacotado o worker e os .wasm ficam fora do asar (asarUnpack).
+      workerDir: path.join(__dirname, 'tts').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      voicesDir: this.voicesDir(),
+      // Pela pilha de rede do Chromium (proxy do sistema, DNS seguro), sem cookies.
+      fetchFile: (url) => net.fetch(url, { credentials: 'omit', cache: 'no-store' }),
+    });
+    return this.speechEngine;
+  }
+
+  private speechSettings(): { voice: string; rate: number } {
+    try {
+      const o = JSON.parse(this.store.getKv('speech') ?? '{}') as { voice?: unknown; rate?: unknown };
+      const voice = typeof o.voice === 'string' && (o.voice === 'auto' || voiceById(o.voice)) ? o.voice : 'auto';
+      const rate = (SPEECH_RATES as readonly unknown[]).includes(o.rate) ? o.rate as number : 1;
+      return { voice, rate };
+    } catch {
+      return { voice: 'auto', rate: 1 };
+    }
+  }
+
+  /**
+   * Lê em voz alta a aba ativa: `text` (trecho escolhido no menu) ou, sem ele, a seleção da
+   * página, o artigo (como no modo leitura) ou o texto visível.
+   */
+  async startSpeech(text: string | null = null): Promise<void> {
+    const tab = this.activeTab();
+    const wc = tab ? this.views.get(tab.id)?.webContents : undefined;
+    if (!tab || !wc || wc.isDestroyed()) return;
+    let got: { title: string; text: string; lang: string | null } | null = text ? { title: tab.title, text, lang: null } : null;
+    if (!got) {
+      got = await wc.executeJavaScriptInIsolatedWorld(Browser.READER_WORLD, [{ code: this.readerCall('globalThis.__apolloReader.text()') }], false)
+        .catch(() => null) as typeof got;
+    }
+    const sentences = got ? splitSentences(got.text) : [];
+    if (!got || !sentences.length) return;
+    const { voice, rate } = this.speechSettings();
+    const lang = detectLanguage(got.text.slice(0, 4000), got.lang ?? this.pageLang.get(tab.id) ?? undefined);
+    const v = voice === 'auto' ? voiceFor(lang) : voiceById(voice)!;
+    this.speechUrl = wc.getURL();
+    this.speech.start({ tabId: tab.id, title: got.title || tab.title, sentences, voice: v, rate });
+  }
+
+  private toggleSpeech(): void {
+    if (this.speech.snapshot()) this.speech.stop(); else void this.startSpeech();
+  }
+
+  private setSpeechSettings(voice: string, rate: number): void {
+    this.store.setKv('speech', JSON.stringify({ voice, rate }));
+    this.push();
+  }
+
+  /** Apaga as vozes baixadas (voltam a ser baixadas na próxima leitura). */
+  deleteVoices(): void {
+    this.speech.stop();
+    this.speechEngine?.stop();
+    fs.rmSync(this.voicesDir(), { recursive: true, force: true });
+    this.push();
+  }
+
+  private showSpeechTab(): void {
+    const tabId = this.speech.tabId;
+    const tab = tabId ? this.store.getTab(tabId) : null;
+    if (!tab) return;
+    if (tab.workspaceId !== this.activeWorkspaceId) this.switchWorkspace(tab.workspaceId);
+    this.activateTab(tab.id);
+  }
+
   // ------------------------------------------------------------ QR code do endereço
 
   private qrState: { url: string; svg: string } | null = null;
@@ -2578,6 +2678,7 @@ export class Browser {
       case 'ai-page': void this.ai.attachPage(); break;
       case 'ai-selection': this.ai.attachSelection(a.text, wc.getURL()); break;
       case 'capture': void this.ai.startCapture(); break;
+      case 'speak': void this.startSpeech(a.text); break;
     }
   }
 
@@ -2675,6 +2776,7 @@ export class Browser {
     for (const tab of this.store.listTabs(workspaceId)) {
       this.permissions.cancelForTab(tab.id);
       this.destroyView(tab.id);
+      if (this.speech.tabId === tab.id) this.speech.stop();
     }
     this.closedTabs = this.closedTabs.filter((c) => c.workspaceId !== workspaceId);
     if (workspaceId === this.activeWorkspaceId) {
@@ -2721,6 +2823,7 @@ export class Browser {
       case 'zoom-in': this.zoomActive('in'); break;
       case 'reader': void this.toggleReader(); break;
       case 'capture': void this.ai.startCapture(); break;
+      case 'speech': this.toggleSpeech(); break;
       case 'print': this.withActiveWc((wc) => this.print(wc)); break;
       case 'fullscreen': this.toggleFullscreen(); break;
       case 'devtools': this.withActiveWc((wc) => this.toggleDevTools(wc)); break;
@@ -2878,6 +2981,16 @@ export class Browser {
       case 'translate:page': this.translatePage(); break;
       case 'translate:restore': this.restoreTranslation(); break;
       case 'translate:delete-models': this.deleteTranslationModels(); break;
+      case 'speech:start': void this.startSpeech(); break;
+      case 'speech:pause': this.speech.pause(); break;
+      case 'speech:resume': this.speech.resume(); break;
+      case 'speech:stop': this.speech.stop(); break;
+      case 'speech:skip': this.speech.skip(cmd.delta); break;
+      case 'speech:rate': this.speech.setRate(cmd.rate); this.setSpeechSettings(this.speechSettings().voice, cmd.rate); break;
+      case 'speech:played': this.speech.played(cmd.id, cmd.index); break;
+      case 'speech:show-tab': this.showSpeechTab(); break;
+      case 'speech:delete-voices': this.deleteVoices(); break;
+      case 'settings:speech': this.setSpeechSettings(cmd.voice, cmd.rate); break;
       case 'settings:translate-to': this.setTranslateTo(cmd.lang); break;
       case 'reading:open': this.openReading(cmd.itemId); break;
       case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.removeReading(cmd.itemId); this.push(); } break;
@@ -3602,6 +3715,8 @@ export class Browser {
         ai: this.ai.settingsInfo(this.cipher !== null),
         gestures: this.gesturesOn(),
         focus: this.focusSettings(),
+        speech: { ...this.speechSettings(), mb: Math.round(voicesCachedBytes(this.voicesDir()) / 1e6),
+          voices: VOICES.map((v) => ({ id: v.id, name: v.name, lang: v.lang, license: v.license, downloaded: voiceMissingBytes(this.voicesDir(), v) === 0 })) },
         readingOffline: { on: this.readingOfflineOn(), mb: Math.round(this.store.readingOfflineBytes() / 1e5) / 10 } },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,
@@ -3646,6 +3761,7 @@ export class Browser {
         return { ...st, blockedSite: blocked ? blockedSite(this.focusSettings().sites, blocked) : null };
       })(),
       offlineCopy: active && this.offlineTabs.has(active.id) ? { savedAt: this.offlineTabs.get(active.id)! } : null,
+      speech: this.speech.snapshot(),
     };
   }
 }
