@@ -111,6 +111,7 @@
           <button type="button" data-section="downloads">Downloads</button>
           <button type="button" data-section="bookmarks">Favoritos</button>
           <button type="button" data-section="media">Vídeo</button>
+          <button type="button" data-section="gestures">Gestos do mouse</button>
           <button type="button" data-section="languages">Idiomas</button>
           <button type="button" data-section="sync">Sincronização</button>
           <button type="button" data-section="vault">Bitwarden</button>
@@ -184,6 +185,13 @@
             <label class="remember"><input type="checkbox" id="settings-reading-offline"> Guardar uma cópia de cada página para ler sem internet</label>
             <p class="hint">A cópia (texto, imagens e estilo, num arquivo só) é feita ao pôr a página na lista e apagada ao tirá-la. Sem conexão, a página abre pela cópia. <span id="reading-offline-size"></span></p>
             <p><button type="button" id="settings-reading-offline-delete">Apagar as cópias offline</button></p>
+          </div>
+
+          <div class="settings-section" data-section="gestures" hidden>
+            <h2>Gestos do mouse</h2>
+            <label class="remember"><input type="checkbox" id="settings-gestures"> Usar gestos: segure o botão direito na página, desenhe e solte</label>
+            <p class="hint">Um clique direito sem arrastar abre o menu normalmente (ao soltar o botão).</p>
+            <table id="gesture-list" class="gesture-list"></table>
           </div>
 
           <div class="settings-section" data-section="media" hidden>

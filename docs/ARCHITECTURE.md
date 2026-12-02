@@ -148,6 +148,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - A cópia só é usada quando a página da lista falha por erro de rede (`OFFLINE_ERRORS`: sem internet, DNS, conexão recusada/caída, tempo esgotado), ou por "Abrir a cópia salva". A aba mantém o endereço do site; recarregar tenta o site, e a cópia não entra no histórico salvo da aba.
 - Arquivos sem item (workspace excluído, app fechado no meio) são apagados ao iniciar.
 
+### D19: Gestos do mouse
+- Reconhecidos no main pelo `before-mouse-event` da aba (`src/main/gestures.ts`, puro): vêm do sistema, então a página não consegue disparar um gesto. Depois de 14 px com o botão direito, os movimentos e o soltar não chegam à página.
+- O menu de contexto (que no Linux chega ao apertar o botão) espera o botão ser solto: sem gesto, aparece; com gesto, é descartado (também o que chega logo depois do soltar, no Windows).
+- Só nas abas (não nos painéis laterais), e a ação vale para a aba ativa.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

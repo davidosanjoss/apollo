@@ -272,6 +272,8 @@ export interface SettingsInfo {
   /** Painel de IA: provedores (a chave nunca vem para a UI) e se há chaveiro para guardá-las. */
   /** Ler depois: guardar cópia offline (MHTML) de cada página da lista; espaço usado. */
   readingOffline: { on: boolean; mb: number };
+  /** Gestos do mouse (botão direito + arrastar). */
+  gestures: boolean;
   ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
@@ -650,6 +652,7 @@ export type UiCommand =
   | { type: 'reading:open-offline'; itemId: string }
   | { type: 'reading:delete-offline' }
   | { type: 'settings:reading-offline'; on: boolean }
+  | { type: 'settings:gestures'; on: boolean }
   | { type: 'dark:toggle' }
   | { type: 'qr:show' }
   | { type: 'qr:close' }

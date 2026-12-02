@@ -84,6 +84,7 @@ import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTa
 import { captureSessionCookies, restoreSessionCookies, type Cipher } from './session-cookies';
 import { AiFeature } from './ai/feature';
 import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
+import { GestureTracker } from './gestures';
 import { newId } from './store';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
@@ -163,7 +164,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -184,6 +185,9 @@ export class Browser {
   private readonly offline = new OfflineCopies(path.join(app.getPath('userData'), 'reading-offline'));
   /** Abas mostrando a cópia offline (sem internet): quando ela foi salva. */
   private readonly offlineTabs = new Map<string, number>();
+  /** Gestos do mouse por aba, e o menu de contexto esperando o botão direito ser solto. */
+  private readonly gestures = new Map<string, GestureTracker>();
+  private readonly pendingMenus = new Map<string, () => void>();
   /** Abas novas que devem abrir direto a cópia ("Abrir a cópia salva"). */
   private readonly forceOffline = new Map<string, string>();
   private aiPageKey = '';
@@ -678,7 +682,30 @@ export class Browser {
       event.preventDefault();
       this.runShortcut(action);
     });
-    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, workspaceId, tabId));
+    // Gestos: o menu de contexto (que no Linux chega ao APERTAR o botão) espera o botão ser
+    // solto; se virou gesto, não aparece.
+    const gesture = new GestureTracker();
+    this.gestures.set(tabId, gesture);
+    wc.on('before-mouse-event', (event, mouse) => {
+      if (!this.gesturesOn()) return;
+      const r = gesture.feed(mouse);
+      if (r.kind === 'consume') event.preventDefault();
+      else if (r.kind === 'done') {
+        event.preventDefault();
+        this.pendingMenus.delete(tabId);
+        if (r.action && this.activeTab()?.id === tabId) this.runShortcut(r.action);
+      } else if (r.kind === 'click') {
+        const show = this.pendingMenus.get(tabId);
+        this.pendingMenus.delete(tabId);
+        show?.();
+      }
+    });
+    wc.on('context-menu', (_e, params) => {
+      const show = () => { if (!wc.isDestroyed()) this.showPageMenu(wc, params, workspaceId, tabId); };
+      if (!this.gesturesOn()) show();
+      else if (gesture.pressing) this.pendingMenus.set(tabId, show);
+      else if (!gesture.justGestured()) show();
+    });
     // Popups (login "Entrar com o Google" etc.): a mesma identificação das abas.
     wc.on('did-create-window', (popup) => applyUserAgent(popup.webContents, app.userAgentFallback));
 
@@ -714,6 +741,8 @@ export class Browser {
     const view = this.views.get(tabId);
     if (!view) return;
     this.captureHistory(tabId);
+    this.gestures.delete(tabId);
+    this.pendingMenus.delete(tabId);
     const wc = view.webContents;
     const wcId = wc.id;
     const forget = () => {
@@ -2096,6 +2125,10 @@ export class Browser {
     this.push();
   }
 
+  private gesturesOn(): boolean {
+    return this.store.getKv('gestures') !== '0';
+  }
+
   private readingOfflineOn(): boolean {
     return this.store.getKv('reading-offline') !== '0';
   }
@@ -2806,6 +2839,7 @@ export class Browser {
       case 'reading:open-offline': this.openReadingOffline(cmd.itemId); break;
       case 'reading:delete-offline': this.deleteOfflineCopies(); break;
       case 'settings:reading-offline': this.setReadingOffline(cmd.on); break;
+      case 'settings:gestures': this.store.setKv('gestures', cmd.on ? '1' : '0'); this.push(); break;
       case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
       case 'dark:toggle': this.toggleDark(); break;
       case 'qr:show': void this.showQr(); break;
@@ -3365,6 +3399,7 @@ export class Browser {
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
         historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
         ai: this.ai.settingsInfo(this.cipher !== null),
+        gestures: this.gesturesOn(),
         readingOffline: { on: this.readingOfflineOn(), mb: Math.round(this.store.readingOfflineBytes() / 1e5) / 10 } },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,

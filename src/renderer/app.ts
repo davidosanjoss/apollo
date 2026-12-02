@@ -1,5 +1,6 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
+import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import type { ApolloApi } from '../preload/ui';
 import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
@@ -1429,8 +1430,8 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
+type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
@@ -1478,6 +1479,12 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+$<HTMLInputElement>('#settings-gestures').onchange = (e) => send({ type: 'settings:gestures', on: (e.target as HTMLInputElement).checked });
+$('#gesture-list').replaceChildren(...GESTURES.map((g) => {
+  const tr = el('tr');
+  tr.append(el('td', { className: 'g', textContent: [...g.strokes].map((c) => STROKE_ARROWS[c as Stroke]).join(' ') }), el('td', { textContent: g.label }));
+  return tr;
+}));
 $<HTMLInputElement>('#settings-reading-offline').onchange = (e) => send({ type: 'settings:reading-offline', on: (e.target as HTMLInputElement).checked });
 $('#settings-reading-offline-delete').onclick = () => send({ type: 'reading:delete-offline' });
 $<HTMLInputElement>('#settings-bookmark-bar').onchange = (e) => send({ type: 'settings:bookmark-bar', show: (e.target as HTMLInputElement).checked });
@@ -1540,6 +1547,8 @@ function renderSettings(s: UiState): void {
   if (s.activeTabId !== settingsTabId) { closeSettings(); return; } // foi para outra aba
   $<HTMLInputElement>('#settings-bookmark-bar').checked = s.settings.bookmarkBar;
   $<HTMLInputElement>('#settings-reading-offline').checked = s.settings.readingOffline.on;
+  $<HTMLInputElement>('#settings-gestures').checked = s.settings.gestures;
+  $('#gesture-list').classList.toggle('off', !s.settings.gestures);
   const offMb = s.settings.readingOffline.mb;
   $('#reading-offline-size').textContent = offMb > 0 ? `Em uso: ${offMb.toLocaleString('pt-BR')} MB.` : '';
   $<HTMLButtonElement>('#settings-reading-offline-delete').disabled = offMb === 0;

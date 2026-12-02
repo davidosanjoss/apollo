@@ -629,3 +629,8 @@ dialog::backdrop { background: #0008; }
 .rail-btn.ai { background: transparent; color: var(--accent); display: grid; place-items: center; }
 .rail-btn.ai:hover { background: var(--panel-2); }
 .rail-btn.ai svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.gesture-list { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.gesture-list td { padding: 5px 16px 5px 0; border-bottom: 1px solid var(--panel-2); }
+.gesture-list td.g { font-size: 16px; letter-spacing: 4px; color: var(--accent); min-width: 70px; }
+.gesture-list.off { opacity: .45; }
