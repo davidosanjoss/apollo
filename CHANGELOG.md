@@ -4,6 +4,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [0.14.0] - 2026-12-02
+
 ### Adicionado
 - Painel de IA (botão ✦ na barra da direita, ou Ctrl+K): converse com o Claude, o ChatGPT ou o Gemini ao lado da página, com a sua chave de API (Configurações → IA: "Salvar e testar" confere a chave e lista os modelos da sua conta). A chave fica cifrada pelo chaveiro do sistema e só vai ao próprio provedor. Escolha o modelo no topo do painel; as respostas chegam aos poucos e dá para parar no meio. O botão de página inclui o texto da aba atual na pergunta; no botão direito, "Perguntar à IA sobre esta página" ou "…sobre o trecho" (com texto selecionado). A conversa não é guardada: some em "Nova conversa" ou ao fechar o Apollo.
 - Painel de IA com a sua assinatura: a barra no topo do painel troca entre Claude, ChatGPT e Gemini (o site oficial de cada um, logado com a sua conta, então vale a assinatura Pro/Plus) e a conversa com chave de API. Cada um continua aberto ao trocar, sem perder a conversa. Os botões da barra põem no campo de mensagem do assistente o texto da página, o trecho selecionado ou uma captura; "Levar para…" copia o que você escreveu para outro assistente, para comparar respostas. Nada é enviado sozinho: você revisa e aperta Enter. O login fica salvo no workspace (cada workspace pode usar outra conta). Quais assistentes aparecem, e em que ordem, em Configurações → IA.
@@ -15,6 +17,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - "Ler depois" offline: ao guardar uma página, o Apollo salva uma cópia dela (texto, imagens e estilo, num arquivo só). Sem internet ou com o site fora do ar, a página abre pela cópia, com um aviso e o botão "Tentar o site de novo"; na lista, o botão ⤓ abre a cópia direto. Tirar da lista apaga a cópia. Liga por padrão; em Configurações → Favoritos dá para desligar e apagar as cópias.
 
 - Leitura em voz alta com voz natural gerada no seu computador (Piper): o botão de alto-falante na barra de endereço (ou Ctrl+Shift+U, Ctrl+K, botão direito na página) lê o artigo da página; com texto selecionado, lê só o trecho (também por "Ler o trecho em voz alta" no botão direito). A barra mostra o trecho atual, com pausar, voltar, avançar, velocidade (0,75× a 2×) e parar; trocar de aba não interrompe. A voz segue o idioma da página (português do Brasil, inglês ou espanhol) ou a escolhida em Configurações → Idiomas. O texto não sai do computador; na primeira leitura de cada idioma a voz (~63 MB, mais 18 MB de dados de pronúncia uma vez só) é baixada e conferida pelo hash, e depois funciona sem internet.
+
+### Alterado
+- Dependências atualizadas (tldts, vitest, electron-builder e outras), sem nenhum alerta de segurança do npm.
 
 ### Corrigido
 - Configurações: as caixas de seleção apareciam em cima do texto (em vez de ao lado) em todas as seções.
