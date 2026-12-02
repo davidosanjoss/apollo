@@ -40,6 +40,8 @@ export interface ReadingItem {
   addedAt: number;
   /** Quando foi aberto pela lista (null = ainda não lido). */
   readAt: number | null;
+  /** Cópia offline guardada em (null = sem cópia). */
+  offlineAt: number | null;
 }
 
 /** Proxy por workspace: "direct" = sem proxy; os outros, um servidor fixo. */
@@ -268,6 +270,8 @@ export interface SettingsInfo {
   translateLanguages: { code: string; name: string }[];
   translateModelsMb: number;
   /** Painel de IA: provedores (a chave nunca vem para a UI) e se há chaveiro para guardá-las. */
+  /** Ler depois: guardar cópia offline (MHTML) de cada página da lista; espaço usado. */
+  readingOffline: { on: boolean; mb: number };
   ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
@@ -348,6 +352,8 @@ export interface UiState {
   ai: { open: boolean; width: number };
   /** Captura de página aberta (a imagem chega pelo evento 'capture-image'). */
   capture: CaptureInfo | null;
+  /** A aba ativa mostra a cópia offline do "Ler depois" (sem internet). */
+  offlineCopy: { savedAt: number } | null;
 }
 
 export interface CaptureInfo {
@@ -641,6 +647,9 @@ export type UiCommand =
   | { type: 'reading:open'; itemId: string }
   | { type: 'reading:remove'; itemId: string }
   | { type: 'reading:mark'; itemId: string; read: boolean }
+  | { type: 'reading:open-offline'; itemId: string }
+  | { type: 'reading:delete-offline' }
+  | { type: 'settings:reading-offline'; on: boolean }
   | { type: 'dark:toggle' }
   | { type: 'qr:show' }
   | { type: 'qr:close' }

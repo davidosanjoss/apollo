@@ -663,6 +663,22 @@ describe('ler depois', () => {
     expect(store.listReading('a')).toEqual([]);
     expect(store.listReading('b')).toHaveLength(1);
   });
+
+  it('cópia offline: marca, soma o espaço e apaga tudo', () => {
+    ws('a');
+    store.addReading('r1', 'a', 'https://um.com/', 'Um');
+    store.addReading('r2', 'a', 'https://dois.com/', 'Dois');
+    expect(store.readingById('r1')).toMatchObject({ workspaceId: 'a', offlineAt: null });
+    store.setReadingOffline('r1', 1500);
+    store.setReadingOffline('r2', 500);
+    expect(store.readingById('r1')?.offlineAt).toBeGreaterThan(0);
+    expect(store.readingOfflineBytes()).toBe(2000);
+    store.setReadingOffline('r2', null);
+    expect(store.readingByUrl('a', 'https://dois.com/')?.offlineAt).toBeNull();
+    expect([...store.readingIds()].sort()).toEqual(['r1', 'r2']);
+    store.clearReadingOffline();
+    expect(store.readingOfflineBytes()).toBe(0);
+  });
 });
 
 describe('proxy e modo escuro', () => {

@@ -87,6 +87,12 @@
       <button id="save-never">Nunca neste site</button>
     </div>
 
+    <div id="offline-bar" class="bar" hidden>
+      <span id="offline-text"></span>
+      <span class="spacer"></span>
+      <button id="offline-retry">Tentar o site de novo</button>
+    </div>
+
     <div id="update-bar" class="bar" hidden>
       <span id="update-text"></span>
       <span class="spacer"></span>
@@ -174,6 +180,10 @@
             <p class="hint">Cada workspace tem os próprios favoritos, com pastas e subpastas.</p>
             <p><button type="button" id="settings-manage-bookmarks">Gerenciar favoritos…</button>
               <button type="button" id="settings-import-bookmarks">Importar de outro navegador…</button></p>
+            <h3>Ler depois</h3>
+            <label class="remember"><input type="checkbox" id="settings-reading-offline"> Guardar uma cópia de cada página para ler sem internet</label>
+            <p class="hint">A cópia (texto, imagens e estilo, num arquivo só) é feita ao pôr a página na lista e apagada ao tirá-la. Sem conexão, a página abre pela cópia. <span id="reading-offline-size"></span></p>
+            <p><button type="button" id="settings-reading-offline-delete">Apagar as cópias offline</button></p>
           </div>
 
           <div class="settings-section" data-section="media" hidden>

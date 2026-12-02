@@ -92,6 +92,8 @@ function render(): void {
   readerBtn.classList.toggle('on', s.reader.active);
   readerBtn.title = s.reader.active ? 'Sair do modo leitura (F9)' : 'Modo leitura (F9)';
   $('#reader-bar').hidden = !s.reader.active;
+  $('#offline-bar').hidden = !s.offlineCopy;
+  if (s.offlineCopy) $('#offline-text').textContent = `Sem conexão: esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`;
   if (s.reader.active) {
     const f = $<HTMLSelectElement>('#reader-font'), t = $<HTMLSelectElement>('#reader-theme');
     if (document.activeElement !== f) f.value = s.reader.style.font;
@@ -557,6 +559,7 @@ $('#zoom-btn').onclick = () => send({ type: 'zoom:set', dir: 'reset' });
 $('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
 $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
+$('#offline-retry').onclick = () => send({ type: 'tab:reload' });
 const readerStyle = (patch: Partial<ReaderStyle>) => { if (state) send({ type: 'reader:style', style: { ...state.reader.style, ...patch } }); };
 $('#reader-smaller').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, -1) });
 $('#reader-bigger').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, 1) });
@@ -1144,14 +1147,20 @@ function renderReading(s: UiState): void {
     li.dataset.readingId = i.id;
     const open = el('button', { type: 'button', className: 'open', title: i.url });
     open.append(el('span', { className: 't', textContent: i.title }),
-      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}` }));
+      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}${i.offlineAt ? ' · disponível offline' : ''}` }));
     open.onclick = () => { send({ type: 'reading:open', itemId: i.id }); readingDialog.close(); };
     const mark = el('button', { type: 'button', className: 'icon-btn mark', textContent: i.readAt ? '↺' : '✓',
       title: i.readAt ? 'Marcar como não lido' : 'Marcar como lido' });
     mark.onclick = () => send({ type: 'reading:mark', itemId: i.id, read: !i.readAt });
     const del = el('button', { type: 'button', className: 'icon-btn remove', textContent: '🗑', title: 'Tirar da lista' });
     del.onclick = () => send({ type: 'reading:remove', itemId: i.id });
-    li.append(open, mark, del);
+    li.append(open);
+    if (i.offlineAt) {
+      const copy = el('button', { type: 'button', className: 'icon-btn copy', textContent: '⤓', title: 'Abrir a cópia salva (sem internet)' });
+      copy.onclick = () => { send({ type: 'reading:open-offline', itemId: i.id }); readingDialog.close(); };
+      li.append(copy);
+    }
+    li.append(mark, del);
     return li;
   };
   const read = s.readingList.filter((i) => i.readAt !== null);
@@ -1469,6 +1478,8 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+$<HTMLInputElement>('#settings-reading-offline').onchange = (e) => send({ type: 'settings:reading-offline', on: (e.target as HTMLInputElement).checked });
+$('#settings-reading-offline-delete').onclick = () => send({ type: 'reading:delete-offline' });
 $<HTMLInputElement>('#settings-bookmark-bar').onchange = (e) => send({ type: 'settings:bookmark-bar', show: (e.target as HTMLInputElement).checked });
 $('#about-check').onclick = () => send({ type: 'update:check' });
 $('#default-set').onclick = () => send({ type: 'default-browser:set' });
@@ -1528,6 +1539,10 @@ function renderSettings(s: UiState): void {
   if (!settingsOpen()) return;
   if (s.activeTabId !== settingsTabId) { closeSettings(); return; } // foi para outra aba
   $<HTMLInputElement>('#settings-bookmark-bar').checked = s.settings.bookmarkBar;
+  $<HTMLInputElement>('#settings-reading-offline').checked = s.settings.readingOffline.on;
+  const offMb = s.settings.readingOffline.mb;
+  $('#reading-offline-size').textContent = offMb > 0 ? `Em uso: ${offMb.toLocaleString('pt-BR')} MB.` : '';
+  $<HTMLButtonElement>('#settings-reading-offline-delete').disabled = offMb === 0;
   $<HTMLInputElement>('#auto-pip').checked = s.settings.autoPip;
   $<HTMLInputElement>('#pip-on-top').checked = s.settings.pipOnTop;
   $<HTMLInputElement>('#google-compat').checked = s.settings.googleCompat;

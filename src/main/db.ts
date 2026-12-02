@@ -190,6 +190,10 @@ const MIGRATIONS: string[] = [
   );
   CREATE TABLE dark_sites (site TEXT PRIMARY KEY);
   `,
+  /* v16: "Ler depois" com cópia offline (MHTML em <userData>/reading-offline/<id>.mhtml) */ `
+  ALTER TABLE reading_list ADD COLUMN offline_at INTEGER;
+  ALTER TABLE reading_list ADD COLUMN offline_bytes INTEGER;
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

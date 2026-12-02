@@ -254,14 +254,36 @@ export class Store {
 
   /** Não lidos primeiro; dentro de cada parte, os mais novos no topo. */
   listReading(workspaceId: string, limit = 500): ReadingItem[] {
-    return (this.db.prepare(`SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ?
-      ORDER BY read_at IS NOT NULL, COALESCE(read_at, added_at) DESC LIMIT ?`).all(workspaceId, limit) as Row[])
-      .map((r) => ({ id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null }));
+    return (this.db.prepare(`SELECT id, url, title, added_at, read_at, offline_at FROM reading_list WHERE workspace_id = ?
+      ORDER BY read_at IS NOT NULL, COALESCE(read_at, added_at) DESC LIMIT ?`).all(workspaceId, limit) as Row[]).map(readingRow);
   }
 
   readingByUrl(workspaceId: string, url: string): ReadingItem | null {
-    const r = this.db.prepare('SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ? AND url = ?').get(workspaceId, url) as Row | undefined;
-    return r ? { id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null } : null;
+    const r = this.db.prepare('SELECT id, url, title, added_at, read_at, offline_at FROM reading_list WHERE workspace_id = ? AND url = ?').get(workspaceId, url) as Row | undefined;
+    return r ? readingRow(r) : null;
+  }
+
+  readingById(id: string): (ReadingItem & { workspaceId: string }) | null {
+    const r = this.db.prepare('SELECT id, workspace_id, url, title, added_at, read_at, offline_at FROM reading_list WHERE id = ?').get(id) as Row | undefined;
+    return r ? { ...readingRow(r), workspaceId: r.workspace_id as string } : null;
+  }
+
+  /** Cópia offline gravada (bytes) ou apagada (null). */
+  setReadingOffline(id: string, bytes: number | null): void {
+    this.db.prepare('UPDATE reading_list SET offline_at = ?, offline_bytes = ? WHERE id = ?').run(bytes === null ? null : Date.now(), bytes, id);
+  }
+
+  clearReadingOffline(): void {
+    this.db.prepare('UPDATE reading_list SET offline_at = NULL, offline_bytes = NULL').run();
+  }
+
+  /** Espaço das cópias offline (todos os workspaces) e os ids de itens existentes. */
+  readingOfflineBytes(): number {
+    return Number((this.db.prepare('SELECT COALESCE(SUM(offline_bytes), 0) AS n FROM reading_list').get() as Row).n);
+  }
+
+  readingIds(): Set<string> {
+    return new Set((this.db.prepare('SELECT id FROM reading_list').all() as Row[]).map((r) => r.id as string));
   }
 
   readingWorkspace(id: string): string | null {
@@ -840,4 +862,9 @@ export class Store {
     fs.renameSync(file, `${file}.migrated`); // mantém um backup
     return true;
   }
+}
+
+function readingRow(r: Row): ReadingItem {
+  return { id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number,
+    readAt: (r.read_at as number | null) ?? null, offlineAt: (r.offline_at as number | null) ?? null };
 }

@@ -83,6 +83,7 @@ import type { RequestContext } from './network';
 import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTab } from './tab-order';
 import { captureSessionCookies, restoreSessionCookies, type Cipher } from './session-cookies';
 import { AiFeature } from './ai/feature';
+import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
 import { newId } from './store';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
@@ -162,7 +163,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -179,6 +180,12 @@ export class Browser {
   /** Captura em andamento: a página aparece mesmo com o diálogo da captura aberto. */
   private capturing = false;
   readonly ai: AiFeature;
+  /** Ler depois: cópias offline (MHTML). */
+  private readonly offline = new OfflineCopies(path.join(app.getPath('userData'), 'reading-offline'));
+  /** Abas mostrando a cópia offline (sem internet): quando ela foi salva. */
+  private readonly offlineTabs = new Map<string, number>();
+  /** Abas novas que devem abrir direto a cópia ("Abrir a cópia salva"). */
+  private readonly forceOffline = new Map<string, string>();
   private aiPageKey = '';
   private update: UpdateStatus | null = null;
   private pushScheduled = false;
@@ -237,6 +244,7 @@ export class Browser {
 
     // Temporários de uma execução anterior (ex.: o app caiu) não sobrevivem.
     store.deleteTemporaryWorkspaces();
+    this.offline.prune(store.readingIds()); // cópias de itens que não existem mais
     store.pruneHistory();
     setGoogleCompat(store.getKv('google-compat') !== '0');
 
@@ -492,6 +500,16 @@ export class Browser {
       this.awaitingLoad.delete(tab.id);
     }
     if (wc.isDestroyed()) return;
+    const copy = this.forceOffline.get(tab.id);
+    if (copy) {
+      this.forceOffline.delete(tab.id);
+      const item = this.store.readingById(copy);
+      if (item?.offlineAt && this.offline.has(copy)) {
+        this.offlineTabs.set(tab.id, item.offlineAt);
+        wc.loadURL(this.offline.urlOf(copy)).catch(() => {});
+        return;
+      }
+    }
     const history = this.store.getTab(tab.id)?.history ?? null;
     if (history) {
       this.restoring.add(tab.id);
@@ -517,9 +535,13 @@ export class Browser {
     if (timer) { clearTimeout(timer); this.historyTimers.delete(tabId); }
     const wc = this.views.get(tabId)?.webContents;
     if (!wc || wc.isDestroyed() || this.restoring.has(tabId) || !this.store.getTab(tabId)) return;
-    const entries = wc.navigationHistory.getAllEntries();
+    const all = wc.navigationHistory.getAllEntries();
+    // Regressão: a cópia offline (file://…mhtml) entrava no histórico e voltava ao restaurar a aba.
+    const active = wc.navigationHistory.getActiveIndex();
+    const entries = all.filter((e) => !this.offline.isCopyUrl(e.url));
     if (entries.length === 0) return;
-    this.store.setTabHistory(tabId, { index: wc.navigationHistory.getActiveIndex(), entries });
+    const index = Math.min(entries.length - 1, active - all.slice(0, active).filter((e) => this.offline.isCopyUrl(e.url)).length);
+    this.store.setTabHistory(tabId, { index: Math.max(0, index), entries });
   }
 
   private scheduleHistorySave(tabId: string): void {
@@ -573,6 +595,8 @@ export class Browser {
       // Código-fonte: o evento traz a URL de dentro; a aba guarda "view-source:…" (senão,
       // ao restaurar ou acordar da hibernação, abriria a página em vez do código).
       const shown = wc.getURL();
+      // Cópia offline: a aba continua com o endereço original (recarregar tenta a internet).
+      if (this.offline.isCopyUrl(url)) { this.push(); return; }
       this.httpsUpgrades.navigated(tabId, url);
       // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
       this.pageLang.delete(tabId);
@@ -598,7 +622,10 @@ export class Browser {
     // da página nova chegam pelo serviço de rede e podem ser contadas antes do evento
     // did-navigate (commit) — zerar ali apagava bloqueios já contados (visto no CI).
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.blocked.delete(tabId);
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.blocked.delete(tabId);
+        if (!this.offline.isCopyUrl(details.url)) this.offlineTabs.delete(tabId);
+      }
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (!isMainFrame) return;
@@ -624,6 +651,16 @@ export class Browser {
         return;
       }
       if (code === -3 /* ERR_ABORTED */) return;
+      // Sem internet (ou site fora do ar) e a página está no "Ler depois" com cópia: mostra a cópia.
+      if (OFFLINE_ERRORS.has(code)) {
+        const item = this.store.readingByUrl(workspaceId, validatedURL);
+        if (item?.offlineAt && this.offline.has(item.id)) {
+          this.offlineTabs.set(tabId, item.offlineAt);
+          update({ url: validatedURL });
+          wc.loadURL(this.offline.urlOf(item.id)).catch(() => {});
+          return;
+        }
+      }
       update({ url: validatedURL, title: 'Erro ao carregar' });
       const q = new URLSearchParams({ url: validatedURL, code: String(code), desc: description });
       wc.loadURL(`apollo://error/?${q}`).catch(() => {});
@@ -2050,8 +2087,61 @@ export class Browser {
     const tab = this.activeTab();
     if (!tab || !/^https?:/i.test(tab.url)) return;
     const found = this.store.readingByUrl(tab.workspaceId, tab.url);
-    if (found) this.store.removeReading(found.id);
-    else this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+    if (found) this.removeReading(found.id);
+    else {
+      this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+      const wc = this.views.get(tab.id)?.webContents;
+      this.saveOffline(tab.workspaceId, tab.url, wc && !wc.isDestroyed() && wc.getURL() === tab.url && !this.offlineTabs.has(tab.id) ? wc : null);
+    }
+    this.push();
+  }
+
+  private readingOfflineOn(): boolean {
+    return this.store.getKv('reading-offline') !== '0';
+  }
+
+  /** Guarda a cópia offline do item (da página aberta, se houver; senão carrega escondido). */
+  private saveOffline(workspaceId: string, url: string, wc: WebContents | null): void {
+    const item = this.store.readingByUrl(workspaceId, url);
+    if (!item || !this.readingOfflineOn() || this.store.getWorkspace(workspaceId)?.temporary) return;
+    const saving = wc ? this.offline.saveFromPage(item.id, wc) : this.offline.saveFromUrl(item.id, url, this.sessionFor(workspaceId));
+    void saving.then((bytes) => {
+      if (!this.store.readingById(item.id)) { this.offline.remove(item.id); return; } // tirado da lista enquanto salvava
+      if (bytes !== null) { this.store.setReadingOffline(item.id, bytes); this.push(); }
+    });
+  }
+
+  private removeReading(id: string): void {
+    this.store.removeReading(id);
+    this.offline.remove(id);
+  }
+
+  /** "Abrir a cópia salva": numa aba nova (ou na página inicial), sem tentar a internet. */
+  openReadingOffline(itemId: string): void {
+    const item = this.store.readingById(itemId);
+    if (!item || item.workspaceId !== this.activeWorkspaceId || !item.offlineAt || !this.offline.has(itemId)) return;
+    this.store.markReading(itemId, true);
+    const current = this.activeTab();
+    if (current && isHomeUrl(current.url) && !this.views.has(current.id)) {
+      this.store.updateTab(current.id, { url: item.url });
+      this.forceOffline.set(current.id, itemId);
+      this.showActive();
+    } else {
+      const tab = this.createTab(item.workspaceId, item.url, { activate: false });
+      this.forceOffline.set(tab.id, itemId);
+      this.activateTab(tab.id);
+    }
+    this.push();
+  }
+
+  private setReadingOffline(on: boolean): void {
+    this.store.setKv('reading-offline', on ? '1' : '0');
+    this.push();
+  }
+
+  private deleteOfflineCopies(): void {
+    this.offline.removeAll();
+    this.store.clearReadingOffline();
     this.push();
   }
 
@@ -2059,6 +2149,7 @@ export class Browser {
   addReading(workspaceId: string, url: string, title: string): void {
     if (!/^https?:/i.test(url) || url.length > 8192) return;
     this.store.addReading(newId(), workspaceId, url, (title.trim() || hostOf(url)).slice(0, 300));
+    this.saveOffline(workspaceId, url, null);
     this.push();
   }
 
@@ -2534,7 +2625,13 @@ export class Browser {
       case 'reopen-tab': this.reopenClosedTab(); break;
       case 'close-tab': { const t = this.activeTab(); if (t) this.closeTab(t.id); break; }
       case 'focus-address': this.focusAddress(); break;
-      case 'reload': this.withActiveView((wc) => wc.reload()); break;
+      case 'reload': {
+        // Na cópia offline, recarregar tenta o site de novo (não a cópia).
+        const tab = this.activeTab();
+        if (tab && this.offlineTabs.has(tab.id)) this.withActiveView((wc) => void wc.loadURL(tab.url).catch(() => {}));
+        else this.withActiveView((wc) => wc.reload());
+        break;
+      }
       case 'back': this.withActiveView((wc) => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack()); break;
       case 'forward': this.withActiveView((wc) => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward()); break;
       case 'next-tab': this.cycleTab(1); break;
@@ -2705,7 +2802,10 @@ export class Browser {
       case 'translate:delete-models': this.deleteTranslationModels(); break;
       case 'settings:translate-to': this.setTranslateTo(cmd.lang); break;
       case 'reading:open': this.openReading(cmd.itemId); break;
-      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.store.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:open-offline': this.openReadingOffline(cmd.itemId); break;
+      case 'reading:delete-offline': this.deleteOfflineCopies(); break;
+      case 'settings:reading-offline': this.setReadingOffline(cmd.on); break;
       case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
       case 'dark:toggle': this.toggleDark(); break;
       case 'qr:show': void this.showQr(); break;
@@ -3264,7 +3364,8 @@ export class Browser {
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
         historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
-        ai: this.ai.settingsInfo(this.cipher !== null) },
+        ai: this.ai.settingsInfo(this.cipher !== null),
+        readingOffline: { on: this.readingOfflineOn(), mb: Math.round(this.store.readingOfflineBytes() / 1e5) / 10 } },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,
       modules: MODULES.map((m) => ({ ...m, enabled: this.isModuleOn(m.id) })),
@@ -3301,6 +3402,7 @@ export class Browser {
         ? { text: this.findState.text, active: this.findState.active, matches: this.findState.matches } : null,
       activeBookmarkId: active && !isHomeUrl(active.url) ? this.store.findBookmark(ws.id, active.url)?.id ?? null : null,
       ...this.ai.uiState(),
+      offlineCopy: active && this.offlineTabs.has(active.id) ? { savedAt: this.offlineTabs.get(active.id)! } : null,
     };
   }
 }

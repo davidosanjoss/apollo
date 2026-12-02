@@ -143,6 +143,11 @@ Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do
 - Respostas em Markdown viram DOM sem `innerHTML` (`src/aipanel/markdown.ts`); links só http(s), abertos como aba nova pelo main.
 - Captura: `capturePage` (visível) ou `Page.captureScreenshot` com `captureBeyondViewport` pelo `webContents.debugger` (inteira, até 16.000 px). A imagem fica no main; a UI recebe uma cópia para mostrar e devolve só o recorte. Para a IA, o lado maior vai até 7.900 px e o arquivo até ~4,5 MB (PNG, ou JPEG reduzindo).
 
+### D18: "Ler depois" offline
+- Cópia em MHTML (`webContents.savePage`) em `<userData>/reading-offline/<id do item>.mhtml`; o banco só marca `offline_at`/`offline_bytes` (schema v16). Da página aberta quando ela é a da aba; senão (link do botão direito) carrega numa `WebContentsView` escondida, sem som e sem pop-ups, com a sessão do workspace. Uma cópia por vez. Workspaces temporários não guardam cópia.
+- A cópia só é usada quando a página da lista falha por erro de rede (`OFFLINE_ERRORS`: sem internet, DNS, conexão recusada/caída, tempo esgotado), ou por "Abrir a cópia salva". A aba mantém o endereço do site; recarregar tenta o site, e a cópia não entra no histórico salvo da aba.
+- Arquivos sem item (workspace excluído, app fechado no meio) são apagados ao iniciar.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

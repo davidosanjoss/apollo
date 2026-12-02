@@ -92,6 +92,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
         ? ({ type: c.type, rect: { x: r.x, y: r.y, width: r.width, height: r.height } } as UiCommand) : null;
     }
     case 'settings:translate-to': return typeof c.lang === 'string' && Object.hasOwn(LANGUAGE_NAMES, c.lang) ? ({ type: c.type, lang: c.lang } as UiCommand) : null;
+    case 'reading:delete-offline': return { type: c.type } as UiCommand;
+    case 'settings:reading-offline': return typeof c.on === 'boolean' ? ({ type: c.type, on: c.on } as UiCommand) : null;
+    case 'reading:open-offline':
     case 'reading:open':
     case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
     case 'reading:mark': return id(c.itemId) && typeof c.read === 'boolean' ? ({ type: c.type, itemId: c.itemId, read: c.read } as UiCommand) : null;
