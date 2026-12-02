@@ -8,6 +8,7 @@ import { watchLogins } from './capture';
 import { NOTIFICATION_CLICK_EVENT, notificationShim } from './notifications';
 import { fingerprintShim } from './fingerprint';
 import { DARK_CSS } from './dark';
+import { PageTranslator, sampleText } from './translate';
 import { WEBAUTHN_CANCEL, WEBAUTHN_REQUEST, WEBAUTHN_RESPONSE, webauthnShim } from './webauthn';
 import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
 
@@ -15,6 +16,23 @@ import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
 if (window === window.top && /^https?:/.test(location.href)) {
   const seed = ipcRenderer.sendSync('apollo:fingerprint') as number | null;
   if (typeof seed === 'number') void webFrame.executeJavaScript(fingerprintShim(seed)).catch(() => {});
+}
+
+// Tradução local (ver ./translate): o idioma da página vai para o Apollo (que decide se
+// oferece traduzir); a tradução só começa quando o usuário pede.
+if (window === window.top && /^https?:/.test(location.href)) {
+  const translator = new PageTranslator(document, (texts) => ipcRenderer.invoke('apollo:translate-texts', texts) as Promise<string[]>);
+  window.addEventListener('load', () => {
+    setTimeout(() => ipcRenderer.send('apollo:page-lang', document.documentElement.lang || '', sampleText(document)), 300);
+  }, { once: true });
+  ipcRenderer.on('apollo:translate-start', () => {
+    if (translator.isActive) return;
+    translator.start().then(() => ipcRenderer.send('apollo:translate-done', true), () => {
+      translator.restore();
+      ipcRenderer.send('apollo:translate-done', false);
+    });
+  });
+  ipcRenderer.on('apollo:translate-restore', () => translator.restore());
 }
 
 // Modo escuro forçado no site (ver ./dark): já na criação do documento; liga/desliga na hora.

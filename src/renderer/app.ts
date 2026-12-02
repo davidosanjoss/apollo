@@ -122,6 +122,7 @@ function render(): void {
   renderPasskey(s);
   renderProxyTest(s);
   renderReading(s);
+  renderTranslate(s);
   renderQr(s);
   renderTotpSetup(s);
   renderPalette();
@@ -1168,6 +1169,30 @@ $('#reading-btn').onclick = () => send({ type: 'reading:toggle' });
 $('#reading-list-btn').onclick = () => (readingDialog.open ? readingDialog.close() : openReadingList());
 readingDialog.addEventListener('close', () => $('#reading-list-btn').classList.remove('on'));
 
+// ------------------------------------------------------------ tradução local
+
+function renderTranslate(s: UiState): void {
+  const t = s.translate;
+  const btn = $('#translate-btn');
+  btn.hidden = !t;
+  if (!t) return;
+  btn.classList.toggle('on', t.status === 'translated');
+  btn.classList.toggle('busy', t.status === 'downloading' || t.status === 'translating');
+  btn.classList.toggle('error', t.status === 'error');
+  btn.title = t.status === 'translated' ? `Traduzida do ${t.fromName} — clique para ver o original`
+    : t.status === 'downloading' ? `Baixando o modelo de tradução (${t.downloadMb} MB)…`
+    : t.status === 'translating' ? 'Traduzindo…'
+    : t.status === 'error' ? `${t.error ?? 'A tradução falhou.'} Clique para tentar de novo.`
+    : `Traduzir do ${t.fromName} para o ${t.toName}${t.downloadMb ? ` (baixa ${t.downloadMb} MB na primeira vez)` : ''}`;
+}
+$('#translate-btn').onclick = () => {
+  const t = state?.translate;
+  if (!t || t.status === 'downloading' || t.status === 'translating') return;
+  send(t.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' });
+};
+$<HTMLSelectElement>('#translate-to').onchange = (e) => send({ type: 'settings:translate-to', lang: (e.target as HTMLSelectElement).value });
+$('#translate-delete').onclick = () => send({ type: 'translate:delete-models' });
+
 // ------------------------------------------------------------ QR code do endereço
 
 const qrDialog = $<HTMLDialogElement>('#qr-dialog');
@@ -1422,6 +1447,13 @@ function renderSettings(s: UiState): void {
   if (document.activeElement !== dd) dd.value = String(s.settings.downloadKeepDays);
   $<HTMLInputElement>('#history-on').checked = s.settings.historyOn;
   $<HTMLInputElement>('#search-suggest-on').checked = s.settings.searchSuggest;
+  const tt = $<HTMLSelectElement>('#translate-to');
+  if (tt.options.length !== s.settings.translateLanguages.length) {
+    tt.replaceChildren(...s.settings.translateLanguages.map((l) => el('option', { value: l.code, textContent: l.name })));
+  }
+  if (document.activeElement !== tt) tt.value = s.settings.translateTo;
+  $('#translate-models').textContent = s.settings.translateModelsMb ? `Modelos baixados: ${s.settings.translateModelsMb} MB` : 'Nenhum modelo baixado.';
+  $<HTMLButtonElement>('#translate-delete').disabled = !s.settings.translateModelsMb;
   const sc = $<HTMLSelectElement>('#spellcheck');
   if (document.activeElement !== sc) sc.value = s.settings.spellcheck;
   const t = s.settings.dnsTest;

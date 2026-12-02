@@ -96,6 +96,12 @@ cpSync('src/renderer/index.html', 'build/pages/ui/index.html');
 cpSync('src/renderer/styles.css', 'build/pages/ui/styles.css');
 cpSync('src/pages', 'build/pages', { recursive: true });
 
+// Tradução local: o motor Bergamot (WASM) roda num worker com os arquivos do pacote como vieram.
+mkdirSync('build/translate', { recursive: true });
+for (const f of ['translator-worker.js', 'bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
+  cpSync(`node_modules/@browsermt/bergamot-translator/worker/${f}`, `build/translate/${f}`);
+}
+
 await buildFilters();
 
 console.log(`build ok${prod ? ' (produção)' : ''}`);

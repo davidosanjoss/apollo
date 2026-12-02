@@ -593,3 +593,10 @@ dialog::backdrop { background: #0008; }
 #qr-dialog { width: 340px; max-width: calc(100vw - 32px); text-align: center; }
 #qr-img { width: 240px; height: 240px; background: #fff; border-radius: 8px; padding: 8px; }
 #qr-url { word-break: break-all; color: var(--muted); font-size: 12px; }
+
+/* Tradução local */
+#translate-btn .tr-icon { font-size: 13px; font-weight: 600; letter-spacing: -1px; }
+#translate-btn .tr-icon small { font-size: 10px; font-weight: 400; }
+#translate-btn.on { color: var(--accent); }
+#translate-btn.busy .tr-icon { animation: pulse 1s ease-in-out infinite alternate; }
+#translate-btn.error { color: #ff6b6b; }

@@ -13,6 +13,9 @@ import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
+import { detectLanguage } from './translate/detect';
+import { TranslationEngine } from './translate/engine';
+import { LANGUAGE_NAMES, cachedBytes, missingBytes, route } from './translate/models';
 
 /** Título de reserva para "Ler depois" (página sem título): o host. */
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
@@ -97,7 +100,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -158,7 +161,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -535,6 +538,9 @@ export class Browser {
       // ao restaurar ou acordar da hibernação, abriria a página em vez do código).
       const shown = wc.getURL();
       this.httpsUpgrades.navigated(tabId, url);
+      // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
+      this.pageLang.delete(tabId);
+      this.translations.delete(tabId);
       // Apagar ao fechar: o site passa a ter dados; o que a aba deixou para trás é conferido.
       this.siteCleaner.touch(workspaceId, url);
       this.siteCleaner.schedule(workspaceId);
@@ -651,6 +657,8 @@ export class Browser {
       this.views.delete(tabId);
       this.passkeys.cancelTab(tabId);
       this.httpsUpgrades.forget(tabId);
+      this.pageLang.delete(tabId);
+      this.translations.delete(tabId);
       this.httpsWarn.delete(tabId);
       this.loading.delete(tabId);
       this.playing.delete(tabId);
@@ -2059,6 +2067,120 @@ export class Browser {
     this.push();
   }
 
+  // ------------------------------------------------------------ tradução local
+
+  /** Idioma detectado da página de cada aba (null = não deu para saber). */
+  private readonly pageLang = new Map<string, string | null>();
+  private readonly translations = new Map<string, { from: string; to: string; status: TranslateInfo['status']; error: string | null }>();
+  private translationEngine: Pick<TranslationEngine, 'translate' | 'stop'> | null = null;
+
+  private translateTo(): string {
+    const v = this.store.getKv('translate-to');
+    return v && Object.hasOwn(LANGUAGE_NAMES, v) ? v : 'pt';
+  }
+
+  private modelsDir(): string { return path.join(app.getPath('userData'), 'translation-models'); }
+
+  private translateModelsMb(): number {
+    return Math.round(cachedBytes(this.modelsDir()) / 1e6);
+  }
+
+  private engine(): Pick<TranslationEngine, 'translate' | 'stop'> {
+    // Testes: tradutor falso ("[pt] texto"), sem baixar modelos.
+    if (process.env.APOLLO_TEST_FAKE_TRANSLATE) {
+      this.translationEngine ??= { translate: async (_f, to, texts) => texts.map((t) => `[${to}] ${t}`), stop: () => {} };
+    }
+    this.translationEngine ??= new TranslationEngine({
+      // No app empacotado o worker e o .wasm ficam fora do asar (asarUnpack).
+      workerDir: path.join(__dirname, 'translate').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      modelsDir: this.modelsDir(),
+      // Pela pilha de rede do Chromium (proxy do sistema, DNS seguro), sem cookies.
+      fetchFile: (url) => net.fetch(url, { credentials: 'omit', cache: 'no-store' }),
+    });
+    return this.translationEngine;
+  }
+
+  /** O preload mandou o idioma declarado e uma amostra do texto. */
+  onPageLang(wc: WebContents, lang: string, sample: string): void {
+    const tabId = this.tabIdOf(wc);
+    if (!tabId) return;
+    this.pageLang.set(tabId, detectLanguage(sample, lang));
+    if (tabId === this.activeTab()?.id) this.push();
+  }
+
+  private translateInfo(tab: Tab | null): TranslateInfo | null {
+    if (!tab) return null;
+    const st = this.translations.get(tab.id);
+    const from = st?.from ?? this.pageLang.get(tab.id) ?? null;
+    const to = st?.to ?? this.translateTo();
+    if (!from) return null;
+    const pairs = route(from, to);
+    if (!pairs) return null;
+    return { from, fromName: LANGUAGE_NAMES[from], to, toName: LANGUAGE_NAMES[to], status: st?.status ?? 'idle',
+      downloadMb: Math.ceil(missingBytes(this.modelsDir(), pairs) / 1e6), error: st?.error ?? null };
+  }
+
+  /** Traduz a página da aba ativa (o preload junta os textos e pede aos poucos). */
+  translatePage(): void {
+    const tab = this.activeTab();
+    const info = this.translateInfo(tab);
+    const wc = tab && this.views.get(tab.id)?.webContents;
+    if (!tab || !info || !wc || wc.isDestroyed() || info.status === 'translating' || info.status === 'downloading') return;
+    this.translations.set(tab.id, { from: info.from, to: info.to, status: info.downloadMb > 0 ? 'downloading' : 'translating', error: null });
+    wc.mainFrame.send('apollo:translate-start');
+    this.push();
+  }
+
+  restoreTranslation(): void {
+    const tab = this.activeTab();
+    if (!tab || !this.translations.has(tab.id)) return;
+    this.translations.delete(tab.id);
+    const wc = this.views.get(tab.id)?.webContents;
+    if (wc && !wc.isDestroyed()) wc.mainFrame.send('apollo:translate-restore');
+    this.push();
+  }
+
+  /** Lote de textos da página para traduzir (só da aba com tradução pedida pelo usuário). */
+  async translateTexts(wc: WebContents, texts: string[]): Promise<string[]> {
+    const tabId = this.tabIdOf(wc);
+    const st = tabId ? this.translations.get(tabId) : undefined;
+    if (!tabId || !st) throw new Error('tradução não pedida');
+    try {
+      const out = await this.engine().translate(st.from, st.to, texts);
+      if (st.status === 'downloading') { st.status = 'translating'; this.push(); }
+      return out;
+    } catch (err) {
+      st.status = 'error';
+      st.error = /download|HTTP|hash|fetch|net::/i.test((err as Error).message)
+        ? 'Não foi possível baixar o modelo de tradução. Confira a internet e tente de novo.'
+        : 'A tradução falhou nesta página.';
+      this.push();
+      throw err;
+    }
+  }
+
+  /** O preload terminou a primeira passada (ou falhou). */
+  onTranslateDone(wc: WebContents, ok: boolean): void {
+    const tabId = this.tabIdOf(wc);
+    const st = tabId ? this.translations.get(tabId) : undefined;
+    if (!st || st.status === 'error') return;
+    st.status = ok ? 'translated' : 'error';
+    if (!ok) st.error = 'A tradução falhou nesta página.';
+    this.push();
+  }
+
+  setTranslateTo(lang: string): void {
+    this.store.setKv('translate-to', lang);
+    this.push();
+  }
+
+  /** Apaga os modelos baixados (voltam a ser baixados na próxima tradução). */
+  deleteTranslationModels(): void {
+    this.translationEngine?.stop();
+    fs.rmSync(this.modelsDir(), { recursive: true, force: true });
+    this.push();
+  }
+
   // ------------------------------------------------------------ QR code do endereço
 
   private qrState: { url: string; svg: string } | null = null;
@@ -2530,6 +2652,10 @@ export class Browser {
       case 'workspace:switch': this.switchWorkspace(cmd.workspaceId); break;
       case 'workspace:create': this.createWorkspace(cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.temporary, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'reading:toggle': this.toggleReading(); break;
+      case 'translate:page': this.translatePage(); break;
+      case 'translate:restore': this.restoreTranslation(); break;
+      case 'translate:delete-models': this.deleteTranslationModels(); break;
+      case 'settings:translate-to': this.setTranslateTo(cmd.lang); break;
       case 'reading:open': this.openReading(cmd.itemId); break;
       case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.store.removeReading(cmd.itemId); this.push(); } break;
       case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
@@ -3082,6 +3208,8 @@ export class Browser {
         ? this.store.searchHistory(ws.id, this.paletteQuery).map(({ url, title }) => ({ url, title }))
         : null,
       settings: { ...this.settings, privacy: nullable(this.store.getPrivacyLayers(ws.id, null).global),
+        translateTo: this.translateTo(), translateModelsMb: this.translateModelsMb(),
+        translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
         historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn() },
@@ -3096,6 +3224,7 @@ export class Browser {
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),
       qr: this.qrState,
+      translate: this.translateInfo(active),
       totpSetup: this.totpSetupState && this.totpSetupState.tabId === this.activeTab()?.id
         ? (({ tabId: _t, url: _u, secret: _s, ...info }) => info)(this.totpSetupState) : null,
       bookmarks: this.store.listBookmarks(ws.id).map(({ id, title, url, favicon, parentId, folder }) => ({ id, title, url, favicon, parentId, folder })),

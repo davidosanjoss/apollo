@@ -131,6 +131,10 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('read-later', s.readingSaved ? 'Tirar da lista "Ler depois"' : 'Ler depois (guardar esta página)', cmd({ type: 'reading:toggle' }));
     a('qr', 'QR code desta página (abrir no celular)', cmd({ type: 'qr:show' }));
   }
+  if (s.translate && s.translate.status !== 'downloading' && s.translate.status !== 'translating') {
+    a('translate', s.translate.status === 'translated' ? 'Mostrar a página original (sem tradução)' : `Traduzir esta página do ${s.translate.fromName} para o ${s.translate.toName}`,
+      cmd(s.translate.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' }));
+  }
   if (s.darkSite) a('dark', s.darkSite.on ? `Desligar o modo escuro em ${s.darkSite.site}` : `Modo escuro em ${s.darkSite.site}`, cmd({ type: 'dark:toggle' }));
   a('reading-list', 'Lista "Ler depois"', { kind: 'ui', action: 'reading' });
   a('fullscreen', s.fullscreen === 'window' ? 'Sair da tela cheia' : 'Tela cheia', cmd({ type: 'view:fullscreen' }), 'F11');

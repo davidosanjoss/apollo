@@ -208,6 +208,22 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
       .then((c) => (c ? callback(c.username, c.password) : callback()))
       .catch(() => callback());
   });
+  // Tradução local: só o frame principal de uma aba; textos com limite (a página é quem manda).
+  const fromTabMain = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
+    event.senderFrame === event.sender.mainFrame && b.isPageWebContents(event.sender);
+  ipcMain.on('apollo:page-lang', (event, lang: unknown, sample: unknown) => {
+    if (!fromTabMain(event) || typeof lang !== 'string' || typeof sample !== 'string') return;
+    b.onPageLang(event.sender, lang.slice(0, 35), sample.slice(0, 5000));
+  });
+  ipcMain.handle('apollo:translate-texts', (event, texts: unknown) => {
+    const ok = Array.isArray(texts) && texts.length <= 200 && texts.every((t) => typeof t === 'string' && t.length <= 10_000)
+      && (texts as string[]).reduce((n, t) => n + t.length, 0) <= 60_000;
+    if (!fromTabMain(event) || !ok) throw new Error('pedido inválido');
+    return b.translateTexts(event.sender, texts as string[]);
+  });
+  ipcMain.on('apollo:translate-done', (event, ok: unknown) => {
+    if (fromTabMain(event)) b.onTranslateDone(event.sender, ok === true);
+  });
   // Modo escuro forçado: o site da página está marcado? (só o frame principal de uma página)
   ipcMain.on('apollo:dark-state', (event) => {
     try {

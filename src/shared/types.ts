@@ -20,6 +20,18 @@ export interface WorkspaceInfo {
   proxy: (ProxySettings & { hasPassword: boolean }) | null;
 }
 
+/** Tradução local da página (Bergamot, no computador). */
+export interface TranslateInfo {
+  from: string;
+  fromName: string;
+  to: string;
+  toName: string;
+  status: 'idle' | 'downloading' | 'translating' | 'translated' | 'error';
+  /** A baixar antes de traduzir (MB; 0 = modelos já no computador). */
+  downloadMb: number;
+  error: string | null;
+}
+
 /** Item da lista "Ler depois" (separada dos favoritos; por workspace). */
 export interface ReadingItem {
   id: string;
@@ -251,6 +263,10 @@ export interface SettingsInfo {
   searchSuggest: boolean;
   /** Mostrar a barra de favoritos (Ctrl+Shift+B). */
   bookmarkBar: boolean;
+  /** Tradução local: idioma para o qual as páginas são traduzidas e espaço dos modelos baixados. */
+  translateTo: string;
+  translateLanguages: { code: string; name: string }[];
+  translateModelsMb: number;
 }
 
 export interface UiState {
@@ -301,6 +317,8 @@ export interface UiState {
   darkSite: { site: string; on: boolean } | null;
   /** QR code do endereço da aba ativa (diálogo aberto), em SVG. */
   qr: { url: string; svg: string } | null;
+  /** Tradução da página da aba ativa (null = mesma língua ou idioma sem modelo). */
+  translate: TranslateInfo | null;
   /** Favoritos e pastas do workspace ativo, em ordem (cada nível pela posição). */
   bookmarks: BookmarkInfo[];
   /** Importar favoritos: navegadores encontrados (null = ainda não procurou) e o último resultado. */
@@ -596,6 +614,10 @@ export type UiCommand =
   | { type: 'workspace:proxy'; workspaceId: string; proxy: ProxySettings | null; password?: string | null }
   | { type: 'workspace:proxy-test'; workspaceId: string }
   | { type: 'reading:toggle' }
+  | { type: 'translate:page' }
+  | { type: 'translate:restore' }
+  | { type: 'translate:delete-models' }
+  | { type: 'settings:translate-to'; lang: string }
   | { type: 'reading:open'; itemId: string }
   | { type: 'reading:remove'; itemId: string }
   | { type: 'reading:mark'; itemId: string; read: boolean }

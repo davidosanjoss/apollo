@@ -1,6 +1,7 @@
 import type { IpcMainEvent, WebContents } from 'electron';
 import type { PermissionKind, UiCommand } from '../shared/types';
 import { parseProxySettings } from './proxy';
+import { LANGUAGE_NAMES } from './translate/models';
 import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS } from '../shared/types';
 import { UI_URL } from './protocol';
 import { validDohUrl } from './settings';
@@ -64,10 +65,14 @@ export function parseCommand(raw: unknown): UiCommand | null {
       return str(c.workspaceId, 64) && (c.proxy === null || proxy) && okPassword
         ? ({ type: c.type, workspaceId: c.workspaceId, proxy, ...(c.password !== undefined ? { password: c.password } : {}) } as UiCommand) : null;
     }
+    case 'translate:page':
+    case 'translate:restore':
+    case 'translate:delete-models':
     case 'reading:toggle':
     case 'dark:toggle':
     case 'qr:show':
     case 'qr:close': return { type: c.type } as UiCommand;
+    case 'settings:translate-to': return typeof c.lang === 'string' && Object.hasOwn(LANGUAGE_NAMES, c.lang) ? ({ type: c.type, lang: c.lang } as UiCommand) : null;
     case 'reading:open':
     case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
     case 'reading:mark': return id(c.itemId) && typeof c.read === 'boolean' ? ({ type: c.type, itemId: c.itemId, read: c.read } as UiCommand) : null;
