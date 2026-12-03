@@ -1,7 +1,9 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
+import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
+import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -11,6 +13,7 @@ import { clampRatio, SPLIT_GAP } from '../main/split';
 import { childrenOf, dropPlace, dropTarget, folderOptions } from './bookmark-tree';
 import { hasCustomPermissions, shieldState } from '../shared/shield';
 import { reconcile } from './reconcile';
+import { AI_PROVIDERS } from '../shared/ai';
 import { fold } from '../shared/text';
 import { buildStrip, computeDrop, type DropTarget, type StripItem } from './tab-strip';
 import { buildItems, readableUrl, type PaletteItem } from './palette';
@@ -91,6 +94,20 @@ function render(): void {
   readerBtn.classList.toggle('on', s.reader.active);
   readerBtn.title = s.reader.active ? 'Sair do modo leitura (F9)' : 'Modo leitura (F9)';
   $('#reader-bar').hidden = !s.reader.active;
+  $('#offline-bar').hidden = !s.offlineCopy;
+  renderSpeech(s);
+  $('#focus-bar').hidden = !s.focus.blockedSite;
+  if (s.focus.blockedSite) {
+    const until = s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+    $('#focus-text').textContent = `Modo foco: ${s.focus.blockedSite} está bloqueado${until}.`;
+    $('#focus-stop').textContent = s.focus.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar o modo foco';
+  }
+  const focusBtn = $('#focus-btn');
+  focusBtn.classList.toggle('active', s.focus.active);
+  focusBtn.title = s.focus.active
+    ? `Modo foco ligado${s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+    : 'Modo foco (bloquear sites que distraem)';
+  if (s.offlineCopy) $('#offline-text').textContent = `Sem conexão: esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`;
   if (s.reader.active) {
     const f = $<HTMLSelectElement>('#reader-font'), t = $<HTMLSelectElement>('#reader-theme');
     if (document.activeElement !== f) f.value = s.reader.style.font;
@@ -124,6 +141,7 @@ function render(): void {
   renderReading(s);
   renderTranslate(s);
   renderQr(s);
+  renderCapture(s);
   renderTotpSetup(s);
   renderPalette();
 }
@@ -554,7 +572,86 @@ $('#bookmark-btn').onclick = bookmarkCurrent;
 $('#zoom-btn').onclick = () => send({ type: 'zoom:set', dir: 'reset' });
 $('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
+
+// --- leitura em voz alta: o áudio de cada trecho chega pronto do main e toca aqui (Web Audio).
+
+let speechCtx: AudioContext | null = null;
+let speechSrc: AudioBufferSourceNode | null = null;
+let speechState: UiState['speech'] = null;
+
+function stopSpeechAudio(): void {
+  const src = speechSrc;
+  speechSrc = null;
+  if (src) { src.onended = null; try { src.stop(); } catch { /* já parou */ } }
+}
+
+function playSpeech(id: number, index: number, samples: Float32Array, sampleRate: number): void {
+  if (!speechState || speechState.id !== id) return; // leitura que já parou
+  speechCtx ??= new AudioContext();
+  stopSpeechAudio();
+  const buf = speechCtx.createBuffer(1, samples.length, sampleRate);
+  buf.copyToChannel(new Float32Array(samples), 0);
+  const src = speechCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(speechCtx.destination);
+  src.onended = () => {
+    if (speechSrc !== src) return;
+    speechSrc = null;
+    send({ type: 'speech:played', id, index });
+  };
+  speechSrc = src;
+  src.start();
+  if (speechState.status === 'paused') void speechCtx.suspend(); else void speechCtx.resume();
+}
+
+function renderSpeech(s: UiState): void {
+  const sp = s.speech;
+  speechState = sp;
+  if (!sp) stopSpeechAudio();
+  if (speechCtx) {
+    if (sp?.status === 'paused' && speechCtx.state === 'running') void speechCtx.suspend();
+    else if (sp && sp.status !== 'paused' && speechCtx.state === 'suspended') void speechCtx.resume();
+  }
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  $('#speech-btn').hidden = !sp && !(tab?.live && /^(https?|file):/i.test(tab.url));
+  $('#speech-btn').classList.toggle('on', Boolean(sp));
+  $('#speech-btn').title = sp ? 'Parar a leitura em voz alta (Ctrl+Shift+U)' : 'Ler em voz alta (Ctrl+Shift+U)';
+  $('#speech-bar').hidden = !sp;
+  if (!sp) return;
+  const text = $('#speech-text');
+  text.classList.toggle('error', sp.status === 'error');
+  text.textContent = sp.status === 'error' ? sp.error ?? 'A leitura falhou.'
+    : sp.status === 'downloading' ? `Baixando a voz ${sp.voice} (${sp.downloadMb} MB, só na primeira vez)…`
+    : sp.status === 'loading' && sp.index === 0 ? `Preparando a voz ${sp.voice}…`
+    : sp.sentence;
+  text.title = sp.title;
+  $('#speech-pos').textContent = `${sp.index + 1}/${sp.total}`;
+  const play = $('#speech-play');
+  const paused = sp.status === 'paused' || sp.status === 'error';
+  play.textContent = paused ? '▶' : '⏸';
+  play.title = sp.status === 'error' ? 'Tentar de novo' : paused ? 'Continuar' : 'Pausar';
+  ($('#speech-prev') as HTMLButtonElement).disabled = sp.index === 0;
+  ($('#speech-next') as HTMLButtonElement).disabled = sp.index >= sp.total - 1;
+  const rate = $<HTMLSelectElement>('#speech-rate');
+  if (document.activeElement !== rate) rate.value = String(sp.rate);
+  $('#speech-tab').hidden = sp.tabId === s.activeTabId;
+}
+
+$('#speech-btn').onclick = () => send(speechState ? { type: 'speech:stop' } : { type: 'speech:start' });
+$('#speech-play').onclick = () => send(speechState?.status === 'paused' || speechState?.status === 'error' ? { type: 'speech:resume' } : { type: 'speech:pause' });
+$('#speech-prev').onclick = () => send({ type: 'speech:skip', delta: -1 });
+$('#speech-next').onclick = () => send({ type: 'speech:skip', delta: 1 });
+$('#speech-stop').onclick = () => send({ type: 'speech:stop' });
+$('#speech-tab').onclick = () => send({ type: 'speech:show-tab' });
+$<HTMLSelectElement>('#speech-rate').onchange = (e) => send({ type: 'speech:rate', rate: Number((e.target as HTMLSelectElement).value) });
 $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
+$('#offline-retry').onclick = () => send({ type: 'tab:reload' });
+$('#focus-allow').onclick = () => send({ type: 'focus:allow' });
+$('#focus-stop').onclick = () => send({ type: 'focus:stop' });
+$('#focus-btn').onclick = (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  send({ type: 'focus:menu', x: r.left, y: r.bottom });
+};
 const readerStyle = (patch: Partial<ReaderStyle>) => { if (state) send({ type: 'reader:style', style: { ...state.reader.style, ...patch } }); };
 $('#reader-smaller').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, -1) });
 $('#reader-bigger').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, 1) });
@@ -1142,14 +1239,20 @@ function renderReading(s: UiState): void {
     li.dataset.readingId = i.id;
     const open = el('button', { type: 'button', className: 'open', title: i.url });
     open.append(el('span', { className: 't', textContent: i.title }),
-      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}` }));
+      el('span', { className: 'd', textContent: `${readableUrl(i.url)} · ${i.readAt ? `lido ${ago(i.readAt)}` : `guardado ${ago(i.addedAt)}`}${i.offlineAt ? ' · disponível offline' : ''}` }));
     open.onclick = () => { send({ type: 'reading:open', itemId: i.id }); readingDialog.close(); };
     const mark = el('button', { type: 'button', className: 'icon-btn mark', textContent: i.readAt ? '↺' : '✓',
       title: i.readAt ? 'Marcar como não lido' : 'Marcar como lido' });
     mark.onclick = () => send({ type: 'reading:mark', itemId: i.id, read: !i.readAt });
     const del = el('button', { type: 'button', className: 'icon-btn remove', textContent: '🗑', title: 'Tirar da lista' });
     del.onclick = () => send({ type: 'reading:remove', itemId: i.id });
-    li.append(open, mark, del);
+    li.append(open);
+    if (i.offlineAt) {
+      const copy = el('button', { type: 'button', className: 'icon-btn copy', textContent: '⤓', title: 'Abrir a cópia salva (sem internet)' });
+      copy.onclick = () => { send({ type: 'reading:open-offline', itemId: i.id }); readingDialog.close(); };
+      li.append(copy);
+    }
+    li.append(mark, del);
     return li;
   };
   const read = s.readingList.filter((i) => i.readAt !== null);
@@ -1208,6 +1311,141 @@ function renderQr(s: UiState): void {
 }
 qrDialog.addEventListener('close', () => { if (state?.qr) send({ type: 'qr:close' }); });
 $('#qr-copy').onclick = () => { if (state?.qr) void navigator.clipboard.writeText(state.qr.url); };
+
+// ------------------------------------------------------------ captura de página
+
+const captureDialog = $<HTMLDialogElement>('#capture-dialog');
+const captureImg = $<HTMLImageElement>('#capture-img');
+const captureSel = $('#capture-sel');
+/** Recorte em pixels da imagem (null = imagem inteira). */
+let captureRect: CaptureRect | null = null;
+
+function clearCaptureSelection(): void {
+  captureRect = null;
+  captureSel.hidden = true;
+}
+
+function renderCapture(s: UiState): void {
+  const c = s.capture;
+  if (!c) {
+    if (captureDialog.open) captureDialog.close();
+    if (captureImg.getAttribute('src')) { captureImg.removeAttribute('src'); clearCaptureSelection(); }
+    return;
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
+    b.classList.toggle('on', b.dataset.mode === c.mode);
+    b.disabled = c.busy;
+  }
+  $('#capture-busy').hidden = !c.busy;
+  $('#capture-notice').textContent = c.notice ?? (c.width ? `${c.width} × ${c.height} pixels` : '');
+  $('#capture-show').hidden = !c.savedPath;
+  const ready = !c.busy && c.width > 0;
+  for (const id of ['#capture-copy', '#capture-save', '#capture-ai']) $<HTMLButtonElement>(id).disabled = !ready;
+  $('#capture-ai').textContent = captureRect ? 'Perguntar à IA (recorte)' : 'Perguntar à IA';
+  if (!captureDialog.open) {
+    for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    captureDialog.showModal();
+  }
+}
+
+// Arrastar na imagem: recorte (coordenadas convertidas para os pixels da imagem).
+let captureDrag: { x: number; y: number } | null = null;
+const imgPoint = (e: PointerEvent) => {
+  const r = captureImg.getBoundingClientRect();
+  return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height) };
+};
+$('#capture-inner').addEventListener('pointerdown', (e) => {
+  if (!captureImg.naturalWidth || state?.capture?.busy) return;
+  e.preventDefault();
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  captureDrag = imgPoint(e);
+  clearCaptureSelection();
+});
+$('#capture-inner').addEventListener('pointermove', (e) => {
+  if (!captureDrag) return;
+  const p = imgPoint(e);
+  const x = Math.min(p.x, captureDrag.x), y = Math.min(p.y, captureDrag.y);
+  const w = Math.abs(p.x - captureDrag.x), h = Math.abs(p.y - captureDrag.y);
+  if (w < 4 || h < 4) { captureSel.hidden = true; captureRect = null; return; }
+  Object.assign(captureSel.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  captureSel.hidden = false;
+  const k = captureImg.naturalWidth / captureImg.getBoundingClientRect().width;
+  captureRect = { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(w * k), height: Math.round(h * k) };
+});
+const endCaptureDrag = () => { captureDrag = null; if (state) renderCapture(state); };
+$('#capture-inner').addEventListener('pointerup', endCaptureDrag);
+$('#capture-inner').addEventListener('pointercancel', endCaptureDrag);
+for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
+  b.onclick = () => { clearCaptureSelection(); send({ type: 'capture:mode', mode: b.dataset.mode as 'visible' | 'full' }); };
+}
+$('#capture-copy').onclick = () => send({ type: 'capture:copy', rect: captureRect });
+$('#capture-save').onclick = () => send({ type: 'capture:save', rect: captureRect });
+$('#capture-ai').onclick = () => send({ type: 'capture:ai', rect: captureRect });
+$('#capture-show').onclick = () => send({ type: 'capture:show-file' });
+$('#capture-close').onclick = () => captureDialog.close();
+captureDialog.addEventListener('close', () => { if (state?.capture) send({ type: 'capture:close' }); });
+
+// ------------------------------------------------------------ IA (configurações: chaves de API)
+
+const aiRows = new Map<string, HTMLElement>();
+const ALL_ASSISTANTS = Object.keys(AI_ASSISTANT_NAMES) as AiAssistant[];
+let aiAssistantsKey = '';
+function renderAiAssistants(s: UiState): void {
+  const on = s.ai.assistants.map((a) => a.id);
+  const key = on.join(',');
+  if (key === aiAssistantsKey) return;
+  aiAssistantsKey = key;
+  const order = [...on, ...ALL_ASSISTANTS.filter((a) => !on.includes(a))];
+  const save = (list: AiAssistant[]) => { if (list.length) send({ type: 'settings:ai-assistants', assistants: list }); };
+  $('#ai-assistants').replaceChildren(...order.map((id) => {
+    const row = el('div', { className: 'settings-row ai-assistant' });
+    row.dataset.assistant = id;
+    const box = el('input', { type: 'checkbox', checked: on.includes(id) });
+    box.disabled = on.length === 1 && on[0] === id; // pelo menos um
+    box.onchange = () => save(box.checked ? [...on, id] : on.filter((x) => x !== id));
+    const label = el('label', { className: 'remember' });
+    label.append(box, ` ${AI_ASSISTANT_NAMES[id]}${id === 'api' ? ' (conversa no Apollo)' : ''}`);
+    const i = on.indexOf(id);
+    const up = el('button', { type: 'button', className: 'icon-btn', textContent: '↑', title: 'Subir' });
+    const down = el('button', { type: 'button', className: 'icon-btn', textContent: '↓', title: 'Descer' });
+    up.disabled = i <= 0;
+    down.disabled = i < 0 || i >= on.length - 1;
+    const move = (d: number) => { const l = [...on]; [l[i], l[i + d]] = [l[i + d], l[i]]; save(l); };
+    up.onclick = () => move(-1);
+    down.onclick = () => move(1);
+    row.append(label, el('span', { className: 'spacer' }), up, down);
+    return row;
+  }));
+}
+
+function renderAiSettings(s: UiState): void {
+  renderAiAssistants(s);
+  $('#ai-no-keyring').hidden = s.settings.ai.keyring;
+  reconcile($('#ai-providers'), aiRows, s.settings.ai.providers, (p) => p.id, (p) => {
+    const row = el('div', { className: 'ai-provider' });
+    const info = AI_PROVIDERS.find((x) => x.id === p.id)!;
+    const name = el('div', { className: 'name', textContent: p.name });
+    const link = el('a', { href: '#', textContent: 'Criar uma chave' });
+    link.onclick = (e) => { e.preventDefault(); send({ type: 'tab:new', url: info.keyUrl }); };
+    const input = el('input', { type: 'password', placeholder: `Chave de API (${info.keyHint})`, autocomplete: 'off', spellcheck: false });
+    const save = el('button', { type: 'button', textContent: 'Salvar e testar' });
+    const remove = el('button', { type: 'button', textContent: 'Remover' });
+    save.onclick = () => { if (input.value.trim()) { send({ type: 'ai:set-key', provider: p.id, key: input.value.trim() }); input.value = ''; } };
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } };
+    remove.onclick = () => send({ type: 'ai:set-key', provider: p.id, key: null });
+    const r = el('div', { className: 'row' });
+    r.append(input, save, remove);
+    row.append(name, link, el('div', { className: 'status' }), r);
+    return row;
+  }, (row, p) => {
+    const status = row.querySelector<HTMLElement>('.status')!;
+    status.textContent = p.checking ? 'Verificando a chave…' : p.error ? p.error
+      : p.hasKey ? `Conectado · ${p.models} modelo${p.models === 1 ? '' : 's'}` : 'Sem chave';
+    status.className = `status${p.error ? ' error' : p.hasKey && !p.checking ? ' ok' : ''}`;
+    row.querySelector<HTMLButtonElement>('button:last-child')!.hidden = !p.hasKey;
+    row.querySelector<HTMLInputElement>('input')!.placeholder = p.hasKey ? 'Chave salva (cole outra para trocar)' : `Chave de API (${AI_PROVIDERS.find((x) => x.id === p.id)!.keyHint})`;
+  });
+}
 
 // --- proxy do workspace (só ao editar)
 
@@ -1314,8 +1552,8 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'languages' | 'sync' | 'vault' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'languages', 'sync', 'vault', 'modules', 'about'];
+type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
@@ -1363,6 +1601,60 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+// Modo foco: o formulário só é redesenhado ao abrir a seção (não apaga o que está sendo digitado).
+const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+$('#focus-days').replaceChildren(...DAY_NAMES.map((d, i) => {
+  const l = el('label');
+  const c = el('input', { type: 'checkbox' });
+  c.dataset.day = String(i);
+  l.append(c, d);
+  return l;
+}));
+let focusFormKey = '';
+function fillFocusForm(s: UiState): void {
+  const f = s.settings.focus;
+  const key = JSON.stringify([f, s.workspaces.map((w) => [w.id, w.name])]);
+  if (key === focusFormKey) return;
+  focusFormKey = key;
+  $<HTMLTextAreaElement>('#focus-sites').value = f.sites.join('\n');
+  $<HTMLInputElement>('#focus-schedule-on').checked = f.schedule !== null;
+  const days = f.schedule?.days ?? [1, 2, 3, 4, 5];
+  for (const c of document.querySelectorAll<HTMLInputElement>('#focus-days input')) c.checked = days.includes(Number(c.dataset.day));
+  $<HTMLInputElement>('#focus-start').value = f.schedule?.start ?? '08:00';
+  $<HTMLInputElement>('#focus-end').value = f.schedule?.end ?? '12:00';
+  $('#focus-workspaces').replaceChildren(...s.workspaces.filter((w) => !w.temporary).map((w) => {
+    const l = el('label');
+    const c = el('input', { type: 'checkbox' });
+    c.dataset.ws = w.id;
+    c.checked = f.workspaces === null || f.workspaces.includes(w.id);
+    l.append(c, w.name);
+    return l;
+  }));
+}
+$('.settings-section[data-section="focus"]').addEventListener('input', () => { $('#focus-saved').textContent = ''; });
+$('#focus-save').onclick = () => {
+  const lines = $<HTMLTextAreaElement>('#focus-sites').value.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const days = [...document.querySelectorAll<HTMLInputElement>('#focus-days input')].filter((c) => c.checked).map((c) => Number(c.dataset.day));
+  const ws = [...document.querySelectorAll<HTMLInputElement>('#focus-workspaces input')];
+  const schedule = $<HTMLInputElement>('#focus-schedule-on').checked && days.length
+    ? { days, start: $<HTMLInputElement>('#focus-start').value, end: $<HTMLInputElement>('#focus-end').value } : null;
+  focusFormKey = '';
+  send({ type: 'settings:focus', settings: { sites: lines, schedule, workspaces: ws.every((c) => c.checked) ? null : ws.filter((c) => c.checked).map((c) => c.dataset.ws!) } });
+  $('#focus-saved').textContent = 'Salvo.';
+};
+$<HTMLInputElement>('#settings-gestures').onchange = (e) => send({ type: 'settings:gestures', on: (e.target as HTMLInputElement).checked });
+$('#gesture-list').replaceChildren(...GESTURES.map((g) => {
+  const tr = el('tr');
+  tr.append(el('td', { className: 'g', textContent: [...g.strokes].map((c) => STROKE_ARROWS[c as Stroke]).join(' ') }), el('td', { textContent: g.label }));
+  return tr;
+}));
+$<HTMLInputElement>('#settings-reading-offline').onchange = (e) => send({ type: 'settings:reading-offline', on: (e.target as HTMLInputElement).checked });
+$('#settings-reading-offline-delete').onclick = () => send({ type: 'reading:delete-offline' });
+const sendSpeechSettings = () => send({ type: 'settings:speech', voice: $<HTMLSelectElement>('#speech-voice').value,
+  rate: Number($<HTMLSelectElement>('#speech-default-rate').value) });
+$('#speech-voice').onchange = sendSpeechSettings;
+$('#speech-default-rate').onchange = sendSpeechSettings;
+$('#speech-delete').onclick = () => send({ type: 'speech:delete-voices' });
 $<HTMLInputElement>('#settings-bookmark-bar').onchange = (e) => send({ type: 'settings:bookmark-bar', show: (e.target as HTMLInputElement).checked });
 $('#about-check').onclick = () => send({ type: 'update:check' });
 $('#default-set').onclick = () => send({ type: 'default-browser:set' });
@@ -1422,11 +1714,20 @@ function renderSettings(s: UiState): void {
   if (!settingsOpen()) return;
   if (s.activeTabId !== settingsTabId) { closeSettings(); return; } // foi para outra aba
   $<HTMLInputElement>('#settings-bookmark-bar').checked = s.settings.bookmarkBar;
+  $<HTMLInputElement>('#settings-reading-offline').checked = s.settings.readingOffline.on;
+  $<HTMLInputElement>('#settings-gestures').checked = s.settings.gestures;
+  fillFocusForm(s);
+  $('#focus-sites-note').textContent = `${s.settings.focus.sites.length} site(s) na lista. Pode colar endereços inteiros: fica só o domínio.`;
+  $('#gesture-list').classList.toggle('off', !s.settings.gestures);
+  const offMb = s.settings.readingOffline.mb;
+  $('#reading-offline-size').textContent = offMb > 0 ? `Em uso: ${offMb.toLocaleString('pt-BR')} MB.` : '';
+  $<HTMLButtonElement>('#settings-reading-offline-delete').disabled = offMb === 0;
   $<HTMLInputElement>('#auto-pip').checked = s.settings.autoPip;
   $<HTMLInputElement>('#pip-on-top').checked = s.settings.pipOnTop;
   $<HTMLInputElement>('#google-compat').checked = s.settings.googleCompat;
   $<HTMLSelectElement>('#vault-match').value = s.settings.vaultMatch === 'domain' ? '0' : '1';
   renderSync(s);
+  renderAiSettings(s);
   $('#settings-vault-status').textContent = s.vault.status === 'unlocked' ? 'Cofre conectado e desbloqueado.'
     : s.vault.status === 'locked' ? 'Cofre conectado e bloqueado.' : 'Nenhum cofre conectado. Funciona com o Bitwarden oficial ou um servidor próprio (Vaultwarden).';
   const a = s.updateAbout;
@@ -1452,6 +1753,17 @@ function renderSettings(s: UiState): void {
     tt.replaceChildren(...s.settings.translateLanguages.map((l) => el('option', { value: l.code, textContent: l.name })));
   }
   if (document.activeElement !== tt) tt.value = s.settings.translateTo;
+  const sv = $<HTMLSelectElement>('#speech-voice');
+  if (sv.options.length !== s.settings.speech.voices.length + 1) {
+    sv.replaceChildren(el('option', { value: 'auto', textContent: 'Automática (pelo idioma da página)' }),
+      ...s.settings.speech.voices.map((v) => el('option', { value: v.id, textContent: `${v.name} — ${v.license}` })));
+  }
+  if (document.activeElement !== sv) sv.value = s.settings.speech.voice;
+  const sr = $<HTMLSelectElement>('#speech-default-rate');
+  if (document.activeElement !== sr) sr.value = String(s.settings.speech.rate);
+  const got = s.settings.speech.voices.filter((v) => v.downloaded).map((v) => v.name);
+  $('#speech-voices').textContent = s.settings.speech.mb ? `Baixado: ${s.settings.speech.mb} MB${got.length ? ` (${got.join(', ')})` : ''}` : 'Nenhuma voz baixada.';
+  $<HTMLButtonElement>('#speech-delete').disabled = !s.settings.speech.mb;
   $('#translate-models').textContent = s.settings.translateModelsMb ? `Modelos baixados: ${s.settings.translateModelsMb} MB` : 'Nenhum modelo baixado.';
   $<HTMLButtonElement>('#translate-delete').disabled = !s.settings.translateModelsMb;
   const sc = $<HTMLSelectElement>('#spellcheck');
@@ -1636,22 +1948,125 @@ function renderPanels(s: UiState): void {
     dot.style.background = wsColor.get(p.workspaceId) ?? 'transparent';
   });
   const active = s.panels.find((p) => p.id === s.activePanelId);
-  panelArea.hidden = !active;
-  $('#panel-resizer').hidden = !active;
-  if (active && !resizing) panelArea.style.width = `${active.width}px`;
+  const open = Boolean(active) || s.ai.open || s.notes.open;
+  panelArea.hidden = !open;
+  $('#panel-resizer').hidden = !open;
+  const width = s.ai.open ? s.ai.width : s.notes.open ? s.notes.width : active?.width;
+  renderNotes(s);
+  renderAiBar(s);
+  if (width && !resizing) panelArea.style.width = `${width}px`;
+  $('#ai-btn').classList.toggle('active', s.ai.open);
+}
+$('#ai-btn').onclick = () => send({ type: 'ai:toggle' });
+
+// Barra do painel de IA: troca de assistente (site oficial com a assinatura, ou chave de API) e
+// ações que põem a página, o trecho ou a captura no campo de mensagem do site.
+const aiTabEls = new Map<string, HTMLElement>();
+function renderAiBar(s: UiState): void {
+  const a = s.ai;
+  const bar = $('#ai-bar');
+  bar.hidden = !a.open;
+  if (!a.open) return;
+  bar.classList.toggle('api', a.assistant === 'api');
+  bar.classList.toggle('loading', a.loading);
+  reconcile($('#ai-tabs'), aiTabEls, a.assistants, (x) => x.id, (x) => {
+    const b = el('button', { type: 'button', textContent: x.name });
+    b.setAttribute('role', 'tab');
+    b.dataset.assistant = x.id;
+    b.onclick = () => send({ type: 'ai:assistant', assistant: x.id });
+    return b;
+  }, (b, x) => {
+    b.setAttribute('aria-selected', String(x.id === a.assistant));
+    b.classList.toggle('loaded', x.loaded && x.id !== 'api' && x.id !== a.assistant);
+    b.title = x.id === 'api' ? 'Conversa no Apollo com a sua chave de API' : `${x.name} com a sua conta (site oficial)${x.loaded ? ' — aberto' : ''}`;
+  });
+  const others = a.assistants.filter((x) => x.id !== 'api' && x.id !== a.assistant).length;
+  ($('#ai-send-to') as HTMLButtonElement).disabled = others === 0;
+  $('#ai-notice').hidden = !a.notice;
+  $('#ai-actions').hidden = Boolean(a.notice);
+  $('#ai-notice-text').textContent = a.notice ?? '';
+  $('#ai-notice-text').title = a.notice ?? '';
+}
+$('#ai-page').onclick = () => send({ type: 'ai:attach-page' });
+$('#ai-selection').onclick = () => send({ type: 'ai:attach-selection' });
+$('#ai-capture').onclick = () => send({ type: 'capture:start', forAi: true });
+$('#ai-new').onclick = () => send({ type: 'ai:new-chat' });
+$('#ai-reload').onclick = () => send({ type: 'ai:reload' });
+$('#ai-notice-close').onclick = () => send({ type: 'ai:dismiss' });
+$('#ai-send-to').onclick = (e) => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  send({ type: 'ai:send-to-menu', x: Math.round(r.left), y: Math.round(r.bottom) });
+};
+
+// ------------------------------------------------------------ notas por site
+
+const notesText = $<HTMLTextAreaElement>('#notes-text');
+/** Nota sendo editada: site, e texto ainda não enviado (salva 400 ms depois de parar de digitar). */
+let notesSite: string | null = null;
+let notesTimer: ReturnType<typeof setTimeout> | null = null;
+let notesDirty = false;
+let notesOthersKey = '';
+function flushNote(): void {
+  if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; }
+  if (!notesDirty || !notesSite) return;
+  notesDirty = false;
+  send({ type: 'notes:save', site: notesSite, text: notesText.value });
+}
+notesText.addEventListener('input', () => {
+  notesDirty = true;
+  $('#notes-status').textContent = 'Salvando…';
+  if (notesTimer) clearTimeout(notesTimer);
+  notesTimer = setTimeout(flushNote, 400);
+});
+notesText.addEventListener('blur', flushNote);
+$('#notes-btn').onclick = () => { flushNote(); send({ type: 'notes:toggle' }); };
+$('#notes-close').onclick = () => { flushNote(); send({ type: 'notes:toggle' }); };
+
+function renderNotes(s: UiState): void {
+  const n = s.notes;
+  const btn = $('#notes-btn');
+  btn.classList.toggle('active', n.open);
+  btn.querySelector<HTMLElement>('.dot')!.hidden = !n.hasNote;
+  btn.title = n.hasNote ? `Notas: ${n.site} tem uma nota` : 'Notas deste site';
+  $('#notes-pane').hidden = !n.open;
+  if (!n.open) { flushNote(); notesSite = null; return; }
+  if (n.site !== notesSite) {
+    flushNote(); // trocou de site com texto ainda não salvo: vai para o site anterior
+    notesSite = n.site;
+    notesText.value = n.note?.text ?? '';
+  } else if (!notesDirty && document.activeElement !== notesText) {
+    notesText.value = n.note?.text ?? '';
+  }
+  $('#notes-site').textContent = n.site ?? '';
+  $('#notes-nosite').hidden = n.site !== null;
+  notesText.disabled = n.site === null;
+  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva ${ago(n.note.updatedAt)}` : '';
+  const key = JSON.stringify(n.others.map((o) => [o.site, o.updatedAt]));
+  if (key !== notesOthersKey) {
+    notesOthersKey = key;
+    $('#notes-others-box').hidden = !n.others.length;
+    $('#notes-others-title').textContent = `Outras notas deste workspace (${n.others.length})`;
+    $('#notes-others').replaceChildren(...n.others.map((o) => {
+      const li = el('li', { title: `Abrir ${o.site}` });
+      li.append(el('span', { className: 's', textContent: o.site }), el('span', { className: 'p', textContent: o.text.slice(0, 140) }));
+      li.onclick = () => send({ type: 'notes:open-site', site: o.site });
+      return li;
+    }));
+  }
 }
 
 // Arrastar a borda: largura ao vivo (o main acompanha pelo ResizeObserver) e salva ao soltar.
-let resizing: { id: string; startX: number; startWidth: number } | null = null;
+/** id null = painel de IA. */
+let resizing: { id: string | null; startX: number; startWidth: number } | null = null;
 const resizer = $('#panel-resizer');
 const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, PANEL_MIN_WIDTH),
   Math.min(PANEL_MAX_WIDTH, window.innerWidth - 300)));
 resizer.addEventListener('pointerdown', (e) => {
-  if (!state?.activePanelId) return;
+  if (!state?.activePanelId && !state?.ai.open && !state?.notes.open) return;
   e.preventDefault();
   resizer.setPointerCapture(e.pointerId); // continua recebendo o mouse mesmo sobre a página
   resizer.classList.add('dragging');
-  resizing = { id: state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
+  resizing = { id: state.ai.open ? null : state.notes.open ? 'notes' : state.activePanelId, startX: e.clientX, startWidth: panelArea.getBoundingClientRect().width };
 });
 resizer.addEventListener('pointermove', (e) => {
   if (!resizing) return;
@@ -1663,12 +2078,15 @@ const endResize = (e: PointerEvent) => {
   resizing = null;
   resizer.classList.remove('dragging');
   if (resizer.hasPointerCapture(e.pointerId)) resizer.releasePointerCapture(e.pointerId);
-  send({ type: 'panel:set', panelId: id, width: clampWidth(panelArea.getBoundingClientRect().width) });
+  const width = clampWidth(panelArea.getBoundingClientRect().width);
+  send(id === 'notes' ? { type: 'notes:width', width } : id ? { type: 'panel:set', panelId: id, width } : { type: 'ai:width', width });
 };
 resizer.addEventListener('pointerup', endResize);
 resizer.addEventListener('pointercancel', endResize);
 resizer.addEventListener('dblclick', () => {
-  if (state?.activePanelId) send({ type: 'panel:set', panelId: state.activePanelId, width: PANEL_DEFAULT_WIDTH });
+  if (state?.ai.open) send({ type: 'ai:width', width: PANEL_DEFAULT_WIDTH });
+  else if (state?.notes.open) send({ type: 'notes:width', width: PANEL_DEFAULT_WIDTH });
+  else if (state?.activePanelId) send({ type: 'panel:set', panelId: state.activePanelId, width: PANEL_DEFAULT_WIDTH });
 });
 
 const sendPanelBounds = () => {
@@ -2288,6 +2706,13 @@ window.apollo.onEvent((event) => {
     if (!historyDialog.open) openHistory();
   } else if (event.type === 'edit-group') {
     openGroupDialog(event.groupId);
+  } else if (event.type === 'open-settings') {
+    if (SETTINGS_SECTIONS.includes(event.section as SettingsSection)) openSettings(event.section as SettingsSection);
+  } else if (event.type === 'speech-audio') {
+    playSpeech(event.id, event.index, event.samples, event.sampleRate);
+  } else if (event.type === 'capture-image') {
+    captureImg.src = event.dataUrl;
+    clearCaptureSelection();
   } else if (event.type === 'focus-address') {
     const input = $<HTMLInputElement>('#address');
     input.focus();

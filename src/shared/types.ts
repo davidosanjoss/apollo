@@ -1,6 +1,8 @@
 // Contrato entre a UI (renderer, sem privilégios) e o processo principal.
 // A UI só recebe snapshots de estado e envia comandos; quem decide é o main.
 
+import type { FocusSettings } from '../main/focus';
+
 export interface WorkspaceInfo {
   id: string;
   name: string;
@@ -33,6 +35,16 @@ export interface TranslateInfo {
 }
 
 /** Item da lista "Ler depois" (separada dos favoritos; por workspace). */
+export interface SiteNote {
+  /** Domínio registrável (ex.: ufpe.br): a nota vale para todas as páginas do site. */
+  site: string;
+  text: string;
+  updatedAt: number;
+}
+
+/** Limite de uma nota (caracteres). */
+export const NOTE_MAX = 20_000;
+
 export interface ReadingItem {
   id: string;
   url: string;
@@ -40,6 +52,8 @@ export interface ReadingItem {
   addedAt: number;
   /** Quando foi aberto pela lista (null = ainda não lido). */
   readAt: number | null;
+  /** Cópia offline guardada em (null = sem cópia). */
+  offlineAt: number | null;
 }
 
 /** Proxy por workspace: "direct" = sem proxy; os outros, um servidor fixo. */
@@ -267,6 +281,16 @@ export interface SettingsInfo {
   translateTo: string;
   translateLanguages: { code: string; name: string }[];
   translateModelsMb: number;
+  /** Painel de IA: provedores (a chave nunca vem para a UI) e se há chaveiro para guardá-las. */
+  /** Ler depois: guardar cópia offline (MHTML) de cada página da lista; espaço usado. */
+  readingOffline: { on: boolean; mb: number };
+  /** Gestos do mouse (botão direito + arrastar). */
+  gestures: boolean;
+  /** Modo foco: sites, horário e workspaces. */
+  focus: FocusSettings;
+  /** Leitura em voz alta (Piper): voz ('auto' = pelo idioma da página), velocidade padrão, vozes e espaço usado. */
+  speech: { voice: string; rate: number; voices: { id: string; name: string; lang: string; license: string; downloaded: boolean }[]; mb: number };
+  ai: { providers: { id: import('./ai').AiProvider; name: string; hasKey: boolean; models: number; error: string | null; checking: boolean }[]; keyring: boolean };
 }
 
 export interface UiState {
@@ -342,7 +366,65 @@ export interface UiState {
   downloads: DownloadInfo[];
   /** Busca na página (Ctrl+F) da aba ativa: resultado atual / total. */
   find: { text: string; active: number; matches: number } | null;
+  /** Painel de IA aberto (no espaço dos painéis laterais), a largura dele e os assistentes da barra
+   * de cima: o site oficial (assinatura) de cada um ou a conversa com chave de API. */
+  ai: {
+    open: boolean;
+    width: number;
+    assistant: import('../main/ai/sites').AiAssistant;
+    assistants: { id: import('../main/ai/sites').AiAssistant; name: string; loaded: boolean }[];
+    loading: boolean;
+    notice: string | null;
+  };
+  /** Captura de página aberta (a imagem chega pelo evento 'capture-image'). */
+  capture: CaptureInfo | null;
+  /** Notas por site: painel aberto; site da aba ativa (null = página sem site) e a nota dele;
+   * com o painel aberto, as outras notas do workspace. hasNote acende o botão. */
+  notes: { open: boolean; width: number; site: string | null; note: SiteNote | null; hasNote: boolean; others: SiteNote[] };
+  /** Modo foco agora; blockedSite: a aba ativa mostra o aviso de bloqueio deste site. */
+  focus: { active: boolean; until: number | null; reason: 'manual' | 'schedule' | null; blockedSite: string | null };
+  /** A aba ativa mostra a cópia offline do "Ler depois" (sem internet). */
+  offlineCopy: { savedAt: number } | null;
+  /** Leitura em voz alta em andamento (de qualquer aba do workspace); null = parada. */
+  speech: SpeechInfo | null;
 }
+
+export interface SpeechInfo {
+  /** Identifica a leitura (os áudios e os avisos de "acabou de tocar" levam o mesmo id). */
+  id: number;
+  status: 'downloading' | 'loading' | 'playing' | 'paused' | 'error';
+  tabId: string;
+  title: string;
+  /** Trecho atual (0…total-1). */
+  index: number;
+  total: number;
+  sentence: string;
+  voice: string;
+  rate: number;
+  /** Baixando a voz: quanto (MB). */
+  downloadMb: number;
+  error: string | null;
+}
+
+/** Altura de cada linha da barra no topo do painel de IA (px): assistentes; e, nos sites, as ações. */
+export const AI_BAR_ROW = 34;
+
+/** Velocidades oferecidas na leitura em voz alta. */
+export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+export interface CaptureInfo {
+  mode: 'visible' | 'full';
+  /** Tamanho da imagem, em pixels. */
+  width: number;
+  height: number;
+  busy: boolean;
+  /** Aviso (ex.: página inteira cortada por ser longa demais) ou erro. */
+  notice: string | null;
+  /** Arquivo salvo (para "mostrar na pasta"). */
+  savedPath: string | null;
+}
+
+export interface CaptureRect { x: number; y: number; width: number; height: number }
 
 export interface DownloadInfo {
   id: string;
@@ -492,7 +574,9 @@ export type UiCommand =
   /** Menu da chave na barra de endereço (logins do site da aba ativa). */
   | { type: 'vault:menu'; x: number; y: number }
   | { type: 'vault:fill'; itemId: string }
-  | { type: 'vault:copy'; itemId: string; what: 'username' | 'password' | 'totp' }
+  | { type: 'vault:copy'; itemId: string; what: 'username' | 'password' | 'totp' | 'card-number' | 'card-code' }
+  | { type: 'vault:fill-card'; itemId: string }
+  | { type: 'vault:fill-identity'; itemId: string }
   | { type: 'vault:open' }
   | { type: 'vault:autofill' }
   | { type: 'palette:toggle'; open: boolean }
@@ -621,9 +705,56 @@ export type UiCommand =
   | { type: 'reading:open'; itemId: string }
   | { type: 'reading:remove'; itemId: string }
   | { type: 'reading:mark'; itemId: string; read: boolean }
+  | { type: 'reading:open-offline'; itemId: string }
+  | { type: 'reading:delete-offline' }
+  | { type: 'settings:reading-offline'; on: boolean }
+  | { type: 'settings:gestures'; on: boolean }
+  | { type: 'focus:start'; minutes: number | null }
+  | { type: 'focus:stop' }
+  | { type: 'focus:allow' }
+  | { type: 'focus:menu'; x: number; y: number }
+  | { type: 'settings:focus'; settings: FocusSettings }
+  /** Ler em voz alta a aba ativa (a seleção, se houver; senão o artigo ou a página). */
+  | { type: 'speech:start' }
+  | { type: 'speech:pause' }
+  | { type: 'speech:resume' }
+  | { type: 'speech:stop' }
+  | { type: 'speech:skip'; delta: 1 | -1 }
+  | { type: 'speech:rate'; rate: number }
+  /** A UI terminou de tocar o trecho `index` da leitura `id`. */
+  | { type: 'speech:played'; id: number; index: number }
+  | { type: 'speech:show-tab' }
+  | { type: 'speech:delete-voices' }
+  | { type: 'settings:speech'; voice: string; rate: number }
+  | { type: 'notes:toggle' }
+  | { type: 'notes:save'; site: string; text: string }
+  | { type: 'notes:width'; width: number }
+  | { type: 'notes:open-site'; site: string }
   | { type: 'dark:toggle' }
   | { type: 'qr:show' }
   | { type: 'qr:close' }
+  | { type: 'ai:toggle' }
+  | { type: 'ai:assistant'; assistant: import('../main/ai/sites').AiAssistant }
+  | { type: 'ai:new-chat' }
+  | { type: 'ai:reload' }
+  /** Põe o trecho selecionado na aba ativa no assistente. */
+  | { type: 'ai:attach-selection' }
+  /** Leva o texto escrito no assistente ativo para outro. */
+  | { type: 'ai:send-to'; assistant: import('../main/ai/sites').AiAssistant }
+  | { type: 'ai:dismiss' }
+  /** Menu "Levar para…" (os outros assistentes). */
+  | { type: 'ai:send-to-menu'; x: number; y: number }
+  | { type: 'settings:ai-assistants'; assistants: import('../main/ai/sites').AiAssistant[] }
+  /** Anexa o texto da página ativa no painel de IA (e abre o painel). */
+  | { type: 'ai:attach-page' }
+  | { type: 'ai:width'; width: number }
+  | { type: 'ai:set-key'; provider: import('./ai').AiProvider; key: string | null }
+  | { type: 'capture:start'; forAi?: boolean }
+  | { type: 'capture:mode'; mode: 'visible' | 'full' }
+  /** Ações sobre a captura (ou só o recorte escolhido). */
+  | { type: 'capture:copy' | 'capture:save' | 'capture:ai'; rect: CaptureRect | null }
+  | { type: 'capture:show-file' }
+  | { type: 'capture:close' }
   | { type: 'workspace:update'; workspaceId: string; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; icon?: string | null }
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }
@@ -655,7 +786,13 @@ export type UiEvent =
   /** Abrir a lista de códigos de verificação (TOTP) do cofre. */
   | { type: 'open-totp-list' }
   /** Códigos de verificação atuais (resposta a vault:totp-codes). */
-  | { type: 'totp-codes'; items: TotpCodeInfo[] };
+  | { type: 'totp-codes'; items: TotpCodeInfo[] }
+  /** Imagem da captura de página (só para mostrar; o original fica no main). */
+  | { type: 'capture-image'; dataUrl: string }
+  /** Abrir as Configurações numa seção (ex.: "IA" pelo painel). */
+  | { type: 'open-settings'; section: string }
+  /** Áudio de um trecho da leitura em voz alta (substitui o que estiver tocando). */
+  | { type: 'speech-audio'; id: number; index: number; samples: Float32Array; sampleRate: number };
 
 export interface TotpCodeInfo {
   id: string;

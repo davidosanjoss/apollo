@@ -131,6 +131,21 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('read-later', s.readingSaved ? 'Tirar da lista "Ler depois"' : 'Ler depois (guardar esta página)', cmd({ type: 'reading:toggle' }));
     a('qr', 'QR code desta página (abrir no celular)', cmd({ type: 'qr:show' }));
   }
+  if (active?.live && /^(https?|file):/i.test(active.url)) {
+    a('capture', 'Capturar página (imagem)', cmd({ type: 'capture:start' }), 'Ctrl+Shift+S');
+    a('ai-page', 'Perguntar à IA sobre esta página', cmd({ type: 'ai:attach-page' }));
+  }
+  a('ai', s.ai?.open ? 'Fechar o painel de IA' : 'Painel de IA (Claude, ChatGPT, Gemini)', cmd({ type: 'ai:toggle' }));
+  for (const x of s.ai?.assistants ?? []) {
+    if (!(s.ai.open && x.id === s.ai.assistant)) a(`ai-${x.id}`, `Painel de IA: ${x.id === 'api' ? 'conversa com chave de API' : x.name}`, cmd({ type: 'ai:assistant', assistant: x.id }));
+  }
+  if (s.focus?.active) a('focus-stop', s.focus.reason === 'schedule' ? 'Modo foco: desligar até o fim do horário' : 'Desligar o modo foco', cmd({ type: 'focus:stop' }));
+  else if (s.focus) {
+    a('focus-25', 'Modo foco por 25 minutos (bloqueia os sites que distraem)', cmd({ type: 'focus:start', minutes: 25 }));
+    a('focus-60', 'Modo foco por 1 hora', cmd({ type: 'focus:start', minutes: 60 }));
+    a('focus-on', 'Modo foco até desligar', cmd({ type: 'focus:start', minutes: null }));
+  }
+  if (s.notes) a('notes', s.notes.open ? 'Fechar as notas' : s.notes.site ? `Notas de ${s.notes.site}` : 'Notas por site', cmd({ type: 'notes:toggle' }));
   if (s.translate && s.translate.status !== 'downloading' && s.translate.status !== 'translating') {
     a('translate', s.translate.status === 'translated' ? 'Mostrar a página original (sem tradução)' : `Traduzir esta página do ${s.translate.fromName} para o ${s.translate.toName}`,
       cmd(s.translate.status === 'translated' ? { type: 'translate:restore' } : { type: 'translate:page' }));
@@ -148,6 +163,11 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('split-open', `Dividir a tela com "${other.title || readableUrl(other.url)}"`, cmd({ type: 'split:open', tabId: other.id }));
   }
   if (s.reader?.available) a('reader', s.reader.active ? 'Sair do modo leitura' : 'Modo leitura', cmd({ type: 'reader:toggle' }), 'F9');
+  if (s.speech) {
+    a('speech-stop', 'Parar a leitura em voz alta', cmd({ type: 'speech:stop' }), 'Ctrl+Shift+U');
+    if (s.speech.status === 'paused') a('speech-resume', 'Continuar a leitura em voz alta', cmd({ type: 'speech:resume' }));
+    else if (s.speech.status === 'playing') a('speech-pause', 'Pausar a leitura em voz alta', cmd({ type: 'speech:pause' }));
+  } else if (active?.live && /^(https?|file):/i.test(active.url)) a('speech', 'Ler a página em voz alta', cmd({ type: 'speech:start' }), 'Ctrl+Shift+U');
   if (s.pip?.available) a('pip', s.pip.active ? 'Fechar o vídeo flutuante' : 'Vídeo flutuante (picture-in-picture)', cmd({ type: 'tab:pip' }));
   if (active?.live) {
     a('print', 'Imprimir esta página', cmd({ type: 'tab:print' }), 'Ctrl+P');

@@ -145,6 +145,12 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   const togglesFor = (ctx: RequestContext, firstParty: string | null) => browser?.privacyForRequest(ctx, firstParty) ?? DEFAULT_TOGGLES;
   const pipeline = new NetworkPipeline(
     [
+      // Modo foco: antes de tudo (o site bloqueado nem chega a ser pedido).
+      { name: 'focus', onBeforeRequest: (d, ctx) => {
+        if (d.resourceType !== 'mainFrame' || !browser?.focusBlocks(ctx, d.url)) return undefined;
+        browser.onFocusBlocked(ctx, d.url);
+        return { cancel: true };
+      } },
       // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
       httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
@@ -159,6 +165,7 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   );
   browser = new Browser(win, store, pipeline, box);
   const b = browser;
+  b.checkFocus();
   // Script do KWin (vídeo flutuante por cima) não fica para trás quando o Apollo fecha.
   app.on('will-quit', () => { void b.pipKeeper.unload(); });
 
@@ -303,7 +310,7 @@ app.whenReady().then(async () => {
   const box = await systemSecretBox();
   const { win, browser } = createWindow(store, box);
   // Só nos testes de integração (com o inspetor do Node ligado pelo harness).
-  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, clipboard: () => clipboard.readText() } });
+  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, clipboard: () => clipboard.readText(), setClipboard: (t: string) => clipboard.writeText(t) } });
 
   // Bitwarden: requisições pela rede do Chromium (respeita o DNS seguro/Zero Trust).
   const vault = new VaultService(
@@ -415,6 +422,12 @@ app.whenReady().then(async () => {
   ipcMain.on('suggest:pick', (event, index: unknown) => {
     if (!browser || !browser.addressPopup.isSender(event) || !Number.isInteger(index)) return;
     browser.pickSuggestion(index as number);
+  });
+
+  // Painel de IA: só a própria página do painel fala por este canal.
+  ipcMain.on('ai:command', (event, raw: unknown) => {
+    if (!browser || !browser.ai.panel.isSender(event)) return;
+    try { browser.ai.handlePageCommand(raw); } catch (err) { console.error('[apollo] comando do painel de IA falhou:', err); }
   });
 
   ipcMain.on('ui:command', (event, raw) => {

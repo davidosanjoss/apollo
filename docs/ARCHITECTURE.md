@@ -135,6 +135,50 @@ Só HTTPS, impressão digital e "apagar ao fechar" são interruptores das mesmas
 ### D16: Tradução local
 Motor Bergamot (WASM, o do Firefox Translations, MPL-2.0) num `worker_thread` do processo principal (`src/main/translate/`), encerrado após 5 min parado. Modelos baixados sob demanda, conferidos pelo SHA-256 de uma lista embutida (`registry.json`) e guardados no perfil; sem modelo direto, passa pelo inglês. A página é traduzida pelo preload trocando o texto dos nós no lugar (sem recriar elementos), com o original guardado para desfazer. O idioma é detectado localmente (palavras comuns + `lang`). O texto das páginas nunca sai do computador.
 
+### D17: Painel de IA e captura de página
+- O painel é uma página interna (`apollo://ai`, `src/aipanel/`) numa `WebContentsView` no espaço dos painéis laterais (um painel por vez). Sem privilégios: fala com o main só pelo canal `ai:command` (remetente e formato conferidos), e o main manda o estado (`AiViewState`).
+- A chave de API fica no main, cifrada pelo chaveiro (`kv: ai.key.<provedor>`); a página e a UI só sabem se ela existe. Sem chaveiro, vale até fechar o app.
+- Claude e OpenAI pelos SDKs oficiais (`@anthropic-ai/sdk`, `openai`); Gemini pela API REST (o SDK do Google traria google-auth-library e protobuf). Rede pelo `net.fetch` do Chromium (DNS seguro). Claude: modelo padrão Opus 5.5 e troca automática de modelo em caso de recusa (`fallbacks: "default"`); OpenAI com `store: false`.
+- A conversa fica só na memória. Página e seleção entram marcadas (`<pagina>`, `<trecho_selecionado>`) e o prompt do sistema manda tratá-las como material, nunca como instruções. Não há ferramentas: o modelo só responde texto.
+- Respostas em Markdown viram DOM sem `innerHTML` (`src/aipanel/markdown.ts`); links só http(s), abertos como aba nova pelo main.
+- Captura: `capturePage` (visível) ou `Page.captureScreenshot` com `captureBeyondViewport` pelo `webContents.debugger` (inteira, até 16.000 px). A imagem fica no main; a UI recebe uma cópia para mostrar e devolve só o recorte. Para a IA, o lado maior vai até 7.900 px e o arquivo até ~4,5 MB (PNG, ou JPEG reduzindo).
+
+### D18: "Ler depois" offline
+- Cópia em MHTML (`webContents.savePage`) em `<userData>/reading-offline/<id do item>.mhtml`; o banco só marca `offline_at`/`offline_bytes` (schema v16). Da página aberta quando ela é a da aba; senão (link do botão direito) carrega numa `WebContentsView` escondida, sem som e sem pop-ups, com a sessão do workspace. Uma cópia por vez. Workspaces temporários não guardam cópia.
+- A cópia só é usada quando a página da lista falha por erro de rede (`OFFLINE_ERRORS`: sem internet, DNS, conexão recusada/caída, tempo esgotado), ou por "Abrir a cópia salva". A aba mantém o endereço do site; recarregar tenta o site, e a cópia não entra no histórico salvo da aba.
+- Arquivos sem item (workspace excluído, app fechado no meio) são apagados ao iniciar.
+
+### D19: Gestos do mouse
+- Reconhecidos no main pelo `before-mouse-event` da aba (`src/main/gestures.ts`, puro): vêm do sistema, então a página não consegue disparar um gesto. Depois de 14 px com o botão direito, os movimentos e o soltar não chegam à página.
+- O menu de contexto (que no Linux chega ao apertar o botão) espera o botão ser solto: sem gesto, aparece; com gesto, é descartado (também o que chega logo depois do soltar, no Windows).
+- Só nas abas (não nos painéis laterais), e a ação vale para a aba ativa.
+
+### D20: Notas por site
+- Tabela `site_notes` (schema v17), chave (workspace, domínio registrável de `siteOf`): uma nota vale para o site todo e cada workspace tem as suas. Apagadas com o workspace.
+- O painel é desenhado pela própria UI dentro de `#panel-area` (não é uma `WebContentsView`): nada nativo por cima, então não precisa de preload nem de outra página. Divide o espaço com os painéis laterais e o de IA (um por vez, controlado no main).
+- A UI salva 400 ms depois da última tecla (e ao sair da caixa ou trocar de site), sempre dizendo o site: trocar de aba no meio não grava a nota no site errado.
+
+### D21: Cartão e endereço do Bitwarden
+- O cofre abre também os itens de cartão (tipo 3) e identidade (tipo 4). Na lista só ficam nome, bandeira, os 4 últimos dígitos e um resumo (nome, cidade/UF); número, código e o resto do endereço são decifrados na hora de preencher ou copiar, como as senhas.
+- Preencher só por escolha do usuário (menu da chave ou do botão direito) e só no frame principal da aba ativa; cartão só em página https (ou do próprio computador). Quadros de pagamento de outro site (iframes) não são preenchidos: para eles há "Copiar número/código" (a área de transferência é limpa depois, como a senha).
+- A página é lida por `src/preload/wallet-fill.ts` (puro): `autocomplete` padrão primeiro, depois nome/id/rótulo/placeholder em português e inglês; campos de login, busca e senha ficam de fora; o que já foi digitado não é trocado.
+
+### D22: Modo foco
+- Regras puras em `src/main/focus.ts` (lista, horário inclusive passando da meia-noite, estado). Guardado no kv: `focus.settings` (JSON), `focus.until` (ligado na mão; "inf" = até desligar) e `focus.skip` (horário desligado até o fim da faixa). Sobrevive a reiniciar o app.
+- O bloqueio é um módulo do pipeline de rede, o primeiro: navegação principal de uma aba para site da lista é cancelada (o site nem é pedido) e a aba carrega o aviso (`apollo://error/?kind=focus`), mantendo o endereço do site. Painéis laterais não entram.
+- A página de aviso não tem poder nenhum: liberar e desligar ficam na barra do Apollo (comandos da UI). Ao ligar (na mão ou pelo horário, conferido a cada 20 s), as abas abertas em sites bloqueados recarregam e caem no aviso.
+
+### D23: Leitura em voz alta (Piper)
+- Voz neural local, sem a voz do sistema: o fonemizador do Piper (`piper_phonemize`, espeak-ng compilado em WASM, do pacote `@diffusionstudio/piper-wasm`) transforma o texto em fonemas e o modelo da voz (ONNX) roda no `onnxruntime-web` (WASM, até 4 threads). Tudo num `worker_thread` do main (`src/main/tts/`), encerrado após 3 min parado (a voz ocupa ~300 MB carregada). Sem binário nativo: o mesmo app em todo sistema.
+- Vai no app só o código (`build/tts/`, fora do asar: o JS do fonemizador e os `.wasm`, ~16 MB). Os dados são baixados na primeira leitura e conferidos pelo SHA-256 da lista em `src/main/tts/voices.ts`: os dados do espeak-ng (18 MB, uma vez) e a voz do idioma (~63 MB; Hugging Face `rhasspy/piper-voices` numa revisão fixa). Uma voz por idioma (pt-BR, inglês, espanhol), escolhidas por licença livre (CC0 / domínio público). O espeak-ng é GPL-3.0, compatível com a licença do Apollo.
+- O texto vem do script do modo leitura (`text()`): a seleção, senão o artigo (Readability) em parágrafos, senão o texto visível. É dividido em trechos curtos (`sentences.ts`); `SpeechReader` (puro) sintetiza o atual e os dois seguintes, e manda cada áudio (PCM) à UI, que toca com Web Audio e avisa quando acabou. Pausar é a UI suspender o áudio; a velocidade muda o `length_scale` dos próximos trechos.
+- Uma leitura por vez. Para ao fechar a aba lida ou navegar para outra página nela; continua ao trocar de aba (a barra oferece "Ir para a aba"). O texto nunca sai do computador.
+
+### D24: Assistentes por assinatura no painel de IA
+- Claude, ChatGPT e Gemini são o **site oficial** numa `WebContentsView` com a sessão do workspace (mesma configuração dos painéis laterais: atalhos, menu de contexto, pop-ups de login com a mesma sessão, compatibilidade do login do Google). Não há API não oficial nem uso do login fora do site: a assinatura vale porque é o próprio site, e os termos de uso continuam respeitados.
+- Uma vista por workspace e assistente (`src/main/ai/feature.ts`), viva ao trocar de assistente; fecha ao tirar o assistente da lista ou excluir o workspace. A barra (duas linhas de `AI_BAR_ROW`; uma só na "Chave de API") é desenhada pela UI em `#panel-area`, e a vista fica embaixo dela.
+- "Página", "Trecho", "Captura" e "Levar para…" focam o campo de mensagem num mundo isolado (seletores por site em `src/main/ai/sites.ts`; sem eles, o campo editável visível mais embaixo) e colam com `webContents.paste()`, como um Ctrl+V: os editores dos sites tratam colagem melhor que digitação simulada, e imagem só entra assim. O texto que a pessoa tinha na área de transferência volta depois. **Nunca envia.** Sem achar o campo (não logado, site mudou), o conteúdo fica na área de transferência e a barra avisa.
+
 ## Roadmap
 
 0. ✅ Validação técnica ([phase-0.md](phase-0.md))

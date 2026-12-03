@@ -86,6 +86,13 @@ export async function startSite(): Promise<TestSite> {
       case '/links':
         return html(`<a id="novo" href="/page?title=Aberto+do+painel" target="_blank">abrir</a>
           <p id="ua"></p><script>document.getElementById('ua').textContent = navigator.userAgent;</script>`, 'Links');
+      case '/checkout':
+        // Loja: endereço de entrega e cartão (sem autocomplete, como muitos sites brasileiros).
+        return html(`<form onsubmit="return false"><input id="nome" name="nome_completo"><input id="cpf" name="cpf">
+          <input id="cep" name="cep"><input id="rua" name="endereco"><input id="bairro" name="bairro"><input id="cidade" name="cidade">
+          <select id="uf" name="uf"><option value="">UF</option><option value="PE">Pernambuco</option><option value="SP">São Paulo</option></select>
+          <label for="num">Número do cartão</label><input id="num"><input id="titular" name="titular">
+          <input id="validade" name="validade" placeholder="MM/AA"><input id="cvv" name="cvv" placeholder="CVV"></form>`, 'Pagamento');
       case '/login':
         return html(`<form><input id="busca" type="search" name="q">
           <input id="email" type="email" name="email"><input id="senha" type="password" name="senha"></form>`, 'Entrar');
@@ -161,6 +168,21 @@ export async function startSite(): Promise<TestSite> {
           document.addEventListener('keydown', (e) => {
             if (e.ctrlKey && e.key === 'r') { e.preventDefault(); window.log.push('busca-reversa'); }
           });</script>`, 'Terminal');
+      case '/fake-ai': {
+        // Site de assistente falso (painel de IA): campo de mensagem como o do Claude (editor rico),
+        // um que só aparece depois de carregar (como os apps de página única), um <textarea>
+        // comum, ou nenhum (não está logado). Anota colagens e se algo foi enviado (Enter).
+        const kind = u.searchParams.get('kind') ?? 'pm';
+        const field = kind === 'pm' ? `<div data-testid="chat-input" class="ProseMirror" contenteditable="true" style="min-height:40px;border:1px solid"></div>`
+          : kind === 'ta' ? `<textarea style="width:300px;height:60px"></textarea>` : '';
+        return html(`<p>Assistente ${kind}</p>${field}<script>
+          window.boot = Math.random(); window.pastes = []; window.sent = 0;
+          document.addEventListener('paste', (e) => window.pastes.push([...e.clipboardData.items].map((i) => i.type)), true);
+          document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) window.sent++; }, true);
+          window.composer = () => { const el = document.querySelector('[contenteditable], textarea'); return el ? (el.value ?? el.innerText) : null; };
+          ${kind === 'late' ? `setTimeout(() => { const d = document.createElement('div'); d.id = 'prompt-textarea'; d.contentEditable = 'true'; d.style.minHeight = '40px'; document.body.append(d); }, 800);` : ''}
+          </script>`, u.searchParams.get('name') ?? 'Assistente');
+      }
       case '/find':
         return html(`<p>Cálculo I, cálculo II e CÁLCULO III.</p><p>Álgebra linear.</p>`, 'Disciplinas');
       case '/ingles':
@@ -540,7 +562,9 @@ export class Apollo {
     const inspect = inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : [];
     const proc = spawn(electronBin, [...inspect, ROOT, `--remote-debugging-port=${port}`, ...headless, ...args], {
       // APOLLO_SUGGEST_API vazio: os testes nunca pedem sugestões ao Google de verdade.
-      env: { ...process.env, APOLLO_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0', APOLLO_SUGGEST_API: '', ...env },
+      // Assistentes do painel de IA: página em branco no lugar dos sites reais (sem internet).
+      env: { ...process.env, APOLLO_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0', APOLLO_SUGGEST_API: '',
+        APOLLO_TEST_AI_SITES: JSON.stringify({ claude: 'about:blank#claude', chatgpt: 'about:blank#chatgpt', gemini: 'about:blank#gemini' }), ...env },
       stdio: ['ignore', 'ignore', process.env.APOLLO_E2E_LOG ? 'inherit' : 'ignore'],
     });
     const app = new Apollo(proc, port, userData);

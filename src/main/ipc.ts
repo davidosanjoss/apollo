@@ -2,7 +2,7 @@ import type { IpcMainEvent, WebContents } from 'electron';
 import type { PermissionKind, UiCommand } from '../shared/types';
 import { parseProxySettings } from './proxy';
 import { LANGUAGE_NAMES } from './translate/models';
-import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS } from '../shared/types';
+import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, NOTE_MAX } from '../shared/types';
 import { UI_URL } from './protocol';
 import { validDohUrl } from './settings';
 import { LOCK_OPTIONS_MIN } from './vault/service';
@@ -11,6 +11,13 @@ import { MODULES } from './modules';
 import { SPELLCHECK_MODES } from './spellcheck';
 import { MAX_CODE } from './customizations';
 import { READER_SIZES } from '../reader/template';
+import { AI_PROVIDERS } from '../shared/ai';
+import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
+import { SPEECH_RATES } from '../shared/types';
+import { voiceById } from './tts/voices';
+import { isAssistant } from './ai/sites';
+
+const speechRate = (v: unknown): v is number => (SPEECH_RATES as readonly unknown[]).includes(v);
 
 /**
  * Toda mensagem da UI é validada: tem que vir do frame principal da janela do
@@ -35,6 +42,8 @@ const hiddenHibernate = (v: unknown) => v === undefined || (HIDDEN_HIBERNATE_OPT
 export const validIcon = (v: unknown) => v === undefined || v === null
   || (typeof v === 'string' && v.trim() === v && v.length > 0 && v.length <= 16
     && [...new Intl.Segmenter('pt', { granularity: 'grapheme' }).segment(v)].length <= 2 && !/[<>&"'\s]/.test(v));
+/** Site de uma nota: nome de host (sem esquema, caminho ou espaços). */
+const site = (v: unknown): v is string => str(v, 253) && /^[a-z0-9.-]+$|^\[[0-9a-f:]+\]$/i.test(v as string) && !(v as string).startsWith('.');
 const password = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 1024;
 const url = (v: unknown): v is string => str(v, 8192) && /^(https?|apollo|file|about|data|view-source):/i.test(v as string);
 
@@ -71,8 +80,70 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'reading:toggle':
     case 'dark:toggle':
     case 'qr:show':
-    case 'qr:close': return { type: c.type } as UiCommand;
+    case 'qr:close':
+    case 'ai:toggle':
+    case 'ai:new-chat':
+    case 'ai:reload':
+    case 'ai:attach-selection':
+    case 'ai:dismiss':
+    case 'ai:attach-page':
+    case 'capture:show-file':
+    case 'capture:close': return { type: c.type } as UiCommand;
+    case 'focus:start': return c.minutes === null || (Number.isInteger(c.minutes) && (c.minutes as number) >= 1 && (c.minutes as number) <= 24 * 60)
+      ? ({ type: c.type, minutes: c.minutes } as UiCommand) : null;
+    case 'focus:stop':
+    case 'focus:allow': return { type: c.type } as UiCommand;
+    case 'focus:menu': return num(c.x) && num(c.y) ? ({ type: c.type, x: c.x, y: c.y } as UiCommand) : null;
+    case 'settings:focus': {
+      const s = c.settings as Record<string, unknown> | null;
+      if (!s || !Array.isArray(s.sites) || s.sites.length > FOCUS_MAX_SITES || !s.sites.every((x) => str(x, 253))) return null;
+      if (!(s.workspaces === null || (Array.isArray(s.workspaces) && s.workspaces.length <= 100 && s.workspaces.every(id)))) return null;
+      // Sites e horário passam pela mesma limpeza das configurações guardadas.
+      const parsed = parseFocusSettings(JSON.stringify(s));
+      if (s.schedule !== null && parsed.schedule === null) return null;
+      return { type: c.type, settings: parsed } as UiCommand;
+    }
+    case 'ai:send-to-menu': return num(c.x) && num(c.y) ? ({ type: c.type, x: c.x, y: c.y } as UiCommand) : null;
+    case 'ai:assistant':
+    case 'ai:send-to': return isAssistant(c.assistant) ? ({ type: c.type, assistant: c.assistant } as UiCommand) : null;
+    case 'settings:ai-assistants': return Array.isArray(c.assistants) && c.assistants.length >= 1 && c.assistants.length <= 4
+      && c.assistants.every(isAssistant) && new Set(c.assistants).size === c.assistants.length
+      ? ({ type: c.type, assistants: c.assistants } as UiCommand) : null;
+    case 'speech:start':
+    case 'speech:pause':
+    case 'speech:resume':
+    case 'speech:stop':
+    case 'speech:show-tab':
+    case 'speech:delete-voices': return { type: c.type } as UiCommand;
+    case 'speech:skip': return c.delta === 1 || c.delta === -1 ? ({ type: c.type, delta: c.delta } as UiCommand) : null;
+    case 'speech:rate': return speechRate(c.rate) ? ({ type: c.type, rate: c.rate } as UiCommand) : null;
+    case 'speech:played': return Number.isSafeInteger(c.id) && Number.isSafeInteger(c.index) && (c.index as number) >= 0
+      ? ({ type: c.type, id: c.id, index: c.index } as UiCommand) : null;
+    case 'settings:speech': return (c.voice === 'auto' || (str(c.voice, 64) && voiceById(c.voice) !== null)) && speechRate(c.rate)
+      ? ({ type: c.type, voice: c.voice, rate: c.rate } as UiCommand) : null;
+    case 'notes:toggle': return { type: c.type } as UiCommand;
+    case 'notes:save': return site(c.site) && str(c.text, NOTE_MAX) ? ({ type: c.type, site: c.site, text: c.text } as UiCommand) : null;
+    case 'notes:open-site': return site(c.site) ? ({ type: c.type, site: c.site } as UiCommand) : null;
+    case 'notes:width': return num(c.width) && c.width >= PANEL_MIN_WIDTH && c.width <= PANEL_MAX_WIDTH ? ({ type: c.type, width: Math.round(c.width) } as UiCommand) : null;
+    case 'ai:width': return num(c.width) && c.width >= PANEL_MIN_WIDTH && c.width <= PANEL_MAX_WIDTH ? ({ type: c.type, width: Math.round(c.width) } as UiCommand) : null;
+    case 'ai:set-key':
+      return AI_PROVIDERS.some((p) => p.id === c.provider) && (c.key === null || (typeof c.key === 'string' && c.key.length <= 512 && !/[\s]/.test(c.key.trim())))
+        ? ({ type: c.type, provider: c.provider, key: c.key } as UiCommand) : null;
+    case 'capture:start': return c.forAi === undefined || typeof c.forAi === 'boolean' ? ({ type: c.type, forAi: c.forAi === true } as UiCommand) : null;
+    case 'capture:mode': return c.mode === 'visible' || c.mode === 'full' ? ({ type: c.type, mode: c.mode } as UiCommand) : null;
+    case 'capture:copy':
+    case 'capture:save':
+    case 'capture:ai': {
+      if (c.rect === null) return { type: c.type, rect: null } as UiCommand;
+      const r = c.rect as Record<string, unknown> | undefined;
+      return r && num(r.x) && num(r.y) && num(r.width) && num(r.height)
+        ? ({ type: c.type, rect: { x: r.x, y: r.y, width: r.width, height: r.height } } as UiCommand) : null;
+    }
     case 'settings:translate-to': return typeof c.lang === 'string' && Object.hasOwn(LANGUAGE_NAMES, c.lang) ? ({ type: c.type, lang: c.lang } as UiCommand) : null;
+    case 'reading:delete-offline': return { type: c.type } as UiCommand;
+    case 'settings:gestures':
+    case 'settings:reading-offline': return typeof c.on === 'boolean' ? ({ type: c.type, on: c.on } as UiCommand) : null;
+    case 'reading:open-offline':
     case 'reading:open':
     case 'reading:remove': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
     case 'reading:mark': return id(c.itemId) && typeof c.read === 'boolean' ? ({ type: c.type, itemId: c.itemId, read: c.read } as UiCommand) : null;
@@ -123,7 +194,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'vault:disconnect': return { type: c.type } as UiCommand;
     case 'vault:menu': return num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'vault:fill': return id(c.itemId) ? (c as UiCommand) : null;
-    case 'vault:copy': return id(c.itemId) && ['username', 'password', 'totp'].includes(c.what as string) ? (c as UiCommand) : null;
+    case 'vault:copy': return id(c.itemId) && ['username', 'password', 'totp', 'card-number', 'card-code'].includes(c.what as string)
+      ? ({ type: c.type, itemId: c.itemId, what: c.what } as UiCommand) : null;
+    case 'vault:fill-card':
+    case 'vault:fill-identity': return id(c.itemId) ? ({ type: c.type, itemId: c.itemId } as UiCommand) : null;
     case 'vault:open':
     case 'vault:autofill': return { type: c.type } as UiCommand;
     case 'palette:toggle': return typeof c.open === 'boolean' ? (c as UiCommand) : null;

@@ -33,6 +33,7 @@
       <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
       <button id="translate-btn" class="icon-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
       <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
+      <button id="speech-btn" class="icon-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
       <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
       <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
       <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
@@ -87,6 +88,37 @@
       <button id="save-never">Nunca neste site</button>
     </div>
 
+    <div id="speech-bar" class="bar" hidden>
+      <button id="speech-prev" class="icon-btn" title="Trecho anterior">⏮</button>
+      <button id="speech-play" class="icon-btn" title="Pausar">⏸</button>
+      <button id="speech-next" class="icon-btn" title="Próximo trecho">⏭</button>
+      <span id="speech-text" aria-live="polite"></span>
+      <span id="speech-pos"></span>
+      <select id="speech-rate" aria-label="Velocidade da leitura">
+        <option value="0.75">0,75×</option>
+        <option value="1">1×</option>
+        <option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option>
+        <option value="1.75">1,75×</option>
+        <option value="2">2×</option>
+      </select>
+      <button id="speech-tab" hidden>Ir para a aba</button>
+      <button id="speech-stop" class="icon-btn" title="Parar a leitura">✕</button>
+    </div>
+
+    <div id="focus-bar" class="bar" hidden>
+      <span id="focus-text"></span>
+      <span class="spacer"></span>
+      <button id="focus-allow">Liberar por 5 minutos</button>
+      <button id="focus-stop">Desligar o modo foco</button>
+    </div>
+
+    <div id="offline-bar" class="bar" hidden>
+      <span id="offline-text"></span>
+      <span class="spacer"></span>
+      <button id="offline-retry">Tentar o site de novo</button>
+    </div>
+
     <div id="update-bar" class="bar" hidden>
       <span id="update-text"></span>
       <span class="spacer"></span>
@@ -105,9 +137,12 @@
           <button type="button" data-section="downloads">Downloads</button>
           <button type="button" data-section="bookmarks">Favoritos</button>
           <button type="button" data-section="media">Vídeo</button>
+          <button type="button" data-section="gestures">Gestos do mouse</button>
+          <button type="button" data-section="focus">Modo foco</button>
           <button type="button" data-section="languages">Idiomas</button>
           <button type="button" data-section="sync">Sincronização</button>
           <button type="button" data-section="vault">Bitwarden</button>
+          <button type="button" data-section="ai">IA</button>
           <button type="button" data-section="modules">Módulos e personalizações</button>
           <button type="button" data-section="about">Sobre o Apollo</button>
         </nav>
@@ -173,6 +208,33 @@
             <p class="hint">Cada workspace tem os próprios favoritos, com pastas e subpastas.</p>
             <p><button type="button" id="settings-manage-bookmarks">Gerenciar favoritos…</button>
               <button type="button" id="settings-import-bookmarks">Importar de outro navegador…</button></p>
+            <h3>Ler depois</h3>
+            <label class="remember"><input type="checkbox" id="settings-reading-offline"> Guardar uma cópia de cada página para ler sem internet</label>
+            <p class="hint">A cópia (texto, imagens e estilo, num arquivo só) é feita ao pôr a página na lista e apagada ao tirá-la. Sem conexão, a página abre pela cópia. <span id="reading-offline-size"></span></p>
+            <p><button type="button" id="settings-reading-offline-delete">Apagar as cópias offline</button></p>
+          </div>
+
+          <div class="settings-section" data-section="focus" hidden>
+            <h2>Modo foco</h2>
+            <p class="hint">Com o modo foco ligado (botão ◎ na barra da direita), os sites abaixo não abrem nas abas: aparece um aviso, com a opção de liberar por 5 minutos.</p>
+            <label>Sites bloqueados (um por linha; vale para os subdomínios)
+              <textarea id="focus-sites" rows="8" spellcheck="false"></textarea></label>
+            <p class="hint" id="focus-sites-note"></p>
+            <h3>Ligar sozinho</h3>
+            <label class="remember"><input type="checkbox" id="focus-schedule-on"> Nos dias e horário abaixo</label>
+            <div id="focus-days" class="focus-days"></div>
+            <div class="row-inline focus-hours"><label>Das <input type="time" id="focus-start" value="08:00"></label>
+              <label>às <input type="time" id="focus-end" value="12:00"></label></div>
+            <h3>Workspaces</h3>
+            <div id="focus-workspaces"></div>
+            <p><button type="button" id="focus-save" class="primary">Salvar</button> <span id="focus-saved" class="hint"></span></p>
+          </div>
+
+          <div class="settings-section" data-section="gestures" hidden>
+            <h2>Gestos do mouse</h2>
+            <label class="remember"><input type="checkbox" id="settings-gestures"> Usar gestos: segure o botão direito na página, desenhe e solte</label>
+            <p class="hint">Um clique direito sem arrastar abre o menu normalmente (ao soltar o botão).</p>
+            <table id="gesture-list" class="gesture-list"></table>
           </div>
 
           <div class="settings-section" data-section="media" hidden>
@@ -195,6 +257,18 @@
       <label>Traduzir páginas para <select id="translate-to"></select></label>
       <p class="hint">A tradução é feita no seu computador (motor do Firefox Translations): o texto da página não sai daqui. Na primeira vez que você traduz de um idioma, o modelo dele (~20 a 45 MB) é baixado e conferido; depois funciona sem internet.</p>
       <div class="settings-row"><span id="translate-models"></span><button type="button" id="translate-delete">Apagar modelos baixados</button></div>
+            <h3>Leitura em voz alta</h3>
+      <label>Voz <select id="speech-voice"><option value="auto">Automática (pelo idioma da página)</option></select></label>
+      <label>Velocidade <select id="speech-default-rate">
+        <option value="0.75">0,75×</option>
+        <option value="1">1×</option>
+        <option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option>
+        <option value="1.75">1,75×</option>
+        <option value="2">2×</option>
+      </select></label>
+      <p class="hint">A voz é gerada no seu computador (Piper): o texto da página não sai daqui. Na primeira leitura num idioma, a voz dele (~63 MB, mais 18 MB de dados de pronúncia uma vez só) é baixada e conferida; depois funciona sem internet. Ctrl+Shift+U lê a página (ou o trecho selecionado) e para a leitura.</p>
+      <div class="settings-row"><span id="speech-voices"></span><button type="button" id="speech-delete">Apagar vozes baixadas</button></div>
           </div>
 
           <div class="settings-section" data-section="sync" hidden>
@@ -268,6 +342,18 @@
       </div>
           </div>
 
+          <div class="settings-section" data-section="ai" hidden>
+            <h2>IA</h2>
+            <h3>Assistentes no painel</h3>
+            <p class="hint">O painel de IA (botão ✦ na barra da direita) tem uma barra para trocar de assistente. Claude, ChatGPT e Gemini abrem o <strong>site oficial</strong>, logado com a sua conta: vale a sua assinatura, e as conversas ficam no histórico do próprio site. Os botões da barra põem a página, o trecho selecionado ou uma captura no campo de mensagem; enviar é sempre com você. O login fica salvo no workspace (cada workspace pode ter outra conta).</p>
+            <div id="ai-assistants"></div>
+            <h3>Chave de API</h3>
+            <p class="hint">"Chave de API" conversa dentro do Apollo, sem site, usando a <strong>sua chave de API</strong> de um dos provedores. A chave fica cifrada no computador e só é enviada ao próprio provedor. A conversa não é guardada: some ao começar outra ou ao fechar o Apollo.</p>
+            <p class="hint" id="ai-no-keyring" hidden>Sem chaveiro do sistema: a chave vale só até fechar o Apollo.</p>
+            <div id="ai-providers"></div>
+            <p class="hint">O uso é cobrado pelo provedor, na sua conta de API (é separado da assinatura do app de chat). Só o que você manda no painel sai do computador: o texto da página ou uma captura vão apenas quando você os anexa.</p>
+          </div>
+
           <div class="settings-section" data-section="about" hidden>
             <h2>Sobre o Apollo</h2>
             <p id="about-version"></p>
@@ -312,8 +398,37 @@
 
       <!-- Painel lateral aberto: o processo principal desenha o site aqui. -->
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
-      <div id="panel-area" hidden></div>
+      <div id="panel-area" hidden>
+        <!-- Painel de IA: barra dos assistentes (o site de cada um ou a conversa com chave de API fica embaixo, nativa). -->
+        <div id="ai-bar" hidden>
+          <div id="ai-tabs" role="tablist" aria-label="Assistentes"></div>
+          <div id="ai-row2">
+            <div id="ai-actions">
+              <button id="ai-page" class="icon-btn" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></button>
+              <button id="ai-selection" class="icon-btn" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg></button>
+              <button id="ai-capture" class="icon-btn" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+              <button id="ai-send-to" class="icon-btn" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button>
+              <span class="spacer"></span>
+              <button id="ai-new" class="icon-btn" title="Nova conversa"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button id="ai-reload" class="icon-btn" title="Recarregar o site"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button>
+            </div>
+            <div id="ai-notice" hidden><span id="ai-notice-text"></span><button id="ai-notice-close" class="icon-btn" title="Fechar o aviso">✕</button></div>
+          </div>
+        </div>
+        <!-- Notas por site: desenhadas aqui mesmo (sem página nativa por cima). -->
+        <section id="notes-pane" hidden>
+          <header><h2>Notas</h2><span id="notes-site"></span><span class="spacer"></span>
+            <button id="notes-close" class="icon-btn" title="Fechar">✕</button></header>
+          <p id="notes-nosite" class="hint" hidden>Abra uma página de um site para anotar sobre ele.</p>
+          <textarea id="notes-text" placeholder="Escreva aqui: vale para todas as páginas deste site, neste workspace. Salva sozinho." spellcheck="true"></textarea>
+          <p id="notes-status" class="hint"></p>
+          <details id="notes-others-box" hidden><summary id="notes-others-title">Outras notas</summary><ul id="notes-others"></ul></details>
+        </section>
+      </div>
       <nav id="panel-rail">
+        <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
+        <button id="notes-btn" class="rail-btn notes" title="Notas deste site"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
+        <button id="focus-btn" class="rail-btn notes" title="Modo foco"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/></svg></button>
         <div id="panel-list"></div>
         <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
         <span class="spacer"></span>
@@ -504,6 +619,32 @@
         <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="capture-dialog">
+    <form method="dialog">
+      <div class="capture-bar">
+        <div class="seg" role="radiogroup" aria-label="O que capturar">
+          <button type="button" data-mode="visible">Área visível</button>
+          <button type="button" data-mode="full">Página inteira</button>
+        </div>
+        <span class="hint" id="capture-hint">Arraste na imagem para recortar uma parte.</span>
+        <span class="spacer"></span>
+        <button type="button" id="capture-close" class="icon-btn" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="capture-stage">
+        <div id="capture-inner"><img id="capture-img" alt="Captura da página" draggable="false"><div id="capture-sel" hidden></div></div>
+        <div id="capture-busy" hidden>Capturando…</div>
+      </div>
+      <div class="dialog-actions">
+        <span id="capture-notice" class="hint"></span>
+        <button type="button" id="capture-show" hidden>Mostrar na pasta</button>
+        <span class="spacer"></span>
+        <button type="button" id="capture-copy">Copiar</button>
+        <button type="button" id="capture-save">Salvar…</button>
+        <button type="button" id="capture-ai" class="primary">Perguntar à IA</button>
       </div>
     </form>
   </dialog>

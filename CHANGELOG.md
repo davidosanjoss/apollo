@@ -4,6 +4,26 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [0.14.0] - 2026-12-02
+
+### Adicionado
+- Painel de IA (botão ✦ na barra da direita, ou Ctrl+K): converse com o Claude, o ChatGPT ou o Gemini ao lado da página, com a sua chave de API (Configurações → IA: "Salvar e testar" confere a chave e lista os modelos da sua conta). A chave fica cifrada pelo chaveiro do sistema e só vai ao próprio provedor. Escolha o modelo no topo do painel; as respostas chegam aos poucos e dá para parar no meio. O botão de página inclui o texto da aba atual na pergunta; no botão direito, "Perguntar à IA sobre esta página" ou "…sobre o trecho" (com texto selecionado). A conversa não é guardada: some em "Nova conversa" ou ao fechar o Apollo.
+- Painel de IA com a sua assinatura: a barra no topo do painel troca entre Claude, ChatGPT e Gemini (o site oficial de cada um, logado com a sua conta, então vale a assinatura Pro/Plus) e a conversa com chave de API. Cada um continua aberto ao trocar, sem perder a conversa. Os botões da barra põem no campo de mensagem do assistente o texto da página, o trecho selecionado ou uma captura; "Levar para…" copia o que você escreveu para outro assistente, para comparar respostas. Nada é enviado sozinho: você revisa e aperta Enter. O login fica salvo no workspace (cada workspace pode usar outra conta). Quais assistentes aparecem, e em que ordem, em Configurações → IA.
+- Capturar página (Ctrl+Shift+S, botão direito na página, Ctrl+K ou a câmera do painel de IA): área visível ou página inteira, com pré-visualização. Arraste na imagem para ficar só com uma parte; depois copie, salve em PNG ou mande ao painel de IA ("Perguntar à IA").
+- Gestos do mouse: segure o botão direito na página, desenhe e solte. ← voltar, → avançar, ↑↓ recarregar, ↓ nova aba, ↓→ fechar a aba, ↑ reabrir a última fechada, ↑→ / ↑← próxima / anterior. Clique direito sem arrastar abre o menu (ao soltar o botão). Lista e opção para desligar em Configurações → Gestos do mouse.
+- Modo foco: o botão ◎ na barra da direita (ou Ctrl+K) liga o bloqueio dos sites que distraem por 25 min, 50 min, 1 h 30, 3 h ou até desligar; também pode ligar sozinho em dias e horário escolhidos. Abas abertas nesses sites viram um aviso, e a barra oferece "Liberar por 5 minutos" e "Desligar". A lista de sites (já vem com YouTube, Instagram, Facebook, X, TikTok, Reddit e Netflix), o horário e os workspaces onde vale ficam em Configurações → Modo foco.
+- Cartão e endereço pelo Bitwarden: os cartões e as identidades do cofre aparecem no menu da chave (e em "Bitwarden: cartão ou endereço…" no botão direito de um campo). "Preencher" completa nome, CPF (campo "SSN" do Bitwarden), e-mail, telefone, CEP, rua, complemento, bairro (endereço 3), cidade, UF e país, ou número, titular, validade e código do cartão. Campos já digitados ficam como estão. Cartão só em página segura (https); "Copiar número" e "Copiar código de segurança" servem para formulários dentro de quadros de pagamento.
+- Notas por site: botão de notas na barra da direita abre um painel ao lado da página para anotar sobre o site (vale para todas as páginas dele, em cada workspace). Salva sozinho enquanto você digita; o botão ganha um ponto quando o site tem nota, e o painel lista as outras notas do workspace (clique para abrir o site). Apagar o texto apaga a nota.
+- "Ler depois" offline: ao guardar uma página, o Apollo salva uma cópia dela (texto, imagens e estilo, num arquivo só). Sem internet ou com o site fora do ar, a página abre pela cópia, com um aviso e o botão "Tentar o site de novo"; na lista, o botão ⤓ abre a cópia direto. Tirar da lista apaga a cópia. Liga por padrão; em Configurações → Favoritos dá para desligar e apagar as cópias.
+
+- Leitura em voz alta com voz natural gerada no seu computador (Piper): o botão de alto-falante na barra de endereço (ou Ctrl+Shift+U, Ctrl+K, botão direito na página) lê o artigo da página; com texto selecionado, lê só o trecho (também por "Ler o trecho em voz alta" no botão direito). A barra mostra o trecho atual, com pausar, voltar, avançar, velocidade (0,75× a 2×) e parar; trocar de aba não interrompe. A voz segue o idioma da página (português do Brasil, inglês ou espanhol) ou a escolhida em Configurações → Idiomas. O texto não sai do computador; na primeira leitura de cada idioma a voz (~63 MB, mais 18 MB de dados de pronúncia uma vez só) é baixada e conferida pelo hash, e depois funciona sem internet.
+
+### Alterado
+- Dependências atualizadas (tldts, vitest, electron-builder e outras), sem nenhum alerta de segurança do npm.
+
+### Corrigido
+- Configurações: as caixas de seleção apareciam em cima do texto (em vez de ao lado) em todas as seções.
+
 ## [0.13.0] - 2026-12-01
 
 ### Adicionado

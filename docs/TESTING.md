@@ -55,6 +55,7 @@ No Linux os testes de integração rodam **sem abrir janelas** (`--ozone-platfor
 
 - `APOLLO_E2E_SHOW=1 npm run test:e2e` mostra as janelas (útil para depurar).
 - `APOLLO_E2E_LOG=1 npm run test:e2e` mostra o log do Electron.
+- Opcionais, com internet (baixam modelos de verdade): `APOLLO_E2E_REAL_TRANSLATE=1` (tradução, ~22 MB) e `APOLLO_E2E_REAL_TTS=1` (leitura em voz alta, ~81 MB; com `APOLLO_E2E_VOICES_DIR=<pasta>` usa arquivos já baixados em vez de baixar).
 
 ### Variáveis só para testes
 
@@ -66,5 +67,9 @@ Lidas pelo app apenas para tornar cenários de tempo determinísticos (sem efeit
 | `APOLLO_TEST_MINUTE_MS` | Duração de um "minuto" da hibernação |
 | `APOLLO_TEST_HIBERNATION_TICK_MS` | Intervalo da verificação de hibernação |
 | `APOLLO_TEST_FILTERS_ADS` / `_TRACKING` | Listas de bloqueio de teste (texto) no lugar das reais; desliga a atualização semanal. Use `testFilters(dir)` |
+| `APOLLO_AI_BASE_ANTHROPIC` / `_OPENAI` / `_GEMINI` | Endereço das APIs de IA (servidor falso de `tests/fixtures/ai-server.ts`; use `aiEnv(servidor)`) |
+| `APOLLO_TEST_FAKE_TRANSLATE` | Tradutor falso ("[pt] texto"), sem baixar modelos |
+| `APOLLO_TEST_FAKE_TTS` | Voz falsa (um tom curto por trecho), sem baixar vozes |
+| `APOLLO_TEST_AI_SITES` | Endereço dos sites dos assistentes do painel de IA (JSON `{ "claude": "…" }`). O harness já põe páginas em branco; `ai-sites.test.ts` usa o site falso `/fake-ai` |
 
 Passe com `Apollo.launch(perfil, { VAR: 'valor' })`.

@@ -13,6 +13,8 @@ let main: Cdp;
 const SECRET = 'JBSWY3DPEHPK3PXP';
 const NEW_URI = 'otpauth://totp/Teste:sem2fa%40teste.com?secret=KRSXG5CTMVRXEZLUKN2XAZLSKNSWG4TFOQ&issuer=Teste';
 const code = (secret = SECRET) => totp(parseTotp(secret)).code;
+/** O código desta janela de 30 s ou da anterior (a janela pode virar entre copiar e conferir). */
+const recentCode = (got: string) => [Date.now(), Date.now() - 30_000].some((t) => totp(parseTotp(SECRET), t).code === got);
 
 beforeAll(async () => {
   site = await startSite();
@@ -51,10 +53,11 @@ describe('app autenticador (TOTP do Bitwarden)', () => {
     const login = await open('/login', 'Entrar');
     await app.send({ type: 'vault:fill', itemId: 'item-0' });
     await waitFor(async () => (await login.eval<string>(`document.getElementById('senha').value`)) === 'senha-do-site', 'senha preenchida');
-    await waitFor(async () => (await clipboard()) === code(), 'código na área de transferência');
+    // Regressão (teste instável): conferia só o código do instante da conferência; falhava na virada da janela.
+    await waitFor(async () => recentCode(await clipboard()), 'código na área de transferência');
     login.close();
     const otp = await open('/codigo', 'Verificação');
-    await waitFor(async () => (await digits(otp)) === code(), 'código preenchido nas caixinhas', 8000);
+    await waitFor(async () => recentCode(await digits(otp)), 'código preenchido nas caixinhas', 8000);
     otp.close();
   });
 

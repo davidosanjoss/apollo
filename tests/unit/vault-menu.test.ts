@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vaultMenu } from '../../src/main/vault/menu';
+import { securePage, vaultMenu, walletMenu } from '../../src/main/vault/menu';
 import type { VaultLogin } from '../../src/main/vault/vault';
 
 const login = (over: Partial<VaultLogin> = {}): VaultLogin =>
@@ -34,5 +34,41 @@ describe('vaultMenu', () => {
     const second = subs[1].kind === 'submenu' ? subs[1].items : [];
     expect(second.find((i) => i.kind === 'action' && i.label === 'Copiar usuário')).toMatchObject({ enabled: false });
     expect(second.some((i) => i.kind === 'action' && i.label.includes('TOTP'))).toBe(true);
+  });
+});
+
+describe('cartões e endereços', () => {
+  const wallet = {
+    cards: [{ id: 'k1', name: 'Nubank', brand: 'Mastercard', last4: '1234', organizationId: null }],
+    identities: [{ id: 'i1', name: 'Casa', summary: 'Ana Souza · Recife/PE', organizationId: null }],
+  };
+  const flat = (items: ReturnType<typeof vaultMenu>): ReturnType<typeof vaultMenu> =>
+    items.flatMap((i) => (i.kind === 'submenu' ? [i, ...flat(i.items)] : [i]));
+
+  it('aparecem no menu da chave mesmo sem login para o site', () => {
+    const items = flat(vaultMenu('unlocked', [], 'loja.com', [], wallet));
+    const labels = items.map((i) => ('label' in i ? i.label : '—'));
+    expect(labels).toContain('Nubank — Mastercard •••• 1234');
+    expect(labels).toContain('Preencher: Casa — Ana Souza · Recife/PE');
+    expect(items.flatMap((i) => (i.kind === 'action' ? [i.command] : []))).toEqual(expect.arrayContaining([
+      { type: 'vault:fill-card', itemId: 'k1' }, { type: 'vault:copy', itemId: 'k1', what: 'card-number' },
+      { type: 'vault:copy', itemId: 'k1', what: 'card-code' }, { type: 'vault:fill-identity', itemId: 'i1' }]));
+  });
+
+  it('página sem https: cartão desativado (endereço continua)', () => {
+    const items = flat(walletMenu(wallet, false));
+    expect(items.find((i) => i.kind === 'action' && i.command.type === 'vault:fill-card')).toMatchObject({ enabled: false });
+    expect(items.find((i) => i.kind === 'action' && i.command.type === 'vault:fill-identity')).toMatchObject({ enabled: true });
+  });
+
+  it('securePage: https e o próprio computador', () => {
+    expect(securePage('https://loja.com/pagar')).toBe(true);
+    expect(securePage('http://127.0.0.1:8080/x')).toBe(true);
+    expect(securePage('http://loja.com/pagar')).toBe(false);
+    expect(securePage('file:///tmp/x.html')).toBe(false);
+  });
+
+  it('cofre bloqueado: nada de cartão', () => {
+    expect(JSON.stringify(vaultMenu('locked', [], 'loja.com', [], wallet))).not.toContain('Nubank');
   });
 });

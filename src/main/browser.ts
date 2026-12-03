@@ -15,6 +15,10 @@ import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
 import { detectLanguage } from './translate/detect';
 import { TranslationEngine } from './translate/engine';
+import { PiperEngine, type SpeechEngine } from './tts/engine';
+import { SpeechReader } from './tts/speech';
+import { splitSentences } from './tts/sentences';
+import { VOICES, cachedBytes as voicesCachedBytes, missingBytes as voiceMissingBytes, voiceById, voiceFor } from './tts/voices';
 import { LANGUAGE_NAMES, cachedBytes, missingBytes, route } from './translate/models';
 
 /** Título de reserva para "Ler depois" (página sem título): o host. */
@@ -35,7 +39,7 @@ import type { BlockKind } from './privacy/blocker';
 import { privacyMenu } from './privacy/menu';
 import { permissionsMenu } from './permissions-menu';
 import type { MenuModelItem } from './menu-model';
-import { vaultMenu } from './vault/menu';
+import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
 import { customizationsFor } from './customizations';
 import { parseSpellcheck, spellcheckLanguages } from './spellcheck';
@@ -82,6 +86,10 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
 import type { RequestContext } from './network';
 import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTab } from './tab-order';
 import { captureSessionCookies, restoreSessionCookies, type Cipher } from './session-cookies';
+import { AiFeature } from './ai/feature';
+import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
+import { GestureTracker } from './gestures';
+import { blockedSite, FOCUS_ALLOW_MIN, FOCUS_DURATIONS, focusStatus, parseFocusSettings, type FocusSettings, type FocusStatus } from './focus';
 import { newId } from './store';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
@@ -91,7 +99,7 @@ import { clampRatio, parseSplits, partnerOf, splitBounds, type Split } from './s
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
-import { DEFAULT_DOWNLOAD_KEEP_DAYS, DOWNLOAD_KEEP_DAYS } from '../shared/types';
+import { DEFAULT_DOWNLOAD_KEEP_DAYS, DOWNLOAD_KEEP_DAYS, SPEECH_RATES } from '../shared/types';
 import type { UpdateCheck } from './update-check';
 import type { SyncService } from './sync/service';
 import type { ApplyHooks } from './sync/local';
@@ -161,7 +169,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -175,6 +183,21 @@ export class Browser {
   private attachedTabId: string | null = null;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private overlayOpen = false;
+  /** Captura em andamento: a página aparece mesmo com o diálogo da captura aberto. */
+  private capturing = false;
+  readonly ai: AiFeature;
+  /** Ler depois: cópias offline (MHTML). */
+  private readonly offline = new OfflineCopies(path.join(app.getPath('userData'), 'reading-offline'));
+  /** Abas mostrando a cópia offline (sem internet): quando ela foi salva. */
+  private readonly offlineTabs = new Map<string, number>();
+  /** Painel de notas por site (desenhado pela UI no espaço dos painéis laterais). */
+  private notesOpen = false;
+  /** Gestos do mouse por aba, e o menu de contexto esperando o botão direito ser solto. */
+  private readonly gestures = new Map<string, GestureTracker>();
+  private readonly pendingMenus = new Map<string, () => void>();
+  /** Abas novas que devem abrir direto a cópia ("Abrir a cópia salva"). */
+  private readonly forceOffline = new Map<string, string>();
+  private aiPageKey = '';
   private update: UpdateStatus | null = null;
   private pushScheduled = false;
 
@@ -199,8 +222,44 @@ export class Browser {
       },
     });
 
+    this.ai = new AiFeature({
+      win,
+      activePage: () => {
+        const t = this.activeTab();
+        const wc = t ? this.views.get(t.id)?.webContents : undefined;
+        if (!t || !wc || wc.isDestroyed() || !/^(https?|file):/i.test(wc.getURL())) return null;
+        return { wc, title: wc.getTitle() || t.title, url: wc.getURL() };
+      },
+      openTab: (url) => this.createTab(this.activeWorkspaceId, url, { activate: true }),
+      closeSidePanel: () => { this.closePanel(); this.notesOpen = false; },
+      panelBounds: () => this.panelBounds,
+      overlayOpen: () => this.overlayOpen,
+      onKey: (input) => {
+        const action = shortcutFor(input);
+        if (!action || PAGE_FIRST.has(action)) return false; // Ctrl+F, Ctrl+R… ficam com o painel
+        this.runShortcut(action);
+        return true;
+      },
+      withPageVisible: async (fn) => {
+        // Mesmo que o diálogo da captura abra no meio, a página continua à mostra até o fim.
+        const hidden = this.overlayOpen;
+        this.capturing = true;
+        this.layout();
+        if (hidden) await new Promise((r) => setTimeout(r, 120)); // um quadro pintado antes de capturar
+        try { return await fn(); } finally { this.capturing = false; this.layout(); }
+      },
+      activeWorkspaceId: () => this.activeWorkspaceId,
+      siteView: (workspaceId) => this.sideView(workspaceId),
+      sessionReady: (workspaceId) => this.sessionsReady.get(workspaceId) ?? Promise.resolve(),
+      popup: (items, x, y) => this.popup(items, x, y),
+      push: () => this.push(),
+      sendUi: (ev) => { if (ev.type === 'open-settings') this.focusUi(); this.emit(ev); },
+      downloadsDir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
+    }, store, cipher, store);
+
     // Temporários de uma execução anterior (ex.: o app caiu) não sobrevivem.
     store.deleteTemporaryWorkspaces();
+    this.offline.prune(store.readingIds()); // cópias de itens que não existem mais
     store.pruneHistory();
     setGoogleCompat(store.getKv('google-compat') !== '0');
 
@@ -456,6 +515,16 @@ export class Browser {
       this.awaitingLoad.delete(tab.id);
     }
     if (wc.isDestroyed()) return;
+    const copy = this.forceOffline.get(tab.id);
+    if (copy) {
+      this.forceOffline.delete(tab.id);
+      const item = this.store.readingById(copy);
+      if (item?.offlineAt && this.offline.has(copy)) {
+        this.offlineTabs.set(tab.id, item.offlineAt);
+        wc.loadURL(this.offline.urlOf(copy)).catch(() => {});
+        return;
+      }
+    }
     const history = this.store.getTab(tab.id)?.history ?? null;
     if (history) {
       this.restoring.add(tab.id);
@@ -481,9 +550,13 @@ export class Browser {
     if (timer) { clearTimeout(timer); this.historyTimers.delete(tabId); }
     const wc = this.views.get(tabId)?.webContents;
     if (!wc || wc.isDestroyed() || this.restoring.has(tabId) || !this.store.getTab(tabId)) return;
-    const entries = wc.navigationHistory.getAllEntries();
+    const all = wc.navigationHistory.getAllEntries();
+    // Regressão: a cópia offline (file://…mhtml) entrava no histórico e voltava ao restaurar a aba.
+    const active = wc.navigationHistory.getActiveIndex();
+    const entries = all.filter((e) => !this.offline.isCopyUrl(e.url));
     if (entries.length === 0) return;
-    this.store.setTabHistory(tabId, { index: wc.navigationHistory.getActiveIndex(), entries });
+    const index = Math.min(entries.length - 1, active - all.slice(0, active).filter((e) => this.offline.isCopyUrl(e.url)).length);
+    this.store.setTabHistory(tabId, { index: Math.max(0, index), entries });
   }
 
   private scheduleHistorySave(tabId: string): void {
@@ -537,10 +610,14 @@ export class Browser {
       // Código-fonte: o evento traz a URL de dentro; a aba guarda "view-source:…" (senão,
       // ao restaurar ou acordar da hibernação, abriria a página em vez do código).
       const shown = wc.getURL();
+      // Cópia offline: a aba continua com o endereço original (recarregar tenta a internet).
+      if (this.offline.isCopyUrl(url)) { this.push(); return; }
       this.httpsUpgrades.navigated(tabId, url);
       // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
+      // Leitura em voz alta da página que saiu: para (a nova página é outro texto).
+      if (this.speech.tabId === tabId && url !== this.speechUrl) this.speech.stop();
       // Apagar ao fechar: o site passa a ter dados; o que a aba deixou para trás é conferido.
       this.siteCleaner.touch(workspaceId, url);
       this.siteCleaner.schedule(workspaceId);
@@ -562,7 +639,11 @@ export class Browser {
     // da página nova chegam pelo serviço de rede e podem ser contadas antes do evento
     // did-navigate (commit) — zerar ali apagava bloqueios já contados (visto no CI).
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.blocked.delete(tabId);
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.blocked.delete(tabId);
+        if (!this.offline.isCopyUrl(details.url)) this.offlineTabs.delete(tabId);
+        if (!details.url.startsWith('apollo://error')) this.focusTabs.delete(tabId);
+      }
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
       if (!isMainFrame) return;
@@ -578,6 +659,16 @@ export class Browser {
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
+      // Modo foco: o pipeline cancelou a navegação; a aba mostra o aviso (com o endereço do site).
+      const focused = this.focusCancelled.get(tabId);
+      if (focused) {
+        this.focusCancelled.delete(tabId);
+        this.focusTabs.set(tabId, focused);
+        update({ url: focused, title: 'Modo foco' });
+        const q = new URLSearchParams({ kind: 'focus', url: focused, until: String(this.focusNow().until ?? 0) });
+        wc.loadURL(`apollo://error/?${q}`).catch(() => {});
+        return;
+      }
       // Só HTTPS: o site não tem versão segura (ou voltou para http): aviso com "continuar".
       const httpUrl = this.httpsWarn.get(tabId);
       this.httpsWarn.delete(tabId);
@@ -588,6 +679,16 @@ export class Browser {
         return;
       }
       if (code === -3 /* ERR_ABORTED */) return;
+      // Sem internet (ou site fora do ar) e a página está no "Ler depois" com cópia: mostra a cópia.
+      if (OFFLINE_ERRORS.has(code)) {
+        const item = this.store.readingByUrl(workspaceId, validatedURL);
+        if (item?.offlineAt && this.offline.has(item.id)) {
+          this.offlineTabs.set(tabId, item.offlineAt);
+          update({ url: validatedURL });
+          wc.loadURL(this.offline.urlOf(item.id)).catch(() => {});
+          return;
+        }
+      }
       update({ url: validatedURL, title: 'Erro ao carregar' });
       const q = new URLSearchParams({ url: validatedURL, code: String(code), desc: description });
       wc.loadURL(`apollo://error/?${q}`).catch(() => {});
@@ -605,7 +706,30 @@ export class Browser {
       event.preventDefault();
       this.runShortcut(action);
     });
-    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, workspaceId, tabId));
+    // Gestos: o menu de contexto (que no Linux chega ao APERTAR o botão) espera o botão ser
+    // solto; se virou gesto, não aparece.
+    const gesture = new GestureTracker();
+    this.gestures.set(tabId, gesture);
+    wc.on('before-mouse-event', (event, mouse) => {
+      if (!this.gesturesOn()) return;
+      const r = gesture.feed(mouse);
+      if (r.kind === 'consume') event.preventDefault();
+      else if (r.kind === 'done') {
+        event.preventDefault();
+        this.pendingMenus.delete(tabId);
+        if (r.action && this.activeTab()?.id === tabId) this.runShortcut(r.action);
+      } else if (r.kind === 'click') {
+        const show = this.pendingMenus.get(tabId);
+        this.pendingMenus.delete(tabId);
+        show?.();
+      }
+    });
+    wc.on('context-menu', (_e, params) => {
+      const show = () => { if (!wc.isDestroyed()) this.showPageMenu(wc, params, workspaceId, tabId); };
+      if (!this.gesturesOn()) show();
+      else if (gesture.pressing) this.pendingMenus.set(tabId, show);
+      else if (!gesture.justGestured()) show();
+    });
     // Popups (login "Entrar com o Google" etc.): a mesma identificação das abas.
     wc.on('did-create-window', (popup) => applyUserAgent(popup.webContents, app.userAgentFallback));
 
@@ -641,6 +765,8 @@ export class Browser {
     const view = this.views.get(tabId);
     if (!view) return;
     this.captureHistory(tabId);
+    this.gestures.delete(tabId);
+    this.pendingMenus.delete(tabId);
     const wc = view.webContents;
     const wcId = wc.id;
     const forget = () => {
@@ -1402,47 +1528,60 @@ export class Browser {
     if (existing && !existing.webContents.isDestroyed()) return existing;
     const p = this.store.getPanel(id);
     if (!p) return null;
+    const view = this.sideView(p.workspaceId, p.mobile);
+    const wc = view.webContents;
+    wc.on('page-title-updated', (_e, title) => { this.store.updatePanel(id, { title }); this.push(); });
+    wc.on('page-favicon-updated', (_e, icons) => { this.store.updatePanel(id, { favicon: icons[0] ?? null }); this.push(); });
+    wc.on('render-process-gone', () => this.destroyPanelView(id));
+    wc.on('dom-ready', () => this.applyCustomizations(wc));
+    this.panelViews.set(id, view);
+    void this.sessionsReady.get(p.workspaceId)?.then(() => { if (!wc.isDestroyed()) wc.loadURL(p.url).catch(() => {}); });
+    return view;
+  }
+
+  /**
+   * Página ao lado (painel lateral ou assistente do painel de IA) com os logins do workspace:
+   * atalhos do navegador, menu de contexto, links "nova aba" viram abas e pop-ups (login com
+   * Google etc.) abrem numa janelinha com a mesma sessão.
+   */
+  private sideView(workspaceId: string, mobile = false): WebContentsView {
     const view = new WebContentsView({
       webPreferences: {
-        session: this.sessionFor(p.workspaceId), // logins do workspace escolhido
+        session: this.sessionFor(workspaceId), // logins do workspace escolhido
         sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: true,
         preload: path.join(__dirname, 'tab-preload.js'),
       },
     });
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
-    applyUserAgent(wc, p.mobile ? Browser.mobileUA() : app.userAgentFallback, p.mobile);
-    wc.on('page-title-updated', (_e, title) => { this.store.updatePanel(id, { title }); this.push(); });
-    wc.on('page-favicon-updated', (_e, icons) => { this.store.updatePanel(id, { favicon: icons[0] ?? null }); this.push(); });
-    wc.on('render-process-gone', () => this.destroyPanelView(id));
-    wc.on('dom-ready', () => this.applyCustomizations(wc));
+    applyUserAgent(wc, mobile ? Browser.mobileUA() : app.userAgentFallback, mobile);
     wc.on('before-input-event', (event, input) => {
       const action = shortcutFor(input);
       if (!action || PAGE_FIRST.has(action)) return; // esses a página recebe primeiro (preload avisa se ela não usou)
       event.preventDefault();
       this.runShortcut(action);
     });
-    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, p.workspaceId, null));
+    wc.on('context-menu', (_e, params) => this.showPageMenu(wc, params, workspaceId, null));
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      // Link "nova aba" do painel: abre como aba no workspace do painel.
+      // Link "nova aba": abre como aba no workspace da página.
       if (disposition === 'foreground-tab' || disposition === 'background-tab' || disposition === 'new-window') {
         if (/^https?:/i.test(url)) {
-          this.switchWorkspace(p.workspaceId);
-          this.createTab(p.workspaceId, url, { activate: true });
+          this.switchWorkspace(workspaceId);
+          this.createTab(workspaceId, url, { activate: true });
         }
         return { action: 'deny' };
       }
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true,
-        webPreferences: { session: this.sessionFor(p.workspaceId), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
+        webPreferences: { session: this.sessionFor(workspaceId), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     });
-    this.panelViews.set(id, view);
-    void this.sessionsReady.get(p.workspaceId)?.then(() => { if (!wc.isDestroyed()) wc.loadURL(p.url).catch(() => {}); });
     return view;
   }
 
   openPanel(id: string): void {
     const view = this.ensurePanelView(id);
     if (!view) return;
+    this.ai.close(); // um painel por vez
+    this.notesOpen = false;
     if (this.activePanelId && this.activePanelId !== id) {
       this.hidePanelView(this.activePanelId);
       this.panelClosedAt.set(this.activePanelId, Date.now());
@@ -1516,6 +1655,7 @@ export class Browser {
   }
 
   private layoutPanel(): void {
+    this.ai.layout();
     const id = this.activePanelId;
     const view = id ? this.panelViews.get(id) : null;
     if (!view) return;
@@ -1883,13 +2023,14 @@ export class Browser {
       return;
     }
     // A view é nativa e fica POR CIMA do HTML da UI: com um diálogo aberto, escondemos a página.
-    view.setVisible(!this.overlayOpen && this.bounds.width > 0);
+    const hide = this.overlayOpen && !this.capturing;
+    view.setVisible(!hide && this.bounds.width > 0);
     const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
     if (second && split) {
       const b = splitBounds(this.bounds, split, this.attachedTabId);
       view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
-      second.setVisible(!this.overlayOpen && this.bounds.width > 0);
+      second.setVisible(!hide && this.bounds.width > 0);
       second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
     } else {
       view.setBounds(this.bounds);
@@ -1924,6 +2065,7 @@ export class Browser {
     this.videoTabs.delete(tabId);
     this.readerAvailable.delete(tabId);
     this.readerActive.delete(tabId);
+    if (this.speech.tabId === tabId) this.speech.stop();
     if (this.screenRequest?.requesterTabId === tabId) this.pickScreen(this.screenRequest.info.id, null, false);
     const closed = this.store.getTab(tabId)!;
     if (!isHomeUrl(closed.url)) {
@@ -2011,8 +2153,91 @@ export class Browser {
     const tab = this.activeTab();
     if (!tab || !/^https?:/i.test(tab.url)) return;
     const found = this.store.readingByUrl(tab.workspaceId, tab.url);
-    if (found) this.store.removeReading(found.id);
-    else this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+    if (found) this.removeReading(found.id);
+    else {
+      this.store.addReading(newId(), tab.workspaceId, tab.url, tab.title || hostOf(tab.url));
+      const wc = this.views.get(tab.id)?.webContents;
+      this.saveOffline(tab.workspaceId, tab.url, wc && !wc.isDestroyed() && wc.getURL() === tab.url && !this.offlineTabs.has(tab.id) ? wc : null);
+    }
+    this.push();
+  }
+
+  // ------------------------------------------------------------ notas por site
+
+  private toggleNotes(): void {
+    if (this.notesOpen) this.notesOpen = false;
+    else {
+      this.closePanel();
+      this.ai.close();
+      this.notesOpen = true;
+    }
+    this.layoutPanel();
+    this.push();
+  }
+
+  private notesState(ws: string, active: Tab | null): UiState['notes'] {
+    const site = active ? siteOf(active.url) : null;
+    const note = site ? this.store.getNote(ws, site) : null;
+    return {
+      open: this.notesOpen,
+      width: Number(this.store.getKv('notes.width')) || PANEL_DEFAULT_WIDTH,
+      site,
+      note,
+      hasNote: note !== null,
+      others: this.notesOpen ? this.store.listNotes(ws).filter((n) => n.site !== site).slice(0, 200) : [],
+    };
+  }
+
+  private gesturesOn(): boolean {
+    return this.store.getKv('gestures') !== '0';
+  }
+
+  private readingOfflineOn(): boolean {
+    return this.store.getKv('reading-offline') !== '0';
+  }
+
+  /** Guarda a cópia offline do item (da página aberta, se houver; senão carrega escondido). */
+  private saveOffline(workspaceId: string, url: string, wc: WebContents | null): void {
+    const item = this.store.readingByUrl(workspaceId, url);
+    if (!item || !this.readingOfflineOn() || this.store.getWorkspace(workspaceId)?.temporary) return;
+    const saving = wc ? this.offline.saveFromPage(item.id, wc) : this.offline.saveFromUrl(item.id, url, this.sessionFor(workspaceId));
+    void saving.then((bytes) => {
+      if (!this.store.readingById(item.id)) { this.offline.remove(item.id); return; } // tirado da lista enquanto salvava
+      if (bytes !== null) { this.store.setReadingOffline(item.id, bytes); this.push(); }
+    });
+  }
+
+  private removeReading(id: string): void {
+    this.store.removeReading(id);
+    this.offline.remove(id);
+  }
+
+  /** "Abrir a cópia salva": numa aba nova (ou na página inicial), sem tentar a internet. */
+  openReadingOffline(itemId: string): void {
+    const item = this.store.readingById(itemId);
+    if (!item || item.workspaceId !== this.activeWorkspaceId || !item.offlineAt || !this.offline.has(itemId)) return;
+    this.store.markReading(itemId, true);
+    const current = this.activeTab();
+    if (current && isHomeUrl(current.url) && !this.views.has(current.id)) {
+      this.store.updateTab(current.id, { url: item.url });
+      this.forceOffline.set(current.id, itemId);
+      this.showActive();
+    } else {
+      const tab = this.createTab(item.workspaceId, item.url, { activate: false });
+      this.forceOffline.set(tab.id, itemId);
+      this.activateTab(tab.id);
+    }
+    this.push();
+  }
+
+  private setReadingOffline(on: boolean): void {
+    this.store.setKv('reading-offline', on ? '1' : '0');
+    this.push();
+  }
+
+  private deleteOfflineCopies(): void {
+    this.offline.removeAll();
+    this.store.clearReadingOffline();
     this.push();
   }
 
@@ -2020,6 +2245,7 @@ export class Browser {
   addReading(workspaceId: string, url: string, title: string): void {
     if (!/^https?:/i.test(url) || url.length > 8192) return;
     this.store.addReading(newId(), workspaceId, url, (title.trim() || hostOf(url)).slice(0, 300));
+    this.saveOffline(workspaceId, url, null);
     this.push();
   }
 
@@ -2181,6 +2407,99 @@ export class Browser {
     this.push();
   }
 
+  // ------------------------------------------------------------ leitura em voz alta (Piper)
+
+  private speechEngine: SpeechEngine | null = null;
+  /** Endereço da página sendo lida (navegar para outra para a leitura). */
+  private speechUrl: string | null = null;
+  readonly speech = new SpeechReader({
+    synth: (v, text, rate) => this.ttsEngine().synth(v, text, rate),
+    missingBytes: (v) => this.ttsEngine().missingBytes(v),
+    stop: () => this.speechEngine?.stop(),
+  }, {
+    audio: (id, index, a) => this.emit({ type: 'speech-audio', id, index, samples: a.samples, sampleRate: a.sampleRate }),
+    changed: () => this.push(),
+  });
+
+  private voicesDir(): string { return path.join(app.getPath('userData'), 'voices'); }
+
+  private ttsEngine(): SpeechEngine {
+    // Testes: voz falsa (um tom curto por trecho, proporcional ao texto), sem baixar nada.
+    if (process.env.APOLLO_TEST_FAKE_TTS) {
+      this.speechEngine ??= {
+        synth: async (v, text, rate) => ({ samples: new Float32Array(Math.round(v.sampleRate * Math.min(0.6, text.length / 200) / rate)).fill(0.01), sampleRate: v.sampleRate }),
+        missingBytes: () => 0,
+        stop: () => {},
+      };
+    }
+    this.speechEngine ??= new PiperEngine({
+      // No app empacotado o worker e os .wasm ficam fora do asar (asarUnpack).
+      workerDir: path.join(__dirname, 'tts').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
+      voicesDir: this.voicesDir(),
+      // Pela pilha de rede do Chromium (proxy do sistema, DNS seguro), sem cookies.
+      fetchFile: (url) => net.fetch(url, { credentials: 'omit', cache: 'no-store' }),
+    });
+    return this.speechEngine;
+  }
+
+  private speechSettings(): { voice: string; rate: number } {
+    try {
+      const o = JSON.parse(this.store.getKv('speech') ?? '{}') as { voice?: unknown; rate?: unknown };
+      const voice = typeof o.voice === 'string' && (o.voice === 'auto' || voiceById(o.voice)) ? o.voice : 'auto';
+      const rate = (SPEECH_RATES as readonly unknown[]).includes(o.rate) ? o.rate as number : 1;
+      return { voice, rate };
+    } catch {
+      return { voice: 'auto', rate: 1 };
+    }
+  }
+
+  /**
+   * Lê em voz alta a aba ativa: `text` (trecho escolhido no menu) ou, sem ele, a seleção da
+   * página, o artigo (como no modo leitura) ou o texto visível.
+   */
+  async startSpeech(text: string | null = null): Promise<void> {
+    const tab = this.activeTab();
+    const wc = tab ? this.views.get(tab.id)?.webContents : undefined;
+    if (!tab || !wc || wc.isDestroyed()) return;
+    let got: { title: string; text: string; lang: string | null } | null = text ? { title: tab.title, text, lang: null } : null;
+    if (!got) {
+      got = await wc.executeJavaScriptInIsolatedWorld(Browser.READER_WORLD, [{ code: this.readerCall('globalThis.__apolloReader.text()') }], false)
+        .catch(() => null) as typeof got;
+    }
+    const sentences = got ? splitSentences(got.text) : [];
+    if (!got || !sentences.length) return;
+    const { voice, rate } = this.speechSettings();
+    const lang = detectLanguage(got.text.slice(0, 4000), got.lang ?? this.pageLang.get(tab.id) ?? undefined);
+    const v = voice === 'auto' ? voiceFor(lang) : voiceById(voice)!;
+    this.speechUrl = wc.getURL();
+    this.speech.start({ tabId: tab.id, title: got.title || tab.title, sentences, voice: v, rate });
+  }
+
+  private toggleSpeech(): void {
+    if (this.speech.snapshot()) this.speech.stop(); else void this.startSpeech();
+  }
+
+  private setSpeechSettings(voice: string, rate: number): void {
+    this.store.setKv('speech', JSON.stringify({ voice, rate }));
+    this.push();
+  }
+
+  /** Apaga as vozes baixadas (voltam a ser baixadas na próxima leitura). */
+  deleteVoices(): void {
+    this.speech.stop();
+    this.speechEngine?.stop();
+    fs.rmSync(this.voicesDir(), { recursive: true, force: true });
+    this.push();
+  }
+
+  private showSpeechTab(): void {
+    const tabId = this.speech.tabId;
+    const tab = tabId ? this.store.getTab(tabId) : null;
+    if (!tab) return;
+    if (tab.workspaceId !== this.activeWorkspaceId) this.switchWorkspace(tab.workspaceId);
+    this.activateTab(tab.id);
+  }
+
   // ------------------------------------------------------------ QR code do endereço
 
   private qrState: { url: string; svg: string } | null = null;
@@ -2305,10 +2624,11 @@ export class Browser {
   /** Último menu nativo montado (os testes acionam os itens por aqui). */
   lastMenu: MenuItemConstructorOptions[] | null = null;
 
-  private popup(items: MenuItemConstructorOptions[], x: number, y: number): void {
+  /** Sem x/y: onde está o cursor (ex.: aberto pelo menu do botão direito na página). */
+  private popup(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
     this.lastMenu = items;
     if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items).popup({ window: this.win, x: Math.round(x), y: Math.round(y) });
+    Menu.buildFromTemplate(items).popup(x === undefined || y === undefined ? { window: this.win } : { window: this.win, x: Math.round(x), y: Math.round(y) });
   }
 
   // ------------------------------------------------------------ menu de contexto das páginas
@@ -2321,7 +2641,9 @@ export class Browser {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
+      hasWallet: Boolean(this.vaultProvider?.vault()?.cards.length || this.vaultProvider?.vault()?.identities.length),
       darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
+      tab: tabId !== null && tabId === this.activeTab()?.id,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
     this.lastPageMenu = {
@@ -2364,10 +2686,14 @@ export class Browser {
       case 'print': this.print(wc); break;
       case 'pip': void this.togglePip(wc, tabId); break;
       case 'inspect': wc.inspectElement(params.x, params.y); break;
-      case 'vault': if (a.op === 'autofill') this.autofill(); else this.generate(true); break;
+      case 'vault': if (a.op === 'autofill') this.autofill(); else if (a.op === 'wallet') this.showWalletMenu(); else this.generate(true); break;
       case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
       case 'dark': this.toggleDark(wc.getURL()); break;
       case 'qr': void this.showQr(wc.getURL()); break;
+      case 'ai-page': void this.ai.attachPage(); break;
+      case 'ai-selection': this.ai.attachSelection(a.text, wc.getURL()); break;
+      case 'capture': void this.ai.startCapture(); break;
+      case 'speak': void this.startSpeech(a.text); break;
     }
   }
 
@@ -2443,6 +2769,7 @@ export class Browser {
     this.store.setKv('activeWorkspaceId', workspaceId);
     this.ensureHasTab(workspaceId);
     this.showActive();
+    this.ai.layout(); // o assistente do painel de IA mostra o site com os logins do workspace novo
   }
 
   createWorkspace(name: string, color: string, home: string, hibernateAfterMin?: number, temporary?: boolean, hiddenHibernateMin?: number | null, icon?: string | null): void {
@@ -2465,12 +2792,14 @@ export class Browser {
     for (const tab of this.store.listTabs(workspaceId)) {
       this.permissions.cancelForTab(tab.id);
       this.destroyView(tab.id);
+      if (this.speech.tabId === tab.id) this.speech.stop();
     }
     this.closedTabs = this.closedTabs.filter((c) => c.workspaceId !== workspaceId);
     if (workspaceId === this.activeWorkspaceId) {
       this.switchWorkspace(all.find((w) => w.id !== workspaceId)!.id);
     }
     for (const p of this.store.listPanels()) if (p.workspaceId === workspaceId) this.destroyPanelView(p.id);
+    this.ai.forgetWorkspace(workspaceId);
     // A partição depende do workspace (temporário ou não): calcular ANTES de apagá-lo.
     const partition = this.partitionOf(workspaceId);
     this.store.deleteWorkspace(workspaceId); // abas, grupos e permissões vão junto (cascade)
@@ -2491,7 +2820,13 @@ export class Browser {
       case 'reopen-tab': this.reopenClosedTab(); break;
       case 'close-tab': { const t = this.activeTab(); if (t) this.closeTab(t.id); break; }
       case 'focus-address': this.focusAddress(); break;
-      case 'reload': this.withActiveView((wc) => wc.reload()); break;
+      case 'reload': {
+        // Na cópia offline, recarregar tenta o site de novo (não a cópia).
+        const tab = this.activeTab();
+        if (tab && this.offlineTabs.has(tab.id)) this.withActiveView((wc) => void wc.loadURL(tab.url).catch(() => {}));
+        else this.withActiveView((wc) => wc.reload());
+        break;
+      }
       case 'back': this.withActiveView((wc) => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack()); break;
       case 'forward': this.withActiveView((wc) => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward()); break;
       case 'next-tab': this.cycleTab(1); break;
@@ -2504,6 +2839,8 @@ export class Browser {
       case 'history': this.focusUi(); this.emit({ type: 'open-history' }); break;
       case 'zoom-in': this.zoomActive('in'); break;
       case 'reader': void this.toggleReader(); break;
+      case 'capture': void this.ai.startCapture(); break;
+      case 'speech': this.toggleSpeech(); break;
       case 'print': this.withActiveWc((wc) => this.print(wc)); break;
       case 'fullscreen': this.toggleFullscreen(); break;
       case 'devtools': this.withActiveWc((wc) => this.toggleDevTools(wc)); break;
@@ -2527,6 +2864,10 @@ export class Browser {
   }
 
   handleCommand(cmd: UiCommand): void {
+    if (cmd.type.startsWith('ai:') || cmd.type.startsWith('capture:') || cmd.type === 'settings:ai-assistants') {
+      void this.ai.handleUiCommand(cmd).catch((err) => console.error(`[apollo] ${cmd.type} falhou:`, err));
+      return;
+    }
     switch (cmd.type) {
       case 'tab:new': this.createTab(this.activeWorkspaceId, cmd.url ?? null, { activate: true }); break;
       case 'tab:reopen': this.reopenClosedTab(); break;
@@ -2551,6 +2892,8 @@ export class Browser {
       case 'privacy:menu': this.showPrivacyMenu(cmd.x, cmd.y); break;
       case 'vault:menu': this.showVaultMenu(cmd.x, cmd.y); break;
       case 'vault:fill': this.fillLogin(cmd.itemId); break;
+      case 'vault:fill-card': this.fillCard(cmd.itemId); break;
+      case 'vault:fill-identity': this.fillIdentity(cmd.itemId); break;
       case 'vault:copy': this.copyFromVault(cmd.itemId, cmd.what); break;
       case 'vault:open': this.emit({ type: 'open-vault' }); break;
       case 'vault:autofill': this.autofill(); break;
@@ -2655,9 +2998,37 @@ export class Browser {
       case 'translate:page': this.translatePage(); break;
       case 'translate:restore': this.restoreTranslation(); break;
       case 'translate:delete-models': this.deleteTranslationModels(); break;
+      case 'speech:start': void this.startSpeech(); break;
+      case 'speech:pause': this.speech.pause(); break;
+      case 'speech:resume': this.speech.resume(); break;
+      case 'speech:stop': this.speech.stop(); break;
+      case 'speech:skip': this.speech.skip(cmd.delta); break;
+      case 'speech:rate': this.speech.setRate(cmd.rate); this.setSpeechSettings(this.speechSettings().voice, cmd.rate); break;
+      case 'speech:played': this.speech.played(cmd.id, cmd.index); break;
+      case 'speech:show-tab': this.showSpeechTab(); break;
+      case 'speech:delete-voices': this.deleteVoices(); break;
+      case 'settings:speech': this.setSpeechSettings(cmd.voice, cmd.rate); break;
       case 'settings:translate-to': this.setTranslateTo(cmd.lang); break;
       case 'reading:open': this.openReading(cmd.itemId); break;
-      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.store.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:remove': if (this.readingItemOfActive(cmd.itemId)) { this.removeReading(cmd.itemId); this.push(); } break;
+      case 'reading:open-offline': this.openReadingOffline(cmd.itemId); break;
+      case 'reading:delete-offline': this.deleteOfflineCopies(); break;
+      case 'settings:reading-offline': this.setReadingOffline(cmd.on); break;
+      case 'focus:start': this.startFocus(cmd.minutes); break;
+      case 'focus:stop': this.stopFocus(); break;
+      case 'focus:allow': this.allowFocusSite(); break;
+      case 'focus:menu': this.showFocusMenu(cmd.x, cmd.y); break;
+      case 'settings:focus': this.setFocusSettings(cmd.settings); break;
+      case 'notes:toggle': this.toggleNotes(); break;
+      case 'notes:save': this.store.setNote(this.activeWorkspaceId, cmd.site, cmd.text); this.push(); break;
+      case 'notes:width': this.store.setKv('notes.width', String(cmd.width)); this.push(); break;
+      case 'notes:open-site': {
+        const tab = this.activeTab();
+        if (tab && isHomeUrl(tab.url)) this.navigate(`https://${cmd.site}/`);
+        else this.createTab(this.activeWorkspaceId, `https://${cmd.site}/`, { activate: true });
+        break;
+      }
+      case 'settings:gestures': this.store.setKv('gestures', cmd.on ? '1' : '0'); this.push(); break;
       case 'reading:mark': if (this.readingItemOfActive(cmd.itemId)) { this.store.markReading(cmd.itemId, cmd.read); this.push(); } break;
       case 'dark:toggle': this.toggleDark(); break;
       case 'qr:show': void this.showQr(); break;
@@ -2882,6 +3253,113 @@ export class Browser {
   /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
   private readonly httpsWarn = new Map<string, string>();
 
+  // ------------------------------------------------------------ modo foco
+
+  private focusSettingsCache: FocusSettings | null = null;
+  /** Abas cuja navegação o foco cancelou (did-fail-load mostra o aviso) e as que mostram o aviso. */
+  private readonly focusCancelled = new Map<string, string>();
+  private readonly focusTabs = new Map<string, string>();
+  /** "Liberar por 5 min": site → até quando. */
+  private readonly focusAllowed = new Map<string, number>();
+  private focusWasActive = false;
+  private focusTimer: NodeJS.Timeout | null = null;
+
+  private focusSettings(): FocusSettings {
+    return (this.focusSettingsCache ??= parseFocusSettings(this.store.getKv('focus.settings')));
+  }
+
+  private focusNow(): FocusStatus {
+    const manual = this.store.getKv('focus.until');
+    const skip = this.store.getKv('focus.skip');
+    return focusStatus(this.focusSettings(), manual === null ? null : manual === 'inf' ? Infinity : Number(manual),
+      skip === null ? null : Number(skip), Date.now());
+  }
+
+  /** O foco barra esta navegação? (pipeline de rede, só abas) */
+  focusBlocks(ctx: RequestContext, url: string): boolean {
+    if (!ctx.tabId) return false;
+    const st = this.focusNow();
+    if (!st.active) return false;
+    const s = this.focusSettings();
+    if (s.workspaces && !s.workspaces.includes(ctx.workspaceId)) return false;
+    const site = blockedSite(s.sites, url);
+    return site !== null && !((this.focusAllowed.get(site) ?? 0) > Date.now());
+  }
+
+  onFocusBlocked(ctx: RequestContext, url: string): void {
+    if (ctx.tabId) this.focusCancelled.set(ctx.tabId, url);
+  }
+
+  /** Confere de tempos em tempos se o foco ligou/desligou (horário, fim do tempo). Chamado ao abrir. */
+  checkFocus(): void {
+    const active = this.focusNow().active;
+    if (active && !this.focusWasActive) this.applyFocusToOpenTabs();
+    if (active !== this.focusWasActive) { this.focusWasActive = active; this.push(); }
+    if (!this.focusTimer) {
+      this.focusTimer = setInterval(() => this.checkFocus(), 20_000);
+      this.focusTimer.unref();
+    }
+  }
+
+  /** Foco ligou: abas abertas em sites bloqueados recarregam (e caem no aviso). */
+  private applyFocusToOpenTabs(): void {
+    for (const [tabId, view] of this.views) {
+      const wc = view.webContents;
+      const tab = this.store.getTab(tabId);
+      if (!tab || wc.isDestroyed() || this.focusTabs.has(tabId)) continue;
+      if (this.focusBlocks({ workspaceId: tab.workspaceId, tabId, tabUrl: tab.url }, wc.getURL())) wc.loadURL(wc.getURL()).catch(() => {});
+    }
+  }
+
+  private startFocus(minutes: number | null): void {
+    this.store.setKv('focus.until', minutes === null ? 'inf' : String(Date.now() + minutes * 60_000));
+    this.store.deleteKv('focus.skip');
+    this.focusAllowed.clear();
+    this.checkFocus();
+    this.push();
+  }
+
+  /** Desligar: o manual acaba; se for pelo horário, só até o fim desta faixa. Abas com aviso voltam ao site. */
+  private stopFocus(): void {
+    const st = this.focusNow();
+    this.store.deleteKv('focus.until');
+    if (st.reason === 'schedule' && st.until) this.store.setKv('focus.skip', String(st.until));
+    for (const [tabId, url] of this.focusTabs) this.views.get(tabId)?.webContents.loadURL(url).catch(() => {});
+    this.checkFocus();
+    this.push();
+  }
+
+  private allowFocusSite(): void {
+    const tab = this.activeTab();
+    const url = tab ? this.focusTabs.get(tab.id) : undefined;
+    const site = url ? blockedSite(this.focusSettings().sites, url) : null;
+    if (!tab || !url || !site) return;
+    this.focusAllowed.set(site, Date.now() + FOCUS_ALLOW_MIN * 60_000);
+    this.views.get(tab.id)?.webContents.loadURL(url).catch(() => {});
+  }
+
+  private setFocusSettings(s: FocusSettings): void {
+    this.store.setKv('focus.settings', JSON.stringify(s));
+    this.focusSettingsCache = null;
+    this.focusWasActive = false; // reaplica (lista nova) se estiver ligado
+    this.checkFocus();
+    this.push();
+  }
+
+  showFocusMenu(x: number, y: number): void {
+    const st = this.focusNow();
+    const label = (m: number | null) => (m === null ? 'Até desligar' : m < 60 ? `${m} minutos` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} horas`);
+    const time = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    this.popup([
+      { label: st.active ? `Modo foco ligado${st.until ? ` até ${time(st.until)}` : ''}` : 'Modo foco: bloquear os sites que distraem', enabled: false },
+      { type: 'separator' },
+      ...(st.active ? [{ label: st.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar', click: this.run({ type: 'focus:stop' }) }] : []),
+      ...FOCUS_DURATIONS.map((m) => ({ label: `${st.active ? 'Ligar de novo' : 'Ligar'}: ${label(m)}`, click: this.run({ type: 'focus:start', minutes: m }) })),
+      { type: 'separator' },
+      { label: 'Sites e horário…', click: () => this.emit({ type: 'open-settings', section: 'focus' }) },
+    ], x, y);
+  }
+
   onHttpsWarn(ctx: RequestContext, httpUrl: string): void {
     if (ctx.tabId) this.httpsWarn.set(ctx.tabId, httpUrl);
   }
@@ -2927,7 +3405,36 @@ export class Browser {
     const v = this.vaultProvider?.vault();
     const site = siteOf(url) ?? url;
     this.popup(this.toTemplate(vaultMenu(this.vaultProvider?.status() ?? 'disconnected', v ? loginsFor(v.logins, url, this.vaultMatch()) : [], site,
-      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null))), x, y);
+      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url))), x, y);
+  }
+
+  /** Botão direito num campo: só os cartões e endereços. */
+  private showWalletMenu(): void {
+    const v = this.vaultProvider?.vault();
+    if (!v) return;
+    const items = walletMenu(v, securePage(this.liveUrl() ?? this.activeTab()?.url ?? ''));
+    this.popup(this.toTemplate(items.length ? items : [{ kind: 'info', label: 'Nenhum cartão ou endereço no cofre' }]));
+  }
+
+  /** Página ativa (frame principal) para preencher cartão/endereço; o cartão só em página segura. */
+  private walletTarget(card: boolean): WebContents | null {
+    const tab = this.activeTab();
+    const wc = tab && this.views.get(tab.id)?.webContents;
+    if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.mainFrame.url)) return null;
+    if (card && !securePage(wc.mainFrame.url)) return null;
+    return wc;
+  }
+
+  fillCard(itemId: string): void {
+    const data = this.vaultProvider?.vault()?.card(itemId);
+    const wc = this.walletTarget(true);
+    if (data && wc) wc.mainFrame.send('apollo:fill-card', data);
+  }
+
+  fillIdentity(itemId: string): void {
+    const data = this.vaultProvider?.vault()?.identity(itemId);
+    const wc = this.walletTarget(false);
+    if (data && wc) wc.mainFrame.send('apollo:fill-identity', data);
   }
 
   /** Preenche só se a página ATUAL ainda casa com o login (e só no frame principal). */
@@ -3068,8 +3575,14 @@ export class Browser {
   }
 
   /** Copia e apaga da área de transferência em 30 s (se ainda for o mesmo conteúdo). */
-  copyFromVault(itemId: string, what: 'username' | 'password' | 'totp'): void {
+  copyFromVault(itemId: string, what: 'username' | 'password' | 'totp' | 'card-number' | 'card-code'): void {
     const v = this.vaultProvider?.vault();
+    if (what === 'card-number' || what === 'card-code') {
+      const card = v?.card(itemId);
+      const value = what === 'card-number' ? card?.number?.replace(/\s+/g, '') : card?.code;
+      if (value) this.copySecret(value);
+      return;
+    }
     const login = v?.logins.find((l) => l.id === itemId);
     if (!v || !login) return;
     let value: string | null = null;
@@ -3153,6 +3666,9 @@ export class Browser {
     queueMicrotask(() => {
       this.pushScheduled = false;
       if (!this.win.isDestroyed()) this.win.webContents.send('ui:state', this.snapshot());
+      const t = this.activeTab();
+      const key = t ? `${t.id}|${this.views.has(t.id) ? this.views.get(t.id)!.webContents.getURL() : ''}` : '';
+      if (key !== this.aiPageKey) { this.aiPageKey = key; this.ai.activeChanged(); }
     });
   }
 
@@ -3212,7 +3728,13 @@ export class Browser {
         translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
-        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn() },
+        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
+        ai: this.ai.settingsInfo(this.cipher !== null),
+        gestures: this.gesturesOn(),
+        focus: this.focusSettings(),
+        speech: { ...this.speechSettings(), mb: Math.round(voicesCachedBytes(this.voicesDir()) / 1e6),
+          voices: VOICES.map((v) => ({ id: v.id, name: v.name, lang: v.lang, license: v.license, downloaded: voiceMissingBytes(this.voicesDir(), v) === 0 })) },
+        readingOffline: { on: this.readingOfflineOn(), mb: Math.round(this.store.readingOfflineBytes() / 1e5) / 10 } },
       panels: this.panelsInfo(),
       activePanelId: this.activePanelId,
       modules: MODULES.map((m) => ({ ...m, enabled: this.isModuleOn(m.id) })),
@@ -3248,6 +3770,15 @@ export class Browser {
       find: this.findState && this.findState.tabId === ws.activeTabId
         ? { text: this.findState.text, active: this.findState.active, matches: this.findState.matches } : null,
       activeBookmarkId: active && !isHomeUrl(active.url) ? this.store.findBookmark(ws.id, active.url)?.id ?? null : null,
+      ...this.ai.uiState(),
+      notes: this.notesState(ws.id, active ?? null),
+      focus: (() => {
+        const st = this.focusNow();
+        const blocked = active ? this.focusTabs.get(active.id) : undefined;
+        return { ...st, blockedSite: blocked ? blockedSite(this.focusSettings().sites, blocked) : null };
+      })(),
+      offlineCopy: active && this.offlineTabs.has(active.id) ? { savedAt: this.offlineTabs.get(active.id)! } : null,
+      speech: this.speech.snapshot(),
     };
   }
 }

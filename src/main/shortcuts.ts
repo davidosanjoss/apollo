@@ -12,7 +12,7 @@ export interface KeyInput {
 export type ShortcutAction =
   | 'new-tab' | 'reopen-tab' | 'close-tab' | 'focus-address' | 'reload' | 'back' | 'forward'
   | 'next-tab' | 'prev-tab' | 'memory-monitor' | 'autofill' | 'palette' | 'bookmark' | 'find' | 'find-next' | 'find-prev'
-  | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'print' | 'fullscreen' | 'devtools' | 'bookmark-bar' | 'history' | 'reader'
+  | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'print' | 'fullscreen' | 'devtools' | 'bookmark-bar' | 'history' | 'reader' | 'capture' | 'speech'
   | `workspace-${number}`;
 
 /**
@@ -40,6 +40,8 @@ export function shortcutFor(input: KeyInput): ShortcutAction | null {
   if (mod && !input.shift && k === 'h') return 'history';
   if (mod && !input.shift && k === 'f') return 'find';
   if (mod && !input.shift && k === 'p') return 'print';
+  if (mod && input.shift && !input.alt && k === 's') return 'capture'; // como no Firefox
+  if (mod && input.shift && !input.alt && k === 'u') return 'speech'; // ler em voz alta, como no Edge
   if (!mod && !input.alt && input.key === 'F11') return 'fullscreen';
   if (!mod && !input.alt && !input.shift && input.key === 'F9') return 'reader'; // como no Firefox
   if ((!mod && !input.alt && input.key === 'F12') || (mod && input.shift && k === 'i')) return 'devtools';

@@ -2,7 +2,7 @@ import { fold } from '../shared/text';
 import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings, ReadingItem } from '../shared/types';
+import type { PermissionDecision, PermissionKind, PrivacyFeature, ProxySettings, ReadingItem, SiteNote } from '../shared/types';
 import type { Overrides } from './privacy/rules';
 import { parseProxySettings } from './proxy';
 import { parseHistory, sanitizeHistory, type TabHistory } from './history';
@@ -247,6 +247,7 @@ export class Store {
       this.db.prepare('DELETE FROM privacy_rules WHERE workspace_id = ?').run(id);
       this.db.prepare('DELETE FROM workspace_proxy WHERE workspace_id = ?').run(id);
       this.db.prepare('DELETE FROM reading_list WHERE workspace_id = ?').run(id);
+      this.db.prepare('DELETE FROM site_notes WHERE workspace_id = ?').run(id);
     });
   }
 
@@ -254,14 +255,36 @@ export class Store {
 
   /** Não lidos primeiro; dentro de cada parte, os mais novos no topo. */
   listReading(workspaceId: string, limit = 500): ReadingItem[] {
-    return (this.db.prepare(`SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ?
-      ORDER BY read_at IS NOT NULL, COALESCE(read_at, added_at) DESC LIMIT ?`).all(workspaceId, limit) as Row[])
-      .map((r) => ({ id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null }));
+    return (this.db.prepare(`SELECT id, url, title, added_at, read_at, offline_at FROM reading_list WHERE workspace_id = ?
+      ORDER BY read_at IS NOT NULL, COALESCE(read_at, added_at) DESC LIMIT ?`).all(workspaceId, limit) as Row[]).map(readingRow);
   }
 
   readingByUrl(workspaceId: string, url: string): ReadingItem | null {
-    const r = this.db.prepare('SELECT id, url, title, added_at, read_at FROM reading_list WHERE workspace_id = ? AND url = ?').get(workspaceId, url) as Row | undefined;
-    return r ? { id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number, readAt: (r.read_at as number | null) ?? null } : null;
+    const r = this.db.prepare('SELECT id, url, title, added_at, read_at, offline_at FROM reading_list WHERE workspace_id = ? AND url = ?').get(workspaceId, url) as Row | undefined;
+    return r ? readingRow(r) : null;
+  }
+
+  readingById(id: string): (ReadingItem & { workspaceId: string }) | null {
+    const r = this.db.prepare('SELECT id, workspace_id, url, title, added_at, read_at, offline_at FROM reading_list WHERE id = ?').get(id) as Row | undefined;
+    return r ? { ...readingRow(r), workspaceId: r.workspace_id as string } : null;
+  }
+
+  /** Cópia offline gravada (bytes) ou apagada (null). */
+  setReadingOffline(id: string, bytes: number | null): void {
+    this.db.prepare('UPDATE reading_list SET offline_at = ?, offline_bytes = ? WHERE id = ?').run(bytes === null ? null : Date.now(), bytes, id);
+  }
+
+  clearReadingOffline(): void {
+    this.db.prepare('UPDATE reading_list SET offline_at = NULL, offline_bytes = NULL').run();
+  }
+
+  /** Espaço das cópias offline (todos os workspaces) e os ids de itens existentes. */
+  readingOfflineBytes(): number {
+    return Number((this.db.prepare('SELECT COALESCE(SUM(offline_bytes), 0) AS n FROM reading_list').get() as Row).n);
+  }
+
+  readingIds(): Set<string> {
+    return new Set((this.db.prepare('SELECT id FROM reading_list').all() as Row[]).map((r) => r.id as string));
   }
 
   readingWorkspace(id: string): string | null {
@@ -281,6 +304,34 @@ export class Store {
 
   markReading(id: string, read: boolean): void {
     this.db.prepare('UPDATE reading_list SET read_at = ? WHERE id = ?').run(read ? Date.now() : null, id);
+  }
+
+  // ------------------------------------------------------------ notas por site
+
+  getNote(workspaceId: string, site: string): SiteNote | null {
+    const r = this.db.prepare('SELECT site, text, updated_at FROM site_notes WHERE workspace_id = ? AND site = ?').get(workspaceId, site) as Row | undefined;
+    return r ? { site: r.site as string, text: r.text as string, updatedAt: r.updated_at as number } : null;
+  }
+
+  /** Texto vazio (ou só espaços) apaga a nota. */
+  setNote(workspaceId: string, site: string, text: string): void {
+    if (!text.trim()) {
+      this.db.prepare('DELETE FROM site_notes WHERE workspace_id = ? AND site = ?').run(workspaceId, site);
+      return;
+    }
+    this.db.prepare(`INSERT INTO site_notes(workspace_id, site, text, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(workspace_id, site) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`)
+      .run(workspaceId, site, text, Date.now());
+  }
+
+  /** Mais recentes primeiro. */
+  listNotes(workspaceId: string): SiteNote[] {
+    return (this.db.prepare('SELECT site, text, updated_at FROM site_notes WHERE workspace_id = ? ORDER BY updated_at DESC').all(workspaceId) as Row[])
+      .map((r) => ({ site: r.site as string, text: r.text as string, updatedAt: r.updated_at as number }));
+  }
+
+  hasNote(workspaceId: string, site: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM site_notes WHERE workspace_id = ? AND site = ?').get(workspaceId, site));
   }
 
   // ------------------------------------------------------------ modo escuro forçado
@@ -840,4 +891,9 @@ export class Store {
     fs.renameSync(file, `${file}.migrated`); // mantém um backup
     return true;
   }
+}
+
+function readingRow(r: Row): ReadingItem {
+  return { id: r.id as string, url: r.url as string, title: r.title as string, addedAt: r.added_at as number,
+    readAt: (r.read_at as number | null) ?? null, offlineAt: (r.offline_at as number | null) ?? null };
 }

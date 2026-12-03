@@ -123,6 +123,19 @@ describe('parseCommand (validação dos comandos da UI)', () => {
       { type: 'group:close', groupId: 'g' },
       { type: 'group:new-tab', groupId: 'g' },
       { type: 'group:menu', groupId: 'g', x: 0, y: 0 },
+      { type: 'speech:start' },
+      { type: 'ai:assistant', assistant: 'gemini' },
+      { type: 'ai:send-to', assistant: 'chatgpt' },
+      { type: 'ai:send-to-menu', x: 10, y: 20 },
+      { type: 'ai:new-chat' },
+      { type: 'ai:attach-selection' },
+      { type: 'settings:ai-assistants', assistants: ['api', 'claude'] },
+      { type: 'speech:pause' },
+      { type: 'speech:skip', delta: -1 },
+      { type: 'speech:rate', rate: 1.5 },
+      { type: 'speech:played', id: 3, index: 0 },
+      { type: 'settings:speech', voice: 'auto', rate: 1 },
+      { type: 'settings:speech', voice: 'pt_BR-faber-medium', rate: 0.75 },
     ];
     for (const cmd of valid) expect(parseCommand(cmd), JSON.stringify(cmd)).not.toBeNull();
   });
@@ -138,6 +151,17 @@ describe('parseCommand (validação dos comandos da UI)', () => {
       { type: 'tab:close' },
       { type: 'tab:close', tabId: 'x'.repeat(65) },
       { type: 'tab:navigate', url: 'javascript:alert(1)' },
+      { type: 'speech:skip', delta: 5 },
+      { type: 'ai:assistant', assistant: 'bard' },
+      { type: 'settings:ai-assistants', assistants: [] },
+      { type: 'settings:ai-assistants', assistants: ['claude', 'claude'] },
+      { type: 'settings:ai-assistants', assistants: ['claude', 'x'] },
+      { type: 'settings:ai-assistants', assistants: 'claude' },
+      { type: 'speech:rate', rate: 9 },
+      { type: 'speech:played', id: 1, index: -1 },
+      { type: 'speech:played', id: '1', index: 0 },
+      { type: 'settings:speech', voice: 'voz-que-nao-existe', rate: 1 },
+      { type: 'settings:speech', voice: 'auto', rate: 1.1 },
       { type: 'tab:navigate', url: 'chrome://settings' },
       { type: 'tab:new', url: 'javascript:alert(1)' },
       { type: 'workspace:create', name: '', color: '#000000', home: '' },
@@ -244,5 +268,26 @@ describe('ícone do workspace', () => {
     const { validIcon } = await import('../../src/main/ipc');
     for (const ok of [undefined, null, '🏠', '✈️', '👨‍👩‍👧', '❤️', 'AB']) expect(validIcon(ok)).toBe(true);
     for (const bad of ['', ' 🏠', '<b>', 'abc', '🏠🏠🏠', 42, 'a"']) expect(validIcon(bad)).toBe(false);
+  });
+});
+
+describe('notas por site', () => {
+  it('site é só um nome de host; texto com limite', () => {
+    expect(parseCommand({ type: 'notes:save', site: 'ufpe.br', text: 'x' })).not.toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: '127.0.0.1', text: '' })).not.toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: 'evil.com/x', text: 'x' })).toBeNull();
+    expect(parseCommand({ type: 'notes:open-site', site: 'javascript:alert(1)' })).toBeNull();
+    expect(parseCommand({ type: 'notes:open-site', site: 'a b.com' })).toBeNull();
+    expect(parseCommand({ type: 'notes:save', site: 'ufpe.br', text: 'x'.repeat(20_001) })).toBeNull();
+    expect(parseCommand({ type: 'notes:width', width: 10 })).toBeNull();
+  });
+});
+
+describe('cartão e endereço do cofre', () => {
+  it('comandos com id; cópia só dos campos conhecidos', () => {
+    expect(parseCommand({ type: 'vault:fill-card', itemId: 'k1' })).toEqual({ type: 'vault:fill-card', itemId: 'k1' });
+    expect(parseCommand({ type: 'vault:fill-identity', itemId: '' })).toBeNull();
+    expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-code' })).not.toBeNull();
+    expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-pin' })).toBeNull();
   });
 });
