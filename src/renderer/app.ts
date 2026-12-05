@@ -15,7 +15,7 @@ import { hasCustomPermissions, shieldState } from '../shared/shield';
 import { reconcile } from './reconcile';
 import { AI_PROVIDERS } from '../shared/ai';
 import { fold } from '../shared/text';
-import { buildStrip, computeDrop, type DropTarget, type StripItem } from './tab-strip';
+import { buildStrip, computeDrop, computeGroupDrop, type DropTarget, type StripItem } from './tab-strip';
 import { buildItems, readableUrl, type PaletteItem } from './palette';
 
 declare global {
@@ -241,8 +241,15 @@ function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, 
 }
 
 function createGroupChip(groupId: string): HTMLElement {
-  const chip = el('div', { className: 'group-chip' });
+  const chip = el('div', { className: 'group-chip', draggable: true });
   chip.dataset.groupId = groupId;
+  // Arrastar o chip leva o grupo inteiro (para entre abas ou outros grupos).
+  chip.ondragstart = (e) => {
+    draggingGroup = groupId;
+    e.dataTransfer!.effectAllowed = 'move';
+    e.dataTransfer!.setData('text/plain', '');
+  };
+  chip.ondragend = () => { draggingGroup = null; clearDropMarks(); };
   chip.onclick = () => {
     const g = state?.groups.find((x) => x.id === groupId);
     if (g) send({ type: 'group:collapse', groupId, collapsed: !g.collapsed });
@@ -263,6 +270,7 @@ function updateGroupChip(chip: HTMLElement, i: Extract<StripItem, { kind: 'group
 
 // Arrastar e soltar abas.
 let dragging: string | null = null;
+let draggingGroup: string | null = null;
 
 function clearDropMarks(): void {
   document.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
@@ -280,7 +288,7 @@ function dropTargetAt(e: DragEvent): { target: DropTarget; node: HTMLElement | n
 
 const tabsBar = $('#tabs');
 tabsBar.addEventListener('dragover', (e) => {
-  if (!dragging) return;
+  if (!dragging && !draggingGroup) return;
   e.preventDefault();
   clearDropMarks();
   const { target, node } = dropTargetAt(e);
@@ -290,6 +298,12 @@ tabsBar.addEventListener('dragleave', (e) => { if (e.target === tabsBar) clearDr
 tabsBar.addEventListener('drop', (e) => {
   e.preventDefault();
   clearDropMarks();
+  if (draggingGroup && state) {
+    const index = computeGroupDrop(state.tabs, draggingGroup, dropTargetAt(e).target);
+    if (index !== null) send({ type: 'group:move', groupId: draggingGroup, index });
+    draggingGroup = null;
+    return;
+  }
   if (!dragging || !state) return;
   const drop = computeDrop(state.tabs, dragging, dropTargetAt(e).target);
   if (drop) send({ type: 'tab:move', tabId: dragging, index: drop.index, ...(drop.groupId !== undefined ? { groupId: drop.groupId } : {}) });
@@ -2547,7 +2561,7 @@ $('#group-form').addEventListener('submit', () => {
 // ------------------------------------------------------------ eventos
 
 $('#add-workspace').onclick = () => openWorkspaceDialog();
-$('#new-tab').onclick = () => send({ type: 'tab:new' });
+$('#new-tab').onclick = () => send({ type: 'tab:new', end: true });
 $('#back').onclick = () => send({ type: 'tab:back' });
 $('#forward').onclick = () => send({ type: 'tab:forward' });
 $('#reload').onclick = () => send({ type: 'tab:reload' });

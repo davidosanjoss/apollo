@@ -84,7 +84,7 @@ const CLIPBOARD_CLEAR_MS = 30_000;
 const within = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
   Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 import type { RequestContext } from './network';
-import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTab } from './tab-order';
+import { joinGroupInPlace, moveGroup, moveTab, normalize, setGroup, setPinned, type OrderTab } from './tab-order';
 import { captureSessionCookies, restoreSessionCookies, type Cipher } from './session-cookies';
 import { AiFeature } from './ai/feature';
 import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
@@ -463,14 +463,15 @@ export class Browser {
     }
   }
 
-  createTab(workspaceId: string, url: string | null, opts: { activate: boolean; afterTabId?: string | null }): Tab {
+  createTab(workspaceId: string, url: string | null, opts: { activate: boolean; afterTabId?: string | null; atEnd?: boolean }): Tab {
     const ws = this.store.getWorkspace(workspaceId)!;
-    const afterId = opts.afterTabId ?? ws.activeTabId;
+    // No fim (botão +): depois da última aba, e fora do grupo dela.
+    const afterId = opts.atEnd ? (this.store.listTabs(workspaceId).at(-1)?.id ?? null) : (opts.afterTabId ?? ws.activeTabId);
     const tab = this.store.insertTab({ id: newId(), workspaceId, url: url || ws.home || APOLLO_HOME, title: 'Nova aba' }, afterId);
     // Aberta a partir de uma aba de grupo EXPANDIDO: entra no grupo. Grupo recolhido: nasce
     // fora, depois do bloco dele (normalize). Ao lado de fixada: vai para depois delas.
     const after = afterId ? this.store.getTab(afterId) : null;
-    const joinGroup = after?.groupId && !after.pinned && !this.store.getGroup(after.groupId)?.collapsed ? after.groupId : null;
+    const joinGroup = !opts.atEnd && after?.groupId && !after.pinned && !this.store.getGroup(after.groupId)?.collapsed ? after.groupId : null;
     this.reorder(workspaceId, (tabs) => (joinGroup ? joinGroupInPlace(tabs, tab.id, joinGroup) : normalize(tabs)));
     if (opts.activate) {
       this.store.setActiveTab(workspaceId, tab.id);
@@ -2869,7 +2870,7 @@ export class Browser {
       return;
     }
     switch (cmd.type) {
-      case 'tab:new': this.createTab(this.activeWorkspaceId, cmd.url ?? null, { activate: true }); break;
+      case 'tab:new': this.createTab(this.activeWorkspaceId, cmd.url ?? null, { activate: true, atEnd: cmd.end }); break;
       case 'tab:reopen': this.reopenClosedTab(); break;
       case 'tab:close': this.closeTab(cmd.tabId); break;
       case 'tab:activate': this.activateTab(cmd.tabId); break;
@@ -2992,6 +2993,11 @@ export class Browser {
       case 'group:close': this.closeGroup(cmd.groupId); break;
       case 'group:menu': this.showGroupMenu(cmd.groupId, cmd.x, cmd.y); break;
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
+      case 'group:move': {
+        const g = this.groupInActiveWorkspace(cmd.groupId);
+        if (g) { this.reorder(g.workspaceId, (tabs) => moveGroup(tabs, cmd.groupId, cmd.index)); this.push(); }
+        break;
+      }
       case 'workspace:switch': this.switchWorkspace(cmd.workspaceId); break;
       case 'workspace:create': this.createWorkspace(cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.temporary, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'reading:toggle': this.toggleReading(); break;
