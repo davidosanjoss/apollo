@@ -4,6 +4,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [1.0.0] - 2026-12-06
+
 ### Alterado
 - Visual novo, claro e limpo (inspirado no Safari), com tema escuro quando o sistema está escuro:
   - Janela sem a barra de título do sistema. A barra de cima vai de ponta a ponta, com voltar/avançar/recarregar, o workspace e o campo de endereço no meio; à direita, as bolinhas amarela, verde e vermelha minimizam, maximizam e fecham. O espaço livre arrasta a janela.
