@@ -2562,6 +2562,9 @@ $('#group-form').addEventListener('submit', () => {
 
 $('#add-workspace').onclick = () => openWorkspaceDialog();
 $('#new-tab').onclick = () => send({ type: 'tab:new', end: true });
+$('#win-min').onclick = () => send({ type: 'window:minimize' });
+$('#win-max').onclick = () => send({ type: 'window:maximize' });
+$('#win-close').onclick = () => send({ type: 'window:close' });
 $('#back').onclick = () => send({ type: 'tab:back' });
 $('#forward').onclick = () => send({ type: 'tab:forward' });
 $('#reload').onclick = () => send({ type: 'tab:reload' });

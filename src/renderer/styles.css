@@ -218,7 +218,19 @@ body { display: flex; }
   border-top: 3px solid var(--ws-color, var(--accent));
 }
 
-#toolbar { display: flex; align-items: center; padding: 6px 6px 0; gap: 4px; }
+/* Linha das abas = barra de título: o espaço livre arrasta a janela; à direita, as bolinhas
+   da janela (amarela minimiza, verde maximiza, vermelha fecha; o símbolo aparece ao passar o mouse). */
+#toolbar { display: flex; align-items: center; padding: 6px 6px 0; gap: 4px; min-height: 38px; box-sizing: border-box;
+  -webkit-app-region: drag; app-region: drag; }
+#toolbar > * { -webkit-app-region: no-drag; app-region: no-drag; }
+#window-controls { margin-left: auto; display: flex; gap: 8px; padding: 0 8px 0 12px; align-self: center; }
+.win-dot { width: 14px; height: 14px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center; }
+.win-dot svg { width: 10px; height: 10px; fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1.6; stroke-linecap: round; opacity: 0; }
+#window-controls:hover .win-dot svg, .win-dot:focus-visible svg { opacity: 1; }
+#win-min { background: #febc2e; }
+#win-max { background: #28c840; }
+#win-close { background: #ff5f57; }
+.win-dot:active { filter: brightness(0.85); }
 
 #tabs { display: flex; gap: 2px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
 

@@ -539,6 +539,8 @@ export const GENERATOR_LENGTHS = [12, 16, 20, 24, 32, 48, 64] as const;
 export type UiCommand =
   /** `end`: no fim da barra e fora de qualquer grupo (botão +). */
   | { type: 'tab:new'; url?: string; end?: boolean }
+  /** Bolinhas da janela (sem a barra de título do sistema). */
+  | { type: 'window:minimize' } | { type: 'window:maximize' } | { type: 'window:close' }
   | { type: 'tab:reopen' }
   | { type: 'tab:close'; tabId: string }
   | { type: 'tab:activate'; tabId: string }
