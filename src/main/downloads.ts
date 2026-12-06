@@ -132,6 +132,7 @@ export class DownloadManager {
       case 'cancel': if (running) item!.cancel(); break;
       case 'open': if (e.info.state === 'completed') void shell.openPath(e.path); break;
       case 'show': if (e.path) shell.showItemInFolder(e.path); break;
+      case 'folder': if (e.path) void shell.openPath(path.dirname(e.path)); break;
       case 'remove':
         if (!running) { this.entries = this.entries.filter((x) => x !== e); this.opts.persist?.remove(e.info.id); }
         break;

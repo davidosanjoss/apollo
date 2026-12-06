@@ -26,15 +26,26 @@ afterAll(async () => {
 });
 
 const floating = () => page.eval<boolean>('!!document.pictureInPictureElement');
-const btnShown = () => app.ui.eval<boolean>(`!document.getElementById('pip-btn').hidden`);
+/** Onde fica o botão "Vídeo flutuante" em cima do vídeo (centro, 12 px abaixo do topo, 30 px de altura). */
+const pipButtonAt = () => page.eval<{ x: number; y: number }>(`(() => { const r = document.querySelector('video').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: Math.max(r.top, 0) + 12 + 15 }; })()`);
+const mouse = async (type: string, p: { x: number; y: number }) => page.call('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 });
 
 describe('vídeo flutuante', () => {
-  it('botão aparece quando a página tem vídeo; clicar põe o vídeo flutuando', async () => {
+  it('passar o mouse no vídeo mostra o botão em cima dele (como no Opera); clicar põe o vídeo flutuando', async () => {
     await app.until((s) => s.pip.available, 'vídeo detectado');
-    await waitFor(btnShown, 'botão visível');
-    await app.ui.mouseClick('#pip-btn');
+    expect(await app.ui.eval<boolean>(`!!document.getElementById('pip-btn')`)).toBe(false); // saiu do campo de endereço
+    const at = await pipButtonAt();
+    await mouse('mouseMoved', { x: at.x, y: at.y + 60 }); // no meio do vídeo
+    await new Promise((r) => setTimeout(r, 400)); // o botão aparece (transição)
+    await mouse('mouseMoved', at);
+    await mouse('mousePressed', at);
+    await mouse('mouseReleased', at);
     await app.until((s) => s.pip.active, 'flutuando');
     expect(await floating()).toBe(true);
+    // O botão vive num shadow root fechado: a página não chega nele.
+    expect(await page.eval<number>(`document.querySelectorAll('apollo-pip').length`)).toBe(1);
+    expect(await page.eval<boolean>(`document.querySelector('apollo-pip').shadowRoot === null`)).toBe(true);
   });
 
   it('fechar pelo próprio vídeo flutuante: o Apollo percebe', async () => {

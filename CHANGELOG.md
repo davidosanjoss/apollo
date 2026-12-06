@@ -4,6 +4,17 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Alterado
+- Visual novo, claro e limpo (inspirado no Safari), com tema escuro quando o sistema está escuro:
+  - Janela sem a barra de título do sistema. A barra de cima vai de ponta a ponta, com voltar/avançar/recarregar, o workspace e o campo de endereço no meio; à direita, as bolinhas vermelha, amarela e verde fecham, minimizam e maximizam. O espaço livre arrasta a janela.
+  - Os botões da página (permissões, Bitwarden, bloqueios, zoom, tradução, modo leitura, voz, ler depois, favorito) ficam dentro do campo de endereço. As abas ficam numa faixa embaixo.
+  - Barra lateral esquerda com os workspaces (ícone e nome) e os favoritos. O botão no canto da barra de cima recolhe a barra: só os ícones, uma linha separando workspaces de favoritos, e o nome ao passar o mouse. A barra horizontal de favoritos saiu.
+  - Pasta de favoritos aparece com as duas primeiras letras do nome (Streaming → "St"); o clique abre um menu com o que tem dentro, por cima da página.
+  - Barra da direita: os sites fixos em cima e as funcionalidades embaixo. O botão "⋯" lista todas (IA, notas, foco, busca, ler depois, histórico, downloads, memória, captura, tela dividida): clique para abrir, ou ligue o interruptor para fixar na barra.
+  - Download em andamento: um anel de progresso no canto direito da barra de cima; passe o mouse para ver o arquivo e a porcentagem, e clique para abrir a pasta. Downloads sai da barra da direita (dá para fixar pelo "⋯").
+  - Vídeo flutuante: o botão aparece em cima do próprio vídeo ao passar o mouse (como no Opera), em vez de no campo de endereço.
+  - Tela dividida: as duas páginas se juntam numa animação ao abrir, com uma alça no vão do meio.
+
 ## [0.14.0] - 2026-12-05
 
 ### Adicionado
@@ -20,7 +31,6 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Grupos de abas: arraste o nome (chip) do grupo para levá-lo inteiro para outra posição, entre as abas ou antes/depois de outro grupo.
 
 ### Alterado
-- Sem a barra de título do sistema em cima das abas: minimizar, maximizar e fechar viram três bolinhas (amarela, verde e vermelha, com o símbolo ao passar o mouse) no fim da linha das abas, e o espaço livre ao lado das abas arrasta a janela.
 - O botão + da barra de abas abre a aba nova sempre no fim, fora de qualquer grupo (antes ela nascia ao lado da aba atual e entrava no grupo dela).
 - Dependências atualizadas (tldts, vitest, electron-builder e outras), sem nenhum alerta de segurança do npm.
 

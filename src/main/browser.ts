@@ -5,6 +5,7 @@ import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, net,
 import type { Bookmark, Store, Tab, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
+import { Popover } from './popover';
 import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
@@ -95,7 +96,7 @@ import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
 import { applyUserAgent, setGoogleCompat } from './user-agent';
-import { clampRatio, parseSplits, partnerOf, splitBounds, type Split } from './split';
+import { clampRatio, joinSpread, parseSplits, partnerOf, splitBounds, SPLIT_JOIN_MS, type Split } from './split';
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
@@ -1057,6 +1058,12 @@ export class Browser {
     this.push();
   }
 
+  /** Clique no botão "Vídeo flutuante" que fica em cima do vídeo (preload das abas). */
+  pipFromPage(wc: WebContents): void {
+    const tabId = this.tabIdOf(wc);
+    if (tabId) void this.togglePip(wc, tabId);
+  }
+
   private checkVideo(wc: WebContents, tabId: string): void {
     if (wc.isDestroyed()) return;
     void wc.executeJavaScriptInIsolatedWorld(PIP_WORLD, [{ code: PIP_HAS_VIDEO }], false).then((has) => {
@@ -1281,7 +1288,7 @@ export class Browser {
       ...(b ? [{ label: b.folder ? 'Excluir a pasta (e o que tem dentro)' : 'Excluir', click: this.run({ type: 'bookmark:remove', bookmarkId: b.id }) },
         { type: 'separator' as const }] : []),
       { label: 'Gerenciar favoritos…', click: () => { this.focusUi(); this.emit({ type: 'manage-bookmarks' }); } },
-      { label: 'Mostrar a barra de favoritos', type: 'checkbox', checked: this.bookmarkBarOn(), accelerator: 'CmdOrCtrl+Shift+B',
+      { label: 'Mostrar os favoritos na barra lateral', type: 'checkbox', checked: this.bookmarkBarOn(), accelerator: 'CmdOrCtrl+Shift+B',
         click: this.run({ type: 'settings:bookmark-bar', show: !this.bookmarkBarOn() }) },
     );
     this.popup(items, x, y);
@@ -1912,6 +1919,21 @@ export class Browser {
     this.splits()[active.workspaceId] = { a: active.id, b: other.id, ratio: 0.5 };
     this.saveSplits();
     this.showActive();
+    this.animateJoin();
+  }
+
+  /** Início da animação das metades se juntando (null: parada). */
+  private joinStart: number | null = null;
+  private joinTimer: ReturnType<typeof setInterval> | null = null;
+  private animateJoin(): void {
+    if (this.joinTimer) clearInterval(this.joinTimer);
+    this.joinStart = Date.now();
+    this.layout();
+    this.joinTimer = setInterval(() => {
+      const done = this.joinStart === null || Date.now() - this.joinStart >= SPLIT_JOIN_MS;
+      if (done) { this.joinStart = null; clearInterval(this.joinTimer!); this.joinTimer = null; }
+      if (!this.win.isDestroyed()) this.layout();
+    }, 16);
   }
 
   private closeSplit(): void {
@@ -2029,7 +2051,7 @@ export class Browser {
     const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
     if (second && split) {
-      const b = splitBounds(this.bounds, split, this.attachedTabId);
+      const b = splitBounds(this.bounds, split, this.attachedTabId, this.joinStart === null ? 0 : joinSpread(Date.now() - this.joinStart));
       view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
       second.setVisible(!hide && this.bounds.width > 0);
       second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
@@ -3044,7 +3066,9 @@ export class Browser {
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
       case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
-      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) this.closeSuggestions(); this.layout(); break;
+      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); } this.layout(); break;
+      case 'popover:show': this.closeSuggestions(); this.popover.show(cmd.menuId, { x: cmd.x, y: cmd.y, side: cmd.side, align: cmd.align }, cmd.title, cmd.items); break;
+      case 'popover:hide': if (this.menuPopover) this.popover.hide(); break;
       case 'permission:answer': this.permissions.answer(cmd.promptId, cmd.decision, cmd.remember); break;
       case 'permission:set': this.permissions.set(this.activeWorkspaceId, cmd.origin, cmd.kind, cmd.decision); break;
       case 'update:download':
@@ -3070,6 +3094,23 @@ export class Browser {
   private suggestPopup: AddressPopup | null = null;
   get addressPopup(): AddressPopup {
     return (this.suggestPopup ??= new AddressPopup(this.win));
+  }
+  /** Menus da UI por cima da página (pastas de favoritos, "⋯"). */
+  private menuPopover: Popover | null = null;
+  get popover(): Popover {
+    return (this.menuPopover ??= new Popover(this.win, (menuId) => this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false })));
+  }
+  /** Clique num menu por cima da página: a UI decide o que fazer. */
+  pickPopover(pick: { itemId: string; action: 'open' | 'toggle'; newTab: boolean } | null): void {
+    const menuId = this.popover.openMenu;
+    if (!menuId) return;
+    if (!pick) return this.popover.hide();
+    if (pick.action === 'open') {
+      this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'open', newTab: pick.newTab });
+      this.popover.hide();
+    } else {
+      this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'toggle', newTab: false });
+    }
   }
 
   private addressAt = { x: 0, y: 0, width: 0 };

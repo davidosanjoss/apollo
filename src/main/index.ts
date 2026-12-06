@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, components, ipcMain, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, components, ipcMain, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -124,7 +124,7 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     minWidth: 700,
     minHeight: 400,
     title: 'Apollo',
-    backgroundColor: '#16161a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2',
     autoHideMenuBar: true,
     // Sem a barra de título do sistema: minimizar/maximizar/fechar são bolinhas da própria UI
     // na linha das abas, e o espaço livre ao lado das abas arrasta a janela.
@@ -270,6 +270,11 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     if (!r || typeof r.key !== 'string' || r.key.length > 32) return;
     const action = shortcutFor({ type: 'keyDown', key: r.key, control: r.control === true, meta: r.meta === true, shift: r.shift === true, alt: r.alt === true });
     if (action && PAGE_FIRST.has(action)) b.runShortcut(action);
+  });
+  // Botão "Vídeo flutuante" em cima do vídeo (só do frame principal de uma aba).
+  ipcMain.on('apollo:pip-button', (event) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    b.pipFromPage(event.sender);
   });
   ipcMain.on('apollo:notification-click', (event) => {
     if (event.senderFrame === event.sender.mainFrame) b.showFromNotification(event.sender);
@@ -426,6 +431,15 @@ app.whenReady().then(async () => {
   ipcMain.on('suggest:pick', (event, index: unknown) => {
     if (!browser || !browser.addressPopup.isSender(event) || !Number.isInteger(index)) return;
     browser.pickSuggestion(index as number);
+  });
+
+  // Clique num menu por cima da página (só do próprio menu).
+  ipcMain.on('popover:pick', (event, raw: unknown) => {
+    if (!browser || !browser.popover.isSender(event)) return;
+    if (raw === null) return browser.pickPopover(null);
+    const r = raw as { itemId?: unknown; action?: unknown; newTab?: unknown } | undefined;
+    if (!r || typeof r.itemId !== 'string' || r.itemId.length > 128 || (r.action !== 'open' && r.action !== 'toggle')) return;
+    browser.pickPopover({ itemId: r.itemId, action: r.action, newTab: r.newTab === true });
   });
 
   // Painel de IA: só a própria página do painel fala por este canal.

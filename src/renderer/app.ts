@@ -3,7 +3,7 @@
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -61,11 +61,19 @@ function render(): void {
     };
     return b;
   }, (b, w, i) => {
-    b.className = 'ws-btn' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '');
-    b.textContent = w.icon || w.name.trim().charAt(0).toUpperCase() || '?';
-    b.classList.toggle('has-icon', Boolean(w.icon));
+    b.className = 'ws-btn side-item' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '');
+    let mark = b.querySelector<HTMLElement>('.mark');
+    let label = b.querySelector<HTMLElement>('.label');
+    if (!mark || !label) {
+      mark = el('span', { className: 'mark' });
+      label = el('span', { className: 'label' });
+      b.replaceChildren(mark, label);
+    }
+    mark.textContent = w.icon || w.name.trim().charAt(0).toUpperCase() || '?';
+    mark.classList.toggle('has-icon', Boolean(w.icon));
+    mark.style.background = w.icon ? 'transparent' : w.color;
+    label.textContent = w.name;
     b.title = `${w.name}${w.temporary ? ' (temporário)' : ''}${i < 9 ? ` (Ctrl+${i + 1})` : ''}\nClique direito para editar`;
-    b.style.background = w.color;
   });
 
   // abas (com chips de grupo)
@@ -113,10 +121,6 @@ function render(): void {
     if (document.activeElement !== f) f.value = s.reader.style.font;
     if (document.activeElement !== t) t.value = s.reader.style.theme;
   }
-  const pipBtn = $('#pip-btn');
-  pipBtn.hidden = !s.pip.available;
-  pipBtn.classList.toggle('on', s.pip.active);
-  pipBtn.title = s.pip.active ? 'Fechar o vídeo flutuante' : 'Vídeo flutuante (picture-in-picture)';
   const zoomBtn = $('#zoom-btn');
   zoomBtn.hidden = s.zoom === 100;
   zoomBtn.textContent = `${s.zoom}%`;
@@ -394,6 +398,10 @@ function renderFullscreen(s: UiState): void {
   document.body.classList.toggle('fullscreen', s.fullscreen !== null);
   if (s.fullscreen === lastFullscreen) return;
   lastFullscreen = s.fullscreen;
+  // Regressão: ao sair da tela cheia de um vídeo, a página continuava cobrindo a janela. Coberta,
+  // a interface não desenha quadros e o ResizeObserver não avisava o espaço de volta (o main
+  // esperava o aviso para tirar a página da frente). O tamanho vai direto, medido agora.
+  sendBounds();
   // Aviso de como sair (só no F11; vídeo tem o próprio Esc). A página fica por cima do HTML,
   // então o aviso aparece na faixa da interface por 2,5 s.
   const hint = $('#fullscreen-hint');
@@ -428,7 +436,26 @@ function renderDownloads(s: UiState): void {
   }
   knownDownloads = ids;
   if (downloadsDialog.open) renderDownloadList(s);
+  renderDownloadPill(running, p);
 }
+
+/** Botão de progresso na barra de cima (só enquanto baixa); o clique abre a pasta. */
+let pillDownload: string | null = null;
+function renderDownloadPill(running: UiState['downloads'], p: number): void {
+  const pill = $('#dl-pill');
+  pill.hidden = running.length === 0;
+  document.body.classList.toggle('downloading', running.length > 0);
+  if (!running.length) { pillDownload = null; return; }
+  const first = running[0];
+  pillDownload = first.id;
+  const pct = running.some((d) => d.total > 0) ? Math.round(p * 100) : null;
+  $('#dl-name').textContent = running.length > 1 ? `${running.length} downloads` : first.filename;
+  const detail = running.length > 1 ? `${pct ?? '…'}%` : `${pct !== null ? `${pct}% · ` : ''}${downloadStatus(first)}`;
+  $('#dl-detail').textContent = `${detail} · abrir a pasta`;
+  $('#dl-ring').style.strokeDashoffset = String(100 - (pct ?? 0));
+  pill.setAttribute('aria-label', `Download: ${$('#dl-name').textContent}, ${detail}. Clique para abrir a pasta`);
+}
+$('#dl-pill').onclick = () => { if (pillDownload) send({ type: 'download:action', downloadId: pillDownload, action: 'folder' }); };
 
 function renderDownloadList(s: UiState): void {
   const act = (id: string, action: DownloadAction) => () => send({ type: 'download:action', downloadId: id, action });
@@ -584,7 +611,6 @@ function bookmarkCurrent(): void {
 
 $('#bookmark-btn').onclick = bookmarkCurrent;
 $('#zoom-btn').onclick = () => send({ type: 'zoom:set', dir: 'reset' });
-$('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
 
 // --- leitura em voz alta: o áudio de cada trecho chega pronto do main e toca aqui (Web Audio).
@@ -662,9 +688,9 @@ $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
 $('#offline-retry').onclick = () => send({ type: 'tab:reload' });
 $('#focus-allow').onclick = () => send({ type: 'focus:allow' });
 $('#focus-stop').onclick = () => send({ type: 'focus:stop' });
-$('#focus-btn').onclick = (e) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  send({ type: 'focus:menu', x: r.left, y: r.bottom });
+$('#focus-btn').onclick = () => {
+  const r = railAnchor($('#focus-btn')).getBoundingClientRect();
+  send({ type: 'focus:menu', x: r.left, y: r.top });
 };
 const readerStyle = (patch: Partial<ReaderStyle>) => { if (state) send({ type: 'reader:style', style: { ...state.reader.style, ...patch } }); };
 $('#reader-smaller').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, -1) });
@@ -751,6 +777,8 @@ const openBm = (b: BookmarkInfo, e: MouseEvent) => send({ type: 'bookmark:open',
 // --- barra de favoritos
 
 let barKey = '';
+/** Duas primeiras letras de uma pasta (Streaming → St). */
+const folderMark = (title: string) => { const t = [...title.trim()]; return t.length ? (t[0].toUpperCase() + (t[1] ?? '')) : '··'; };
 function renderBookmarkBar(s: UiState): void {
   const bar = $('#bookmark-bar');
   bar.hidden = !s.settings.bookmarkBar;
@@ -761,51 +789,44 @@ function renderBookmarkBar(s: UiState): void {
   const roots = childrenOf(s.bookmarks, null);
   const items = $('#bookmark-items');
   if (!roots.length) {
-    items.replaceChildren(el('span', { className: 'empty', textContent: 'Seus favoritos aparecem aqui — clique na ☆ da barra de endereço, ou com o botão direito crie pastas.' }));
+    items.replaceChildren(el('span', { className: 'empty', textContent: 'Seus favoritos aparecem aqui — clique na ☆ do campo de endereço.' }));
   } else {
     items.replaceChildren(...roots.map((b) => {
-      const btn = el('button', { type: 'button', className: 'bm', title: b.folder ? b.title : `${b.title}\n${b.url}` });
+      const name = b.title || readableUrl(b.url);
+      const btn = el('button', { type: 'button', className: 'bm side-item', title: b.folder ? `Pasta ${name}` : `${name}\n${b.url}` });
       btn.dataset.bookmarkId = b.id;
-      btn.append(bookmarkIcon(b, 'i'), el('span', { className: 't', textContent: b.title || readableUrl(b.url) }));
+      const icon = b.folder ? el('span', { className: 'mark folder', textContent: folderMark(name) }) : bookmarkIcon(b, 'mark');
+      btn.append(icon, el('span', { className: 't label', textContent: name }));
       if (b.folder) {
-        btn.onclick = () => {
-          const r = btn.getBoundingClientRect();
-          send({ type: 'bookmark:menu', folderId: b.id, x: r.left, y: r.bottom });
-        };
+        btn.append(el('span', { className: 'more', textContent: '›' }));
+        btn.onclick = () => openFolderMenu(b.id, btn);
       } else {
         btn.onclick = (e) => openBm(b, e);
         btn.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); openBm(b, e); } };
       }
       btn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); send({ type: 'bookmark:context', bookmarkId: b.id, x: e.clientX, y: e.clientY }); };
-      makeDraggable(btn, b, btn, true);
+      makeDraggable(btn, b, btn, false);
       return btn;
     }));
   }
-  requestAnimationFrame(fitBookmarkBar);
 }
 
-/** O que não cabe na barra vai para o menu "»". */
-function fitBookmarkBar(): void {
-  const items = $('#bookmark-items');
-  const more = $<HTMLButtonElement>('#bookmark-more');
-  const buttons = [...items.querySelectorAll<HTMLElement>('.bm')];
-  for (const b of buttons) b.hidden = false;
-  more.hidden = true;
-  const limit = items.getBoundingClientRect().right;
-  const first = buttons.findIndex((b) => b.getBoundingClientRect().right > limit + 1);
-  if (first < 0) return;
-  more.hidden = false;
-  const limit2 = items.getBoundingClientRect().right; // com o "»" visível, sobra menos espaço
-  let cut = buttons.findIndex((b) => b.getBoundingClientRect().right > limit2 + 1);
-  if (cut < 0) cut = first;
-  buttons.slice(cut).forEach((b) => { b.hidden = true; });
-  more.dataset.from = String(cut);
+/** Conteúdo de uma pasta num menu por cima da página, ao lado da barra lateral. */
+function openFolderMenu(folderId: string, anchor: HTMLElement): void {
+  if (!state) return;
+  const folder = state.bookmarks.find((x) => x.id === folderId);
+  if (!folder) return;
+  const r = anchor.getBoundingClientRect();
+  const side = $('#sidebar').getBoundingClientRect();
+  send({ type: 'popover:show', menuId: `folder:${folderId}`, x: Math.round(side.right + 8), y: Math.max(0, Math.round(r.top - 8)), side: 'right', align: 'top',
+    title: folder.title || 'Pasta', items: childrenOf(state.bookmarks, folderId).map((c) => {
+      const name = c.title || readableUrl(c.url);
+      return { id: c.id, label: c.folder ? `${name} ›` : name, tooltip: c.folder ? `Pasta ${name}` : c.url,
+        icon: c.folder ? { kind: 'mark' as const, text: folderMark(name), color: '#8A8B91' }
+          : c.favicon && /^(https?:|data:image\/)/i.test(c.favicon) ? { kind: 'img' as const, src: c.favicon } : { kind: 'mark' as const, text: initial(c), color: '#8A8B91' } };
+    }) });
 }
-new ResizeObserver(() => fitBookmarkBar()).observe($('#bookmark-items'));
-$('#bookmark-more').onclick = () => {
-  const r = $('#bookmark-more').getBoundingClientRect();
-  send({ type: 'bookmark:menu', folderId: null, x: r.left, y: r.bottom, from: Number($('#bookmark-more').dataset.from ?? 0) });
-};
+
 $('#bookmark-bar').addEventListener('contextmenu', (e) => {
   e.preventDefault();
   send({ type: 'bookmark:context', bookmarkId: null, x: e.clientX, y: e.clientY });
@@ -931,7 +952,7 @@ function renderImport(s: UiState): void {
   const r = s.importResult;
   const out = $('#import-result');
   out.className = r ? (r.error ? 'fail' : 'ok') : 'hint';
-  out.textContent = !r ? '' : r.error ? r.error : `${r.count} favoritos importados do ${r.label}: estão na pasta "Importados do ${r.label}" na barra de favoritos.`;
+  out.textContent = !r ? '' : r.error ? r.error : `${r.count} favoritos importados do ${r.label}: estão na pasta "Importados do ${r.label}" da barra lateral.`;
 }
 
 // ------------------------------------------------------------ histórico (janela)
@@ -2678,6 +2699,105 @@ address.addEventListener('keydown', (e) => {
 });
 address.addEventListener('blur', () => { closeSuggestions(); render(); });
 
+// ------------------------------------------------------------ barra lateral recolhida
+
+const SIDE_KEY = 'apollo.sidebar';
+const applySide = (collapsed: boolean) => document.body.classList.toggle('side-collapsed', collapsed);
+applySide(localStorage.getItem(SIDE_KEY) === 'collapsed');
+$('#side-toggle').onclick = () => {
+  const collapsed = !document.body.classList.contains('side-collapsed');
+  localStorage.setItem(SIDE_KEY, collapsed ? 'collapsed' : 'expanded');
+  applySide(collapsed);
+};
+
+// ------------------------------------------------------------ funcionalidades (coluna da direita e "⋯")
+
+/** Ordem do menu "⋯"; o id é o do botão sem "-btn". */
+const FEATURES: { id: string; label: string; hint?: string }[] = [
+  { id: 'ai', label: 'Painel de IA' },
+  { id: 'notes', label: 'Notas deste site' },
+  { id: 'focus', label: 'Modo foco' },
+  { id: 'palette', label: 'Buscar abas e comandos', hint: 'Ctrl+K' },
+  { id: 'reading-list', label: 'Ler depois' },
+  { id: 'history', label: 'Histórico', hint: 'Ctrl+H' },
+  { id: 'downloads', label: 'Downloads' },
+  { id: 'memory', label: 'Monitor de memória', hint: 'Shift+Esc' },
+  { id: 'capture', label: 'Capturar a página', hint: 'Ctrl+Shift+S' },
+  { id: 'split', label: 'Tela dividida' },
+];
+const RAIL_KEY = 'apollo.rail';
+const DEFAULT_PINNED = ['ai', 'notes', 'focus', 'palette', 'reading-list', 'history', 'memory'];
+function pinnedFeatures(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RAIL_KEY) ?? 'null') as unknown;
+    if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[];
+  } catch { /* padrão */ }
+  return DEFAULT_PINNED;
+}
+const featureBtn = (id: string) => $(`#${id}-btn`);
+function renderRail(): void {
+  const pinned = new Set(pinnedFeatures());
+  for (const f of FEATURES) featureBtn(f.id).hidden = !pinned.has(f.id);
+}
+/** Botão onde ancorar um menu: o da funcionalidade, se está na coluna; senão o "⋯". */
+function railAnchor(btn: HTMLElement): HTMLElement {
+  return btn.hidden ? $('#more-btn') : btn;
+}
+function openMoreMenu(): void {
+  const pinned = new Set(pinnedFeatures());
+  const r = $('#more-btn').getBoundingClientRect();
+  send({ type: 'popover:show', menuId: 'features', x: Math.round(r.left - 8), y: Math.round(r.bottom), side: 'left', align: 'bottom', title: 'Funcionalidades',
+    items: FEATURES.map((f) => {
+      const d = featureBtn(f.id).querySelector('path')?.getAttribute('d') ?? '';
+      return { id: f.id, label: f.label, ...(f.hint ? { hint: f.hint } : {}), ...(d ? { icon: { kind: 'svg' as const, d } } : {}), toggle: pinned.has(f.id) };
+    }) });
+}
+let moreOpen = false;
+$('#more-btn').onclick = () => {
+  if (moreOpen) { send({ type: 'popover:hide' }); return; }
+  moreOpen = true;
+  $('#more-btn').classList.add('on');
+  openMoreMenu();
+};
+$('#capture-btn').onclick = () => send({ type: 'capture:start' });
+$('#split-btn').onclick = () => {
+  if (!state) return;
+  const s = state;
+  const active = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!active) return;
+  if (s.split && (s.split.a === active.id || s.split.b === active.id)) return send({ type: 'split:close' });
+  if (s.tabs.length < 2) return;
+  const i = s.tabs.findIndex((t) => t.id === active.id);
+  send({ type: 'split:open', tabId: s.tabs[i > 0 ? i - 1 : 1].id });
+};
+renderRail();
+
+function onPopoverPick(ev: Extract<UiEvent, { type: 'popover-pick' }>): void {
+  if (ev.menuId === 'features') {
+    if (!ev.itemId) { moreOpen = false; $('#more-btn').classList.remove('on'); return; }
+    if (ev.action === 'toggle') {
+      const pinned = new Set(pinnedFeatures());
+      if (pinned.has(ev.itemId)) pinned.delete(ev.itemId); else pinned.add(ev.itemId);
+      localStorage.setItem(RAIL_KEY, JSON.stringify(FEATURES.map((f) => f.id).filter((id) => pinned.has(id))));
+      renderRail();
+      openMoreMenu();
+      return;
+    }
+    moreOpen = false;
+    $('#more-btn').classList.remove('on');
+    if (FEATURES.some((f) => f.id === ev.itemId)) featureBtn(ev.itemId).click();
+    return;
+  }
+  if (ev.menuId.startsWith('folder:') && ev.itemId && state) {
+    const b = state.bookmarks.find((x) => x.id === ev.itemId);
+    if (!b) return;
+    if (b.folder) {
+      const anchor = document.querySelector<HTMLElement>(`#bookmark-items [data-bookmark-id="${ev.menuId.slice(7)}"]`) ?? $('#bookmark-items');
+      openFolderMenu(b.id, anchor);
+    } else send({ type: 'bookmark:open', bookmarkId: b.id, newTab: ev.newTab });
+  }
+}
+
 // ------------------------------------------------------------ diálogos × página nativa
 // A página é desenhada pelo processo principal POR CIMA desta interface: enquanto houver
 // QUALQUER diálogo aberto, ela fica escondida. Regra única (observa o atributo "open").
@@ -2727,6 +2847,8 @@ window.apollo.onEvent((event) => {
     if (SETTINGS_SECTIONS.includes(event.section as SettingsSection)) openSettings(event.section as SettingsSection);
   } else if (event.type === 'speech-audio') {
     playSpeech(event.id, event.index, event.samples, event.sampleRate);
+  } else if (event.type === 'popover-pick') {
+    onPopoverPick(event);
   } else if (event.type === 'capture-image') {
     captureImg.src = event.dataUrl;
     clearCaptureSelection();

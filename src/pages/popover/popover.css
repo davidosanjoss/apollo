@@ -1,0 +1,28 @@
+/* Linhas de 36px, margem de 8px e título de 34px: iguais a POPOVER_ROW/PAD/TITLE (src/main/popover.ts). */
+:root { --pop: #ffffff; --line: #e2e2df; --hover: #ececea; --text: #1f2023; --muted: #6b6c72; --icon: #45464c; --off: #d3d4d0; --accent: #2f6feb; }
+@media (prefers-color-scheme: dark) {
+  :root { --pop: #2a2b30; --line: #3a3b41; --hover: #34353a; --text: #ececee; --muted: #9c9da3; --icon: #d4d5da; --off: #55565c; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text);
+  font: 13px Inter, "Segoe UI", system-ui, sans-serif; }
+#box { height: 100%; padding: 8px; border-radius: 14px; background: var(--pop); border: 1px solid var(--line); overflow: hidden; }
+#title { display: flex; align-items: center; height: 34px; padding: 0 8px 4px; font-weight: 600; }
+#title .r { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+#list { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: 4px; height: 36px; }
+.open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.open:hover, .open:focus-visible { background: var(--hover); outline: none; }
+.icon { width: 18px; height: 18px; flex-shrink: 0; display: grid; place-items: center; color: var(--icon); border-radius: 5px; font-size: 10px; font-weight: 600; }
+.icon img { width: 16px; height: 16px; }
+.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hint { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.switch { position: relative; width: 44px; height: 36px; flex-shrink: 0; border: 0; padding: 0; background: none; cursor: pointer; }
+.switch::before { content: ''; position: absolute; left: 7px; top: 9px; width: 30px; height: 18px; border-radius: 9px; background: var(--off); transition: background .15s; }
+.switch::after { content: ''; position: absolute; left: 9px; top: 11px; width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s; }
+.switch[aria-checked="true"]::before { background: var(--accent); }
+.switch[aria-checked="true"]::after { left: 21px; }
+.switch:focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }

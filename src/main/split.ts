@@ -17,14 +17,25 @@ export const partnerOf = (s: Split | undefined, tabId: string): string | null =>
 
 interface Rect { x: number; y: number; width: number; height: number }
 
-/** Limites das metades dentro da área das páginas; a ativa deixa a faixa do topo à mostra. */
-export function splitBounds(area: Rect, s: Split, activeId: string): { a: Rect; b: Rect } {
+/** Animação ao abrir a tela dividida: as metades começam afastadas e se juntam. */
+export const SPLIT_JOIN_MS = 450;
+export const SPLIT_JOIN_SPREAD = 36;
+/** Quanto cada metade ainda está afastada (px) no instante `elapsed` da animação (desacelera no fim). */
+export function joinSpread(elapsed: number): number {
+  const t = Math.min(1, Math.max(0, elapsed / SPLIT_JOIN_MS));
+  return Math.round(SPLIT_JOIN_SPREAD * (1 - t) ** 3);
+}
+
+/** Limites das metades dentro da área das páginas; a ativa deixa a faixa do topo à mostra.
+ *  `spread`: afastamento extra de cada metade (animação de juntar). */
+export function splitBounds(area: Rect, s: Split, activeId: string, spread = 0): { a: Rect; b: Rect } {
   const usable = Math.max(0, area.width - SPLIT_GAP);
   const wa = Math.round(usable * clampRatio(s.ratio));
   const top = (id: string) => (id === activeId ? SPLIT_ACTIVE_BAR : 0);
+  const sp = Math.max(0, Math.min(spread, Math.floor(Math.min(wa, usable - wa) / 2)));
   return {
-    a: { x: area.x, y: area.y + top(s.a), width: wa, height: Math.max(0, area.height - top(s.a)) },
-    b: { x: area.x + wa + SPLIT_GAP, y: area.y + top(s.b), width: usable - wa, height: Math.max(0, area.height - top(s.b)) },
+    a: { x: area.x, y: area.y + top(s.a), width: wa - sp, height: Math.max(0, area.height - top(s.a)) },
+    b: { x: area.x + wa + SPLIT_GAP + sp, y: area.y + top(s.b), width: usable - wa - sp, height: Math.max(0, area.height - top(s.b)) },
   };
 }
 

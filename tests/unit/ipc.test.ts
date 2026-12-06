@@ -297,4 +297,27 @@ describe('cartão e endereço do cofre', () => {
     expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-code' })).not.toBeNull();
     expect(parseCommand({ type: 'vault:copy', itemId: 'k1', what: 'card-pin' })).toBeNull();
   });
+
+  it('menu por cima da página: só linhas e ícones válidos', () => {
+    const ok = { type: 'popover:show', menuId: 'features', x: 10, y: 20, side: 'left', align: 'bottom', title: 'Funcionalidades',
+      items: [{ id: 'ai', label: 'Painel de IA', hint: 'Ctrl+K', icon: { kind: 'svg', d: 'M12 5v14M5 12h14' }, toggle: true },
+        { id: 'b1', label: 'Moodle', icon: { kind: 'img', src: 'https://a.com/f.ico' } },
+        { id: 'f1', label: 'Pasta', icon: { kind: 'mark', text: 'Pa', color: '#8A8B91' } }] };
+    expect(parseCommand(ok)).toEqual(ok);
+    expect(parseCommand({ type: 'popover:hide' })).not.toBeNull();
+    const bad = (patch: object) => parseCommand({ ...ok, ...patch });
+    expect(bad({ side: 'top' })).toBeNull();
+    expect(bad({ items: [{ id: 'x', label: 'X', icon: { kind: 'svg', d: '<script>' } }] })).toBeNull();
+    expect(bad({ items: [{ id: 'x', label: 'X', icon: { kind: 'img', src: 'javascript:alert(1)' } }] })).toBeNull();
+    expect(bad({ items: [{ id: 'x', label: 'X', icon: { kind: 'mark', text: 'Pa', color: 'red;x' } }] })).toBeNull();
+    expect(bad({ items: [{ id: 'x', label: 'X', toggle: 'sim' }] })).toBeNull();
+    expect(bad({ items: Array.from({ length: 61 }, (_, i) => ({ id: String(i), label: 'X' })) })).toBeNull();
+    // Campos a mais não passam adiante.
+    expect((parseCommand({ ...ok, items: [{ id: 'x', label: 'X', onclick: 'y' }] }) as { items: object[] }).items[0]).toEqual({ id: 'x', label: 'X' });
+  });
+
+  it('download: abrir a pasta (botão de progresso)', () => {
+    expect(parseCommand({ type: 'download:action', downloadId: 'd1', action: 'folder' })).not.toBeNull();
+    expect(parseCommand({ type: 'download:action', downloadId: 'd1', action: 'rm' })).toBeNull();
+  });
 });

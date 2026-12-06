@@ -21,7 +21,13 @@ afterAll(async () => {
 });
 
 const ui = <T>(js: string) => app.ui.eval<T>(js);
-const bar = () => ui<string[]>(`[...document.querySelectorAll('#bookmark-items .bm')].filter((b) => !b.hidden).map((b) => b.textContent)`);
+const bar = () => ui<string[]>(`[...document.querySelectorAll('#bookmark-items .bm')].filter((b) => !b.hidden).map((b) => b.querySelector('.label').textContent)`);
+/** Menu por cima da página (pastas, "⋯"): o que está aberto e as linhas. */
+const popover = () => main.eval<{ menuId: string; title: string; labels: string[] } | null>(`(() => { const p = globalThis.__apolloTest.browser.popover;
+  const s = p.lastShown; return p.openMenu && s ? { menuId: s.menuId, title: s.title, labels: s.items.map((i) => i.label) } : null; })()`);
+const pickPopover = (label: string, action = 'open') => main.eval<boolean>(`(() => { const b = globalThis.__apolloTest.browser;
+  const it = b.popover.lastShown.items.find((i) => i.label === ${JSON.stringify(label)}); if (!it) return false;
+  b.pickPopover({ itemId: it.id, action: ${JSON.stringify(action)}, newTab: false }); return true; })()`);
 const menuLabels = (path: string[] = []) => main.eval<string[]>(`(() => { let items = globalThis.__apolloTest.browser.lastMenu;
   for (const l of ${JSON.stringify(path)}) items = items.find((i) => i.label === l).submenu;
   return items.map((i) => i.type === 'separator' ? '—' : i.label); })()`);
@@ -46,12 +52,12 @@ async function dialogSubmit(name: string, folderLabel?: string) {
     document.getElementById('bookmark-form').requestSubmit(); return true; })()`);
   await waitFor(async () => !(await dialogOpen('bookmark-dialog')), 'diálogo fechou');
 }
-/** Arrastar do HTML5 (o mouse do CDP não inicia drag-and-drop), soltando a `ratio` da largura do alvo. */
+/** Arrastar do HTML5 (o mouse do CDP não inicia drag-and-drop), soltando a `ratio` da altura do alvo (lista vertical). */
 const dragTo = (from: string, to: string, ratio: number) => ui(`(() => {
   const a = document.querySelector(${JSON.stringify(from)}), b = document.querySelector(${JSON.stringify(to)});
   const r = b.getBoundingClientRect(); const dt = new DataTransfer();
   const ev = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt,
-    clientX: r.left + r.width * ${ratio}, clientY: r.top + r.height / 2 }));
+    clientX: r.left + r.width / 2, clientY: r.top + r.height * ${ratio} }));
   ev('dragstart', a); ev('dragover', b); ev('drop', b); ev('dragend', a); return true; })()`);
 const id = async (title: string) => (await app.state()).bookmarks.find((b) => b.title === title)!.id;
 
@@ -61,7 +67,7 @@ describe('barra de favoritos', () => {
     expect(await ui<string>(`document.querySelector('#bookmark-bar .empty').textContent`)).toContain('favoritos aparecem aqui');
     await star('Moodle');
     await star('Outlook');
-    await waitFor(async () => (await bar()).map((t) => t.slice(1)).join() === 'Moodle,Outlook', 'na barra'); // 1º caractere = ícone (inicial)
+    await waitFor(async () => (await bar()).join() === 'Moodle,Outlook', 'na barra lateral');
   });
 
   it('botão direito na barra → "Nova pasta…" → nome → pasta na barra', async () => {
@@ -106,13 +112,20 @@ describe('barra de favoritos', () => {
     await waitFor(async () => !(await bar()).some((t) => t.includes('Moodle')), 'saiu da barra');
   });
 
-  it('clicar na pasta abre o menu com as subpastas; escolher abre o site', async () => {
+  it('pasta mostra as duas primeiras letras; clicar abre o menu dela por cima da página', async () => {
     const fac = await id('Faculdade');
+    expect(await ui<string>(`document.querySelector('.bm[data-bookmark-id="${fac}"] .mark').textContent`)).toBe('Fa');
+    expect(await ui<string>(`document.querySelector('.bm[data-bookmark-id="${fac}"]').title`)).toBe('Pasta Faculdade');
     await app.ui.mouseClick(`#bookmark-items .bm[data-bookmark-id="${fac}"]`);
-    await waitFor(async () => (await menuLabels()).includes('📁 Cálculo'), 'menu da pasta');
-    expect(await menuLabels(['📁 Cálculo'])).toEqual(['Moodle UFMG']);
-    await clickMenu(['📁 Cálculo', 'Moodle UFMG']);
+    await waitFor(async () => (await popover())?.labels.includes('Cálculo ›'), 'menu da pasta');
+    expect((await popover())!.title).toBe('Faculdade');
+    // Subpasta abre o menu dela; o favorito abre o site.
+    await pickPopover('Cálculo ›');
+    await waitFor(async () => (await popover())?.title === 'Cálculo', 'menu da subpasta');
+    expect((await popover())!.labels).toEqual(['Moodle UFMG']);
+    await pickPopover('Moodle UFMG');
     await app.until((s) => app.activeTab(s).title === 'Moodle', 'abriu o favorito');
+    await waitFor(async () => (await popover()) === null, 'menu fechou');
   });
 
   it('arrastar um favorito para o meio da pasta põe dentro dela; para a borda, reordena', async () => {
@@ -132,18 +145,13 @@ describe('barra de favoritos', () => {
     expect((await app.state()).bookmarks.find((b) => b.title === 'Faculdade')!.parentId).toBeNull();
   });
 
-  it('o que não cabe vai para o "»"', async () => {
-    for (let i = 0; i < 14; i++) await app.send({ type: 'bookmark:add-folder', title: `Pasta com nome comprido ${i}`, parentId: null });
-    // Espera as 14 pastas chegarem e a barra se acomodar (os itens que sobram somem no quadro seguinte).
-    await app.until((x) => x.bookmarks.filter((b) => b.parentId === null).length === 16, '16 itens na barra');
-    const shown = await waitFor(async () => {
-      const more = await ui<boolean>(`!document.getElementById('bookmark-more').hidden`);
-      const n = (await bar()).length;
-      return more && n < 16 ? n : null;
-    }, '» visível');
-    await app.ui.mouseClick('#bookmark-more');
-    await waitFor(async () => (await menuLabels()).includes('📁 Pasta com nome comprido 13'), 'menu do »');
-    expect((await menuLabels()).length).toBe(16 - shown); // 2 + 14 itens na barra
+  it('muitos favoritos: a lista da barra lateral rola (nenhum some)', async () => {
+    for (let i = 0; i < 30; i++) await app.send({ type: 'bookmark:add-folder', title: `Pasta ${i}`, parentId: null });
+    await app.until((x) => x.bookmarks.filter((b) => b.parentId === null).length === 32, '32 itens');
+    await waitFor(async () => (await bar()).length === 32, 'todos na lista');
+    expect(await ui<boolean>(`(() => { const l = document.getElementById('bookmark-items'); return l.scrollHeight > l.clientHeight; })()`)).toBe(true);
+    // As ferramentas de baixo continuam na tela.
+    expect(await ui<boolean>(`document.getElementById('settings-btn').getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
   });
 
   it('excluir pasta (botão direito) leva o que tem dentro', async () => {
@@ -172,10 +180,33 @@ describe('barra de favoritos', () => {
 });
 
 describe('ferramentas na barra direita e histórico', () => {
-  it('busca, histórico, downloads e memória ficam no rodapé da barra direita', async () => {
-    expect(await ui<string[]>(`[...document.querySelectorAll('#panel-rail .tool')].map((b) => b.id)`))
-      .toEqual(['palette-btn', 'reading-list-btn', 'history-btn', 'downloads-btn', 'memory-btn']);
+  const railShown = () => ui<string[]>(`[...document.querySelectorAll('#panel-rail .tool')].filter((b) => !b.hidden).map((b) => b.id)`);
+  it('as funcionalidades ficam no rodapé da barra direita; o "⋯" mostra todas', async () => {
+    expect(await railShown()).toEqual(['ai-btn', 'notes-btn', 'focus-btn', 'palette-btn', 'reading-list-btn', 'history-btn', 'memory-btn', 'more-btn']);
     expect(await ui<number>(`document.querySelectorAll('#navbar #palette-btn, #navbar #memory-btn, #navbar #downloads-btn').length`)).toBe(0);
+    await app.ui.mouseClick('#more-btn');
+    await waitFor(async () => (await popover())?.menuId === 'features', 'menu ⋯');
+    expect((await popover())!.labels).toEqual(['Painel de IA', 'Notas deste site', 'Modo foco', 'Buscar abas e comandos', 'Ler depois', 'Histórico',
+      'Downloads', 'Monitor de memória', 'Capturar a página', 'Tela dividida']);
+  });
+
+  it('ligar o interruptor fixa na barra (fica salvo); clicar na linha abre a funcionalidade', async () => {
+    await pickPopover('Downloads', 'toggle');
+    await waitFor(async () => (await railShown()).includes('downloads-btn'), 'downloads fixado');
+    expect(await main.eval<boolean | undefined>(`globalThis.__apolloTest.browser.popover.lastShown.items.find((i) => i.id === 'downloads').toggle`)).toBe(true);
+    await pickPopover('Histórico', 'toggle');
+    await waitFor(async () => !(await railShown()).includes('history-btn'), 'histórico tirado');
+    await pickPopover('Histórico');
+    await waitFor(() => dialogOpen('history-dialog'), 'histórico abriu pelo menu');
+    await ui(`document.getElementById('history-dialog').close(); true`);
+    expect(JSON.parse(await ui<string>(`localStorage.getItem('apollo.rail')`))).toEqual(['ai', 'notes', 'focus', 'palette', 'reading-list', 'downloads', 'memory']);
+    await pickPopover('Histórico', 'toggle').catch(() => false); // o menu já fechou: não faz nada
+    await app.ui.mouseClick('#more-btn');
+    await waitFor(async () => (await popover())?.menuId === 'features', 'menu ⋯ de novo');
+    await pickPopover('Histórico', 'toggle');
+    await pickPopover('Downloads', 'toggle');
+    await waitFor(async () => (await railShown()).includes('history-btn') && !(await railShown()).includes('downloads-btn'), 'de volta ao padrão');
+    await main.eval(`globalThis.__apolloTest.browser.pickPopover(null); true`);
   });
 
   it('janela de histórico: lista por dia, busca, apaga um item e abre ao clicar', async () => {

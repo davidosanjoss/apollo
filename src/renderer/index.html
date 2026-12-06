@@ -8,48 +8,60 @@
 </head>
 <body>
   <aside id="sidebar">
+    <div class="side-drag"></div>
+    <div class="side-title">Workspaces</div>
     <div id="workspace-list"></div>
-    <button id="add-workspace" class="ws-btn add" title="Novo workspace">+</button>
+    <button id="add-workspace" class="side-item add" title="Novo workspace"><span class="mark">+</span><span class="label">Novo workspace</span></button>
+    <div class="side-sep" role="separator"></div>
+    <!-- Favoritos do workspace (pastas abrem num menu por cima da página). -->
+    <div id="bookmark-bar">
+      <div class="side-title">Favoritos</div>
+      <div id="bookmark-items"></div>
+    </div>
     <span class="spacer"></span>
-    <button id="vault-btn" class="ws-btn add" title="Bitwarden"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg></button>
-    <button id="settings-btn" class="ws-btn add" title="Configurações">⚙</button>
+    <button id="vault-btn" class="side-item" title="Bitwarden"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg><span class="label">Bitwarden</span></button>
+    <button id="settings-btn" class="side-item" title="Configurações"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="label">Configurações</span></button>
   </aside>
 
   <div id="fullscreen-hint" hidden>Tela cheia — aperte <kbd>F11</kbd> para sair</div>
 
   <main id="main">
-    <header id="toolbar">
-      <div id="tabs"></div>
-      <button id="new-tab" class="icon-btn" title="Nova aba (Ctrl+T)">+</button>
+    <!-- Barra de cima, de ponta a ponta: o espaço livre arrasta a janela; à direita, as bolinhas da janela. -->
+    <nav id="navbar">
+      <button id="side-toggle" class="icon-btn" title="Recolher ou expandir a barra lateral"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM9 5v14"/></svg></button>
+      <button id="back" class="icon-btn" title="Voltar (Alt+←)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="forward" class="icon-btn" title="Avançar (Alt+→)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button id="reload" class="icon-btn" title="Recarregar (Ctrl+R)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+      <span id="ws-badge"></span>
+      <div id="address-wrap">
+        <div id="address-box">
+          <button id="site-btn" class="field-btn" title="Permissões do site" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
+          <button id="key-btn" class="field-btn" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg><span id="key-count" class="badge" hidden></span></button>
+          <button id="shield-btn" class="field-btn" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg><span id="blocked-count" hidden></span></button>
+          <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
+          <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
+          <button id="translate-btn" class="field-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
+          <button id="reader-btn" class="field-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
+          <button id="speech-btn" class="field-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+          <button id="reading-btn" class="field-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
+          <button id="bookmark-btn" class="field-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
+        </div>
+      </div>
+      <!-- Download em andamento: anel de progresso; expande ao passar o mouse; clique abre a pasta. -->
+      <button id="dl-pill" hidden>
+        <span class="dl-text"><span id="dl-name"></span><span id="dl-detail"></span></span>
+        <svg viewBox="0 0 38 38" width="32" height="32" aria-hidden="true"><circle class="track" cx="19" cy="19" r="12"/><circle id="dl-ring" cx="19" cy="19" r="12" pathLength="100"/><path class="arrow" d="M19 14v8M15.5 19l3.5 3.5 3.5-3.5"/></svg>
+      </button>
       <div id="window-controls">
+        <button id="win-close" class="win-dot" title="Fechar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button>
         <button id="win-min" class="win-dot" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6"/></svg></button>
         <button id="win-max" class="win-dot" title="Maximizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 8.5v-5h5M8.5 3.5v5h-5"/></svg></button>
-        <button id="win-close" class="win-dot" title="Fechar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button>
       </div>
-    </header>
-    <nav id="navbar">
-      <button id="back" class="icon-btn" title="Voltar (Alt+←)">←</button>
-      <button id="forward" class="icon-btn" title="Avançar (Alt+→)">→</button>
-      <button id="reload" class="icon-btn" title="Recarregar (Ctrl+R)">⟳</button>
-      <span id="ws-badge"></span>
-      <button id="site-btn" class="icon-btn" title="Permissões do site" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
-      <button id="key-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg><span id="key-count" class="badge" hidden></span></button>
-      <button id="shield-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg><span id="blocked-count" hidden></span></button>
-      <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
-      <button id="translate-btn" class="icon-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
-      <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
-      <button id="speech-btn" class="icon-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
-      <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
-      <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
-      <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
-      <button id="bookmark-btn" class="icon-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden>☆</button>
     </nav>
-
-    <!-- Barra de favoritos do workspace (pastas abrem como menu nativo, por cima da página). -->
-    <div id="bookmark-bar" hidden>
-      <div id="bookmark-items"></div>
-      <button id="bookmark-more" class="bm" title="Mais favoritos" hidden>»</button>
-    </div>
+    <header id="toolbar">
+      <div id="tabs"></div>
+      <button id="new-tab" class="icon-btn" title="Nova aba (Ctrl+T)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
 
     <div id="reader-bar" class="bar" hidden>
       <span>Modo leitura</span>
@@ -209,7 +221,7 @@
 
           <div class="settings-section" data-section="bookmarks" hidden>
             <h2>Favoritos</h2>
-            <label class="remember"><input type="checkbox" id="settings-bookmark-bar"> Mostrar a barra de favoritos (Ctrl+Shift+B)</label>
+            <label class="remember"><input type="checkbox" id="settings-bookmark-bar"> Mostrar os favoritos na barra lateral (Ctrl+Shift+B)</label>
             <p class="hint">Cada workspace tem os próprios favoritos, com pastas e subpastas.</p>
             <p><button type="button" id="settings-manage-bookmarks">Gerenciar favoritos…</button>
               <button type="button" id="settings-import-bookmarks">Importar de outro navegador…</button></p>
@@ -431,18 +443,21 @@
         </section>
       </div>
       <nav id="panel-rail">
-        <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
-        <button id="notes-btn" class="rail-btn notes" title="Notas deste site"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
-        <button id="focus-btn" class="rail-btn notes" title="Modo foco"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/></svg></button>
         <div id="panel-list"></div>
-        <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
+        <button id="panel-add" class="rail-btn add" title="Fixar um site no menu lateral"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <span class="spacer"></span>
-        <!-- Ferramentas (rodapé da barra direita) -->
-        <button id="palette-btn" class="rail-btn tool" title="Buscar abas e comandos (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
-        <button id="reading-list-btn" class="rail-btn tool" title="Ler depois"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="reading-unread" class="badge" hidden></span></button>
-        <button id="history-btn" class="rail-btn tool" title="Histórico (Ctrl+H)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button>
-        <button id="downloads-btn" class="rail-btn tool" title="Downloads"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
-        <button id="memory-btn" class="rail-btn tool" title="Monitor de memória (Shift+Esc)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1.5"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg></button>
+        <!-- Funcionalidades fixadas (o "⋯" mostra todas e liga/desliga cada uma aqui). -->
+        <button id="ai-btn" class="rail-btn tool" data-feature="ai" title="Painel de IA (Claude, ChatGPT, Gemini)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
+        <button id="notes-btn" class="rail-btn tool" data-feature="notes" title="Notas deste site" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
+        <button id="focus-btn" class="rail-btn tool" data-feature="focus" title="Modo foco" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
+        <button id="palette-btn" class="rail-btn tool" data-feature="palette" title="Buscar abas e comandos (Ctrl+K)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM16 16l4.5 4.5"/></svg></button>
+        <button id="reading-list-btn" class="rail-btn tool" data-feature="reading-list" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="reading-unread" class="badge" hidden></span></button>
+        <button id="history-btn" class="rail-btn tool" data-feature="history" title="Histórico (Ctrl+H)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3 4v4h4M12 7.5V12l3 2"/></svg></button>
+        <button id="downloads-btn" class="rail-btn tool" data-feature="downloads" title="Downloads" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
+        <button id="memory-btn" class="rail-btn tool" data-feature="memory" title="Monitor de memória (Shift+Esc)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5.5 7h13a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 15.5v-7A1.5 1.5 0 0 1 5.5 7zM8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg></button>
+        <button id="capture-btn" class="rail-btn tool" data-feature="capture" title="Capturar a página" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/></svg></button>
+        <button id="split-btn" class="rail-btn tool" data-feature="split" title="Tela dividida" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v14H4zM12 5v14"/></svg></button>
+        <button id="more-btn" class="rail-btn tool" title="Todas as funcionalidades" aria-haspopup="menu"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
       </nav>
     </div>
   </main>
@@ -546,7 +561,7 @@
       <label>Nome <input id="bookmark-title" maxlength="300" required></label>
       <label id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
       <label id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
-      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra de favoritos, na página inicial e no Ctrl+K.</p>
+      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra lateral, na página inicial e no Ctrl+K.</p>
       <div class="dialog-actions">
         <button type="button" id="bookmark-remove" class="danger">Remover</button>
         <span class="spacer"></span>
@@ -587,11 +602,11 @@
   <dialog id="bookmarks-manager">
     <form method="dialog">
       <h2>Favoritos deste workspace</h2>
-      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona na barra de favoritos.</p>
+      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona nos favoritos da barra lateral.</p>
       <ul id="bm-tree" role="tree"></ul>
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
-        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar a barra (Ctrl+Shift+B)</label>
+        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar na barra lateral (Ctrl+Shift+B)</label>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>

@@ -1,4 +1,4 @@
-// Sem a barra de título do sistema: as bolinhas da linha das abas minimizam, maximizam e fecham.
+// Sem a barra de título do sistema: as bolinhas no canto direito da barra de cima fecham, minimizam e maximizam.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Apollo, tempProfile, waitFor, type Cdp } from './harness';
 
@@ -19,15 +19,21 @@ afterAll(async () => {
 const win = (expr: string) => main.eval(`(() => { const w = globalThis.__apolloTest.browser.win; return ${expr}; })()`);
 
 describe('bolinhas da janela', () => {
-  it('janela sem moldura; bolinhas no fim da linha das abas, que arrasta a janela', async () => {
-    const r = await app.ui.eval<{ order: string[]; right: number; width: number; drag: string; dots: string; tabs: string }>(`(() => {
-      const c = document.getElementById('window-controls'); const t = document.getElementById('toolbar');
-      return { order: [...c.children].map((b) => b.id), right: c.getBoundingClientRect().right, width: innerWidth,
-        drag: getComputedStyle(t).getPropertyValue('app-region'), dots: getComputedStyle(c).getPropertyValue('app-region'),
-        tabs: getComputedStyle(document.getElementById('tabs')).getPropertyValue('app-region') }; })()`);
-    expect(r.order).toEqual(['win-min', 'win-max', 'win-close']);
-    expect(r.width - r.right).toBeLessThan(10);
-    expect(r).toMatchObject({ drag: 'drag', dots: 'no-drag', tabs: 'no-drag' });
+  it('janela sem moldura; bolinhas no canto direito da barra de cima (de ponta a ponta), que arrasta a janela', async () => {
+    const r = await app.ui.eval<{ order: string[]; right: number; width: number; top: number; parent: string; drag: string; dots: string; address: string; tabsDrag: string }>(`(() => {
+      const c = document.getElementById('window-controls'); const n = document.getElementById('navbar');
+      const cr = c.getBoundingClientRect();
+      return { order: [...c.children].map((b) => b.id), right: cr.right, width: innerWidth, top: cr.top, parent: c.parentElement.id,
+        drag: getComputedStyle(n).getPropertyValue('app-region'), dots: getComputedStyle(c).getPropertyValue('app-region'),
+        address: getComputedStyle(document.getElementById('address-box')).getPropertyValue('app-region'),
+        tabsDrag: getComputedStyle(document.getElementById('toolbar')).getPropertyValue('app-region') }; })()`);
+    expect(r.order).toEqual(['win-close', 'win-min', 'win-max']);
+    expect(r.parent).toBe('navbar');
+    expect(r.width - r.right).toBeLessThan(20); // a barra vai até a borda direita (por cima da coluna da direita)
+    expect(r.top).toBeLessThan(40);
+    expect(r).toMatchObject({ drag: 'drag', dots: 'no-drag', address: 'no-drag', tabsDrag: 'drag' });
+    // Nada da coluna da direita fica acima da barra de cima.
+    expect(await app.ui.eval<boolean>(`document.getElementById('panel-rail').getBoundingClientRect().top >= document.getElementById('navbar').getBoundingClientRect().bottom`)).toBe(true);
   });
 
   it('verde maximiza e restaura; amarela minimiza', async () => {

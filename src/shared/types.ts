@@ -441,7 +441,8 @@ export interface DownloadInfo {
 export const DOWNLOAD_KEEP_DAYS = [0, 1, 7, 30, 90] as const;
 export const DEFAULT_DOWNLOAD_KEEP_DAYS = 7;
 
-export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove';
+/** `folder`: abre a pasta onde o arquivo está sendo salvo (botão de progresso da barra de cima). */
+export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'folder' | 'remove';
 
 export interface BookmarkInfo {
   id: string;
@@ -535,6 +536,16 @@ export const PANEL_SUGGESTIONS: { name: string; url: string; mobile?: boolean }[
 
 /** Tamanhos oferecidos pelo gerador de senhas. */
 export const GENERATOR_LENGTHS = [12, 16, 20, 24, 32, 48, 64] as const;
+
+/** Linha de um menu por cima da página (src/main/popover.ts). `toggle`: tem interruptor (ligado ou não). */
+export interface PopoverItem {
+  id: string;
+  label: string;
+  hint?: string;
+  tooltip?: string;
+  icon?: { kind: 'svg'; d: string } | { kind: 'img'; src: string } | { kind: 'mark'; text: string; color: string };
+  toggle?: boolean;
+}
 
 export type UiCommand =
   /** `end`: no fim da barra e fora de qualquer grupo (botão +). */
@@ -764,6 +775,9 @@ export type UiCommand =
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }
   | { type: 'layout:overlay'; open: boolean }
+  /** Menu por cima da página; o clique volta como evento `popover-pick`. */
+  | { type: 'popover:show'; menuId: string; x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom'; title: string; items: PopoverItem[] }
+  | { type: 'popover:hide' }
   | { type: 'permission:answer'; promptId: string; decision: PermissionDecision; remember: boolean }
   | { type: 'permission:set'; origin: string; kind: PermissionKind; decision: PermissionDecision | null }
   /** Menu nativo da engrenagem (permissões do site da aba ativa) em (x, y). */
@@ -796,6 +810,8 @@ export type UiEvent =
   | { type: 'capture-image'; dataUrl: string }
   /** Abrir as Configurações numa seção (ex.: "IA" pelo painel). */
   | { type: 'open-settings'; section: string }
+  /** Clique num menu por cima da página (`itemId` null: fechou sem escolher). */
+  | { type: 'popover-pick'; menuId: string; itemId: string | null; action: 'open' | 'toggle'; newTab: boolean }
   /** Áudio de um trecho da leitura em voz alta (substitui o que estiver tocando). */
   | { type: 'speech-audio'; id: number; index: number; samples: Float32Array; sampleRate: number };
 

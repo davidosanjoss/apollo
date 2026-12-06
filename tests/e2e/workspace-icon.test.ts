@@ -15,7 +15,7 @@ afterAll(async () => {
 });
 
 const ui = <T>(js: string) => app.ui.eval<T>(js);
-const buttons = () => ui<string[]>(`[...document.querySelectorAll('#workspace-list .ws-btn')].map((b) => b.textContent)`);
+const buttons = () => ui<string[]>(`[...document.querySelectorAll('#workspace-list .ws-btn .mark')].map((b) => b.textContent)`);
 
 describe('ícone do workspace', () => {
   it('novo workspace com ícone escolhido na grade', async () => {
