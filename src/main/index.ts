@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, components, ipcMain, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { customPalette, parseAppearance, themeSource } from '../shared/appearance';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,6 +116,9 @@ function readWindowState(store: Store) {
 
 function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow; browser: Browser } {
   const state = readWindowState(store);
+  // Tema escolhido em Configurações → Aparência, antes da janela (a cor de fundo dela depende disso).
+  const look = parseAppearance(store.getKv('appearance'));
+  nativeTheme.themeSource = themeSource(look);
   const win = new BrowserWindow({
     // Ícone da janela (X11/Windows; no Wayland vale o da entrada .desktop).
     icon: path.join(app.getAppPath(), 'assets', 'icon.png'),
@@ -124,7 +128,7 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     minWidth: 700,
     minHeight: 400,
     title: 'Apollo',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2',
+    backgroundColor: customPalette(look)?.['--bg'] ?? (nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2'),
     autoHideMenuBar: true,
     // Sem a barra de título do sistema: minimizar/maximizar/fechar são bolinhas da própria UI
     // na linha das abas, e o espaço livre ao lado das abas arrasta a janela.

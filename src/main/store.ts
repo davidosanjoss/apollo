@@ -42,6 +42,31 @@ export interface TabGroup {
   name: string;
   color: string;
   collapsed: boolean;
+  /** Grupo salvo a que este grupo aberto corresponde (null = não salvo). */
+  savedId: string | null;
+}
+
+/** Aba guardada num grupo salvo. */
+export interface SavedTab { url: string; title: string; favicon: string | null }
+export interface SavedGroup {
+  id: string;
+  workspaceId: string;
+  name: string;
+  color: string;
+  tabs: SavedTab[];
+}
+
+/** Só o que é aba de verdade: http(s) com título e ícone em texto (o JSON vem do banco). */
+export function parseSavedTabs(json: string): SavedTab[] {
+  let raw: unknown;
+  try { raw = JSON.parse(json); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((t): SavedTab[] => {
+    if (!t || typeof t !== 'object') return [];
+    const { url, title, favicon } = t as Record<string, unknown>;
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return [];
+    return [{ url, title: typeof title === 'string' ? title : url, favicon: typeof favicon === 'string' ? favicon : null }];
+  });
 }
 
 export type NewTab = Pick<Tab, 'id' | 'workspaceId' | 'url' | 'title'> & { history?: TabHistory | null };
@@ -81,6 +106,14 @@ const toGroup = (r: Row): TabGroup => ({
   name: r.name as string,
   color: r.color as string,
   collapsed: r.collapsed === 1,
+  savedId: (r.saved_id as string | null) ?? null,
+});
+const toSavedGroup = (r: Row): SavedGroup => ({
+  id: r.id as string,
+  workspaceId: r.workspace_id as string,
+  name: r.name as string,
+  color: r.color as string,
+  tabs: parseSavedTabs(r.tabs as string),
 });
 
 export interface Panel {
@@ -445,12 +478,48 @@ export class Store {
     return row ? toGroup(row) : null;
   }
 
-  createGroup(group: Omit<TabGroup, 'collapsed'>): TabGroup {
+  createGroup(group: Omit<TabGroup, 'collapsed' | 'savedId'> & { savedId?: string | null }): TabGroup {
     const { next } = this.db.prepare('SELECT COALESCE(MAX(position) + 1, 0) AS next FROM tab_groups WHERE workspace_id = ?')
       .get(group.workspaceId) as { next: number };
-    this.db.prepare('INSERT INTO tab_groups(id, workspace_id, name, color, collapsed, position) VALUES (?, ?, ?, ?, 0, ?)')
-      .run(group.id, group.workspaceId, group.name, group.color, next);
-    return { ...group, collapsed: false };
+    const savedId = group.savedId ?? null;
+    this.db.prepare('INSERT INTO tab_groups(id, workspace_id, name, color, collapsed, position, saved_id) VALUES (?, ?, ?, ?, 0, ?, ?)')
+      .run(group.id, group.workspaceId, group.name, group.color, next, savedId);
+    return { ...group, collapsed: false, savedId };
+  }
+
+  /** Liga (ou solta, com null) o grupo aberto ao grupo salvo. */
+  setGroupSaved(id: string, savedId: string | null): void {
+    this.db.prepare('UPDATE tab_groups SET saved_id = ? WHERE id = ?').run(savedId, id);
+  }
+
+  // ------------------------------------------------------------ grupos salvos
+
+  listSavedGroups(workspaceId: string): SavedGroup[] {
+    return (this.db.prepare('SELECT * FROM saved_groups WHERE workspace_id = ? ORDER BY position').all(workspaceId) as Row[]).map(toSavedGroup);
+  }
+
+  getSavedGroup(id: string): SavedGroup | null {
+    const row = this.db.prepare('SELECT * FROM saved_groups WHERE id = ?').get(id) as Row | undefined;
+    return row ? toSavedGroup(row) : null;
+  }
+
+  createSavedGroup(g: SavedGroup): void {
+    const { next } = this.db.prepare('SELECT COALESCE(MAX(position) + 1, 0) AS next FROM saved_groups WHERE workspace_id = ?')
+      .get(g.workspaceId) as { next: number };
+    this.db.prepare('INSERT INTO saved_groups(id, workspace_id, name, color, tabs, position) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(g.id, g.workspaceId, g.name, g.color, JSON.stringify(g.tabs), next);
+  }
+
+  updateSavedGroup(id: string, g: Pick<SavedGroup, 'name' | 'color' | 'tabs'>): void {
+    this.db.prepare('UPDATE saved_groups SET name = ?, color = ?, tabs = ? WHERE id = ?').run(g.name, g.color, JSON.stringify(g.tabs), id);
+  }
+
+  /** Esquece o grupo salvo; um grupo aberto ligado a ele continua, só não é mais salvo. */
+  deleteSavedGroup(id: string): void {
+    this.tx(() => {
+      this.db.prepare('UPDATE tab_groups SET saved_id = NULL WHERE saved_id = ?').run(id);
+      this.db.prepare('DELETE FROM saved_groups WHERE id = ?').run(id);
+    });
   }
 
   updateGroup(id: string, patch: Partial<Pick<TabGroup, 'name' | 'color' | 'collapsed'>>): void {

@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron';
 import type { PopoverItem } from '../shared/types';
+import { themeWebContents } from './theme-css';
 
 export const POPOVER_URL = 'apollo://popover/index.html';
 /** Medidas iguais ao CSS de src/pages/popover. */
@@ -56,6 +57,7 @@ export class Popover {
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
     const wc = view.webContents;
+    themeWebContents(wc);
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     // Clicou fora (na página, na interface ou em outra janela): fecha.

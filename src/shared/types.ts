@@ -107,6 +107,18 @@ export interface GroupInfo {
   name: string;
   color: string;
   collapsed: boolean;
+  /** Salvo no workspace: ao fechar, fica na barra lateral para reabrir. */
+  saved: boolean;
+}
+
+/** Grupo salvo no workspace (barra lateral): aberto ou fechado, com quantas abas guarda. */
+export interface SavedGroupInfo {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+  /** Já está aberto como grupo na faixa de abas (o clique só leva até ele). */
+  open: boolean;
 }
 
 /** Cores de grupo (as mesmas ideias de Chrome/Opera). */
@@ -319,6 +331,8 @@ export interface SettingsInfo {
   searchSuggest: boolean;
   /** Mostrar a barra de favoritos (Ctrl+Shift+B). */
   bookmarkBar: boolean;
+  /** Tema do Apollo (Configurações → Aparência). */
+  appearance: import('./appearance').Appearance;
   /** Tradução local: idioma para o qual as páginas são traduzidas e espaço dos modelos baixados. */
   translateTo: string;
   translateLanguages: { code: string; name: string }[];
@@ -340,6 +354,7 @@ export interface UiState {
   activeWorkspaceId: string;
   tabs: TabInfo[];
   groups: GroupInfo[];
+  savedGroups: SavedGroupInfo[];
   activeTabId: string | null;
   permissionPrompt: PermissionPrompt | null;
   /** Permissões do site da aba ativa (para o painel ao lado da barra de endereço). */
@@ -713,6 +728,7 @@ export type UiCommand =
   /** Botão direito num favorito/pasta da barra (null = na barra vazia). */
   | { type: 'bookmark:context'; bookmarkId: string | null; x: number; y: number }
   | { type: 'settings:bookmark-bar'; show: boolean }
+  | { type: 'settings:appearance'; appearance: import('./appearance').Appearance }
   /** Procurar navegadores instalados com favoritos / importar de um deles para um workspace. */
   | { type: 'import:scan' }
   | { type: 'import:bookmarks'; sourceId: string; workspaceId: string }
@@ -750,6 +766,10 @@ export type UiCommand =
   | { type: 'group:collapse'; groupId: string; collapsed: boolean }
   | { type: 'group:ungroup'; groupId: string }
   | { type: 'group:close'; groupId: string }
+  | { type: 'group:save'; groupId: string; saved: boolean }
+  | { type: 'saved-group:open'; savedId: string }
+  | { type: 'saved-group:forget'; savedId: string }
+  | { type: 'saved-group:menu'; savedId: string; x: number; y: number }
   | { type: 'group:new-tab'; groupId: string }
   /** Arrastar o grupo: `index` na lista de abas sem as do grupo. */
   | { type: 'group:move'; groupId: string; index: number }

@@ -1,8 +1,8 @@
 import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
-import type { Bookmark, Store, Tab, Workspace } from './store';
+import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, nativeTheme, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
+import type { Bookmark, SavedTab, Store, Tab, TabGroup, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
 import { Popover } from './popover';
@@ -94,6 +94,8 @@ import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
 import { GestureTracker } from './gestures';
 import { blockedSite, FOCUS_ALLOW_MIN, FOCUS_DURATIONS, focusStatus, parseFocusSettings, type FocusSettings, type FocusStatus } from './focus';
 import { newId } from './store';
+import { customCss, customPalette, parseAppearance, themeSource, type Appearance } from '../shared/appearance';
+import { setThemeCss } from './theme-css';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
@@ -172,7 +174,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech' | 'appearance'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -274,6 +276,7 @@ export class Browser {
     this.ensureHasTab(this.activeWorkspaceId);
 
     win.on('resize', () => this.layout());
+    this.applyAppearance(); // cores do tema personalizado nas folhas e menus por cima da página
     // Saiu da tela cheia pelo sistema (tecla do gerenciador de janelas): a interface volta.
     win.on('leave-full-screen', () => {
       if (!this.windowFullscreen) return;
@@ -1313,6 +1316,25 @@ export class Browser {
   private addBookmarkTo(parentId: string | null): void {
     const b = this.addBookmark();
     if (b && b.parentId !== parentId) this.store.moveBookmark(b.id, parentId, Number.MAX_SAFE_INTEGER);
+    this.push();
+  }
+
+  // ------------------------------------------------------------ aparência (tema)
+
+  appearance(): Appearance {
+    return parseAppearance(this.store.getKv('appearance'));
+  }
+
+  /** Claro/escuro em tudo (interface, páginas internas e sites) e as cores do personalizado. */
+  private applyAppearance(a = this.appearance()): void {
+    nativeTheme.themeSource = themeSource(a);
+    setThemeCss(customCss(a));
+    if (!this.win.isDestroyed()) this.win.setBackgroundColor(customPalette(a)?.['--bg'] ?? (nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2'));
+  }
+
+  setAppearance(a: Appearance): void {
+    this.store.setKv('appearance', JSON.stringify(a));
+    this.applyAppearance(a);
     this.push();
   }
 
@@ -2631,6 +2653,7 @@ export class Browser {
   ungroup(groupId: string): void {
     const g = this.groupInActiveWorkspace(groupId);
     if (!g) return;
+    this.detachSaved(g); // salvo: fica na barra lateral com as abas de agora
     this.reorder(g.workspaceId, (tabs) => tabs.map((t) => (t.groupId === groupId ? { ...t, groupId: null } : t)));
     this.store.deleteGroup(groupId);
   }
@@ -2638,7 +2661,98 @@ export class Browser {
   closeGroup(groupId: string): void {
     const g = this.groupInActiveWorkspace(groupId);
     if (!g) return;
+    // Salvo: guarda todas as abas antes de fechar (fechando uma a uma, a cópia iria encolhendo).
+    this.detachSaved(g);
     for (const t of this.store.listTabs(g.workspaceId)) if (t.groupId === groupId) this.closeTab(t.id);
+  }
+
+  // ------------------------------------------------------------ grupos salvos no workspace
+
+  /** Abas do grupo como ficam guardadas (só páginas de verdade; a página inicial não conta). */
+  private savedTabsOf(g: TabGroup): SavedTab[] {
+    return this.store.listTabs(g.workspaceId)
+      .filter((t) => t.groupId === g.id && /^https?:\/\//i.test(t.url))
+      .map((t) => ({ url: t.url, title: t.title || t.url, favicon: t.favicon }));
+  }
+
+  /** Salvar (ou deixar de salvar) o grupo no workspace. */
+  saveGroup(groupId: string, saved: boolean): void {
+    const g = this.groupInActiveWorkspace(groupId);
+    if (!g || saved === Boolean(g.savedId)) return;
+    if (saved) {
+      const id = newId();
+      this.store.createSavedGroup({ id, workspaceId: g.workspaceId, name: g.name, color: g.color, tabs: this.savedTabsOf(g) });
+      this.store.setGroupSaved(g.id, id);
+    } else if (g.savedId) {
+      this.store.deleteSavedGroup(g.savedId);
+    }
+    this.push();
+  }
+
+  /** Grava as abas de agora no grupo salvo e solta o grupo aberto dele (vai fechar ou desagrupar). */
+  private detachSaved(g: TabGroup): void {
+    if (!g.savedId) return;
+    const tabs = this.savedTabsOf(g);
+    if (tabs.length) this.store.updateSavedGroup(g.savedId, { name: g.name, color: g.color, tabs });
+    this.store.setGroupSaved(g.id, null);
+  }
+
+  /** Mantém os grupos salvos iguais aos abertos (nome, cor, abas). Roda a cada atualização da tela. */
+  private syncSavedGroups(workspaceId: string): void {
+    for (const g of this.store.listGroups(workspaceId)) {
+      if (!g.savedId) continue;
+      const tabs = this.savedTabsOf(g);
+      if (!tabs.length) continue; // só a página inicial no grupo: guarda o que tinha
+      const json = JSON.stringify([g.name, g.color, tabs]);
+      if (this.savedSync.get(g.savedId) === json) continue;
+      this.savedSync.set(g.savedId, json);
+      this.store.updateSavedGroup(g.savedId, { name: g.name, color: g.color, tabs });
+    }
+  }
+  private readonly savedSync = new Map<string, string>();
+
+  /** Reabre o grupo salvo com todas as abas (no fim da faixa); se já está aberto, só leva até ele. */
+  openSavedGroup(savedId: string): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    const open = this.store.listGroups(s.workspaceId).find((g) => g.savedId === savedId);
+    if (open) {
+      const first = this.store.listTabs(s.workspaceId).find((t) => t.groupId === open.id);
+      if (first) this.revealTab(first.id);
+      return;
+    }
+    if (!s.tabs.length) return;
+    const ids: string[] = [];
+    let after: string | null = null;
+    for (const t of s.tabs) {
+      const tab = this.store.insertTab({ id: newId(), workspaceId: s.workspaceId, url: t.url, title: t.title },
+        after ?? this.store.listTabs(s.workspaceId).at(-1)?.id ?? null);
+      if (t.favicon) this.store.updateTab(tab.id, { favicon: t.favicon });
+      ids.push(tab.id);
+      after = tab.id;
+    }
+    const group = this.store.createGroup({ id: newId(), workspaceId: s.workspaceId, name: s.name, color: s.color, savedId });
+    this.reorder(s.workspaceId, (tabs) => ids.reduce((acc, id) => setGroup(acc, id, group.id), tabs));
+    this.activateTab(ids[0]);
+  }
+
+  forgetSavedGroup(savedId: string): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    this.store.deleteSavedGroup(savedId);
+    this.savedSync.delete(savedId);
+    this.push();
+  }
+
+  showSavedGroupMenu(savedId: string, x: number, y: number): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    const open = this.store.listGroups(s.workspaceId).some((g) => g.savedId === savedId);
+    this.popup([
+      { label: open ? 'Ir para o grupo' : `Abrir ${s.tabs.length === 1 ? 'a aba' : `as ${s.tabs.length} abas`}`, click: this.run({ type: 'saved-group:open', savedId }) },
+      { type: 'separator' },
+      { label: 'Esquecer o grupo', click: this.run({ type: 'saved-group:forget', savedId }) },
+    ], x, y);
   }
 
   collapseGroup(groupId: string, collapsed: boolean): void {
@@ -2792,6 +2906,8 @@ export class Browser {
       { label: 'Nova aba no grupo', click: () => {
         this.handleCommand({ type: 'group:new-tab', groupId });
       } },
+      { type: 'separator' },
+      { label: 'Salvar no workspace', type: 'checkbox', checked: Boolean(g.savedId), click: this.run({ type: 'group:save', groupId, saved: !g.savedId }) },
       { type: 'separator' },
       { label: 'Desagrupar', click: this.run({ type: 'group:ungroup', groupId }) },
       { label: 'Fechar grupo', click: this.run({ type: 'group:close', groupId }) },
@@ -2999,6 +3115,7 @@ export class Browser {
       case 'import:scan': this.scanImportSources(); break;
       case 'import:bookmarks': this.importBookmarks(cmd.sourceId, cmd.workspaceId); break;
       case 'settings:bookmark-bar': this.store.setKv('bookmark-bar', cmd.show ? '1' : '0'); break;
+      case 'settings:appearance': this.setAppearance(cmd.appearance); break;
       case 'history:view': this.historyQuery = cmd.open ? cmd.query : null; break;
       case 'history:delete': this.store.deleteVisit(this.activeWorkspaceId, cmd.url); break;
       case 'bookmark:open': this.openBookmark(cmd.bookmarkId, cmd.newTab ?? false); break;
@@ -3028,6 +3145,10 @@ export class Browser {
       case 'group:collapse': this.collapseGroup(cmd.groupId, cmd.collapsed); break;
       case 'group:ungroup': this.ungroup(cmd.groupId); break;
       case 'group:close': this.closeGroup(cmd.groupId); break;
+      case 'group:save': this.saveGroup(cmd.groupId, cmd.saved); break;
+      case 'saved-group:open': this.openSavedGroup(cmd.savedId); break;
+      case 'saved-group:forget': this.forgetSavedGroup(cmd.savedId); break;
+      case 'saved-group:menu': this.showSavedGroupMenu(cmd.savedId, cmd.x, cmd.y); break;
       case 'group:menu': this.showGroupMenu(cmd.groupId, cmd.x, cmd.y); break;
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
       case 'group:move': {
@@ -3794,6 +3915,7 @@ export class Browser {
     this.pushScheduled = true;
     queueMicrotask(() => {
       this.pushScheduled = false;
+      this.syncSavedGroups(this.activeWorkspaceId);
       if (!this.win.isDestroyed()) this.win.webContents.send('ui:state', this.snapshot());
       this.syncMemorySheet();
       const t = this.activeTab();
@@ -3833,7 +3955,11 @@ export class Browser {
       }),
       activeWorkspaceId: ws.id,
       tabs,
-      groups: this.store.listGroups(ws.id).map(({ id, name, color, collapsed }) => ({ id, name, color, collapsed })),
+      groups: this.store.listGroups(ws.id).map(({ id, name, color, collapsed, savedId }) => ({ id, name, color, collapsed, saved: savedId !== null })),
+      savedGroups: (() => {
+        const open = new Set(this.store.listGroups(ws.id).map((g) => g.savedId));
+        return this.store.listSavedGroups(ws.id).map(({ id, name, color, tabs }) => ({ id, name, color, count: tabs.length, open: open.has(id) }));
+      })(),
       activeTabId: ws.activeTabId,
       permissionPrompt: this.permissions.promptFor(ws.activeTabId, this.activePanelId),
       sitePermissions: this.permissions.siteInfo(ws.id, active?.url ?? null),
@@ -3858,7 +3984,7 @@ export class Browser {
         translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
-        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
+        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(), appearance: this.appearance(),
         ai: this.ai.settingsInfo(this.cipher !== null),
         gestures: this.gesturesOn(),
         focus: this.focusSettings(),

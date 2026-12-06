@@ -6,6 +6,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [1.0.0] - 2026-12-06
 
+### Adicionado
+- Grupos salvos no workspace: ligue "Salvar no workspace" no grupo (janela do grupo ou botão direito no nome). Ao fechar, ele fica na barra lateral, em "Grupos salvos", e um clique reabre todas as abas no grupo, com o mesmo nome e cor. Botão direito no grupo salvo para esquecer.
+- Configurações → Aparência: tema do sistema, claro, escuro ou personalizado. O personalizado parte do claro ou do escuro e deixa escolher a cor de destaque e o tom do fundo (com as cores prontas ou qualquer outra); vale na interface, nas janelas por cima da página e nos sites que têm versão clara e escura.
+
 ### Alterado
 - Visual novo, claro e limpo (inspirado no Safari), com tema escuro quando o sistema está escuro:
   - Janela sem a barra de título do sistema. A barra de cima vai de ponta a ponta, com voltar/avançar/recarregar, o workspace e o campo de endereço no meio; à direita, as bolinhas amarela, verde e vermelha minimizam, maximizam e fecham. O espaço livre arrasta a janela.

@@ -1,5 +1,6 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
+import { ACCENT_PRESETS, customPalette, TINT_PRESETS, type Appearance, type ThemeMode } from '../shared/appearance';
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
@@ -135,6 +136,8 @@ function render(): void {
   renderUpdate(s);
   renderUpdateNotice(s);
   renderMemory(s);
+  applyTheme(s.settings.appearance);
+  renderAppearance(s);
   renderSettings(s);
   renderVault(s);
   renderPanels(s);
@@ -226,9 +229,10 @@ function updateGroupChip(chip: HTMLElement, i: Extract<StripItem, { kind: 'group
   chip.style.setProperty('--group-color', g.color);
   chip.classList.toggle('collapsed', g.collapsed);
   chip.classList.toggle('unnamed', !g.name);
+  chip.classList.toggle('saved', g.saved);
   // Recolhido mostra quantas abas tem: "Faculdade (3)", ou "(3)" sem nome.
   chip.textContent = g.collapsed ? `${g.name ? `${g.name} ` : ''}(${i.count})` : g.name;
-  chip.title = `${g.name || 'Grupo'} — clique para ${g.collapsed ? 'expandir' : 'recolher'}; botão direito para opções`;
+  chip.title = `${g.name || 'Grupo'}${g.saved ? ' (salvo no workspace)' : ''} — clique para ${g.collapsed ? 'expandir' : 'recolher'}; botão direito para opções`;
 }
 
 // Arrastar e soltar abas.
@@ -762,6 +766,29 @@ const openBm = (b: BookmarkInfo, e: MouseEvent) => send({ type: 'bookmark:open',
 let barKey = '';
 /** Duas primeiras letras de uma pasta (Streaming → St). */
 const folderMark = (title: string) => { const t = [...title.trim()]; return t.length ? (t[0].toUpperCase() + (t[1] ?? '')) : '··'; };
+// ------------------------------------------------------------ grupos salvos (barra lateral)
+
+let savedKey = '';
+function renderSavedGroups(s: UiState): void {
+  const key = JSON.stringify(s.savedGroups);
+  if (key === savedKey) return;
+  savedKey = key;
+  $('#saved-groups').hidden = !s.savedGroups.length;
+  $('#saved-group-items').replaceChildren(...s.savedGroups.map((g) => {
+    const name = g.name || 'Grupo sem nome';
+    const tabs = g.count === 1 ? '1 aba' : `${g.count} abas`;
+    const btn = el('button', { type: 'button', className: `sg side-item${g.open ? ' open' : ''}`,
+      title: g.open ? `${name} — aberto (clique para ir até ele)` : `${name} — ${tabs} (clique para abrir todas)` });
+    btn.dataset.savedId = g.id;
+    const mark = el('span', { className: 'mark', textContent: folderMark(name) });
+    mark.style.background = g.color;
+    btn.append(mark, el('span', { className: 'label', textContent: name }), el('span', { className: 'count', textContent: g.open ? 'aberto' : String(g.count) }));
+    btn.onclick = () => send({ type: 'saved-group:open', savedId: g.id });
+    btn.oncontextmenu = (e) => { e.preventDefault(); send({ type: 'saved-group:menu', savedId: g.id, x: e.clientX, y: e.clientY }); };
+    return btn;
+  }));
+}
+
 function renderBookmarkBar(s: UiState): void {
   const bar = $('#bookmark-bar');
   bar.hidden = !s.settings.bookmarkBar;
@@ -885,6 +912,7 @@ function renderBookmarks(s: UiState): void {
   btn.classList.toggle('on', Boolean(s.activeBookmarkId));
   btn.title = s.activeBookmarkId ? 'Editar o favorito (Ctrl+D)' : 'Adicionar aos favoritos (Ctrl+D)';
   if (bookmarkPending && s.activeBookmarkId) { bookmarkPending = false; openBookmarkDialog(s.activeBookmarkId); }
+  renderSavedGroups(s);
   renderBookmarkBar(s);
   if (managerDialog.open) renderBookmarkManager(s);
 
@@ -1625,12 +1653,106 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
+type SettingsSection = 'appearance' | 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['appearance', 'privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
 const settingsOpen = () => !settingsPage.hidden;
+
+// ------------------------------------------------------------ aparência (tema)
+
+const THEME_MODES: { id: ThemeMode; label: string }[] = [
+  { id: 'system', label: 'Sistema' }, { id: 'light', label: 'Claro' }, { id: 'dark', label: 'Escuro' }, { id: 'custom', label: 'Personalizado' },
+];
+let appliedPalette = '';
+/** Cores do tema personalizado direto no :root da interface (o claro/escuro vem do Electron). */
+function applyTheme(a: Appearance): void {
+  const p = customPalette(a);
+  const key = JSON.stringify(p);
+  if (key === appliedPalette) return;
+  const root = document.documentElement.style;
+  for (const k of Object.keys(JSON.parse(appliedPalette || '{}') ?? {})) root.removeProperty(k);
+  for (const [k, v] of Object.entries(p ?? {})) root.setProperty(k, v);
+  appliedPalette = key;
+}
+
+/** Miniatura do tema: barra lateral, barra de cima e um botão na cor de destaque. */
+function themeThumb(mode: ThemeMode, a: Appearance): HTMLElement {
+  const light = { bg: '#f4f4f2', side: '#ededea', panel: '#fbfbfa', page: '#ffffff', accent: '#2f6feb', line: '#e2e2df' };
+  const dark = { bg: '#1b1c1f', side: '#202125', panel: '#26272b', page: '#1e1f22', accent: '#4c86f5', line: '#3a3b41' };
+  const custom = customPalette({ ...a, theme: 'custom' })!;
+  const pal = (m: ThemeMode) => (m === 'light' ? light : m === 'dark' ? dark
+    : { bg: custom['--bg'], side: custom['--side'], panel: custom['--panel'], page: custom['--page'], accent: custom['--accent'], line: custom['--line'] });
+  const half = (m: ThemeMode) => {
+    const c = pal(m);
+    const w = el('span', { className: 'thumb-win' });
+    w.style.background = c.bg;
+    w.style.borderColor = c.line;
+    const side = el('span', { className: 'thumb-side' }); side.style.background = c.side;
+    const top = el('span', { className: 'thumb-top' }); top.style.background = c.panel;
+    const page = el('span', { className: 'thumb-page' }); page.style.background = c.page;
+    const dot = el('span', { className: 'thumb-dot' }); dot.style.background = c.accent;
+    page.append(dot);
+    w.append(side, top, page);
+    return w;
+  };
+  const box = el('span', { className: 'thumb' });
+  if (mode === 'system') {
+    const l = half('light'), d = half('dark');
+    l.classList.add('left'); d.classList.add('right');
+    box.append(l, d);
+  } else box.append(half(mode));
+  return box;
+}
+
+let themeKey = '';
+function renderAppearance(s: UiState): void {
+  const a = s.settings.appearance;
+  const key = JSON.stringify(a);
+  if (key === themeKey) return;
+  themeKey = key;
+  $('#theme-modes').replaceChildren(...THEME_MODES.map(({ id, label }) => {
+    const b = el('button', { type: 'button', className: `theme-card${a.theme === id ? ' on' : ''}` });
+    b.dataset.theme = id;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(a.theme === id));
+    b.append(themeThumb(id, a), el('span', { className: 'theme-name', textContent: label }));
+    b.onclick = () => setAppearance({ ...a, theme: id });
+    return b;
+  }));
+  $('#theme-custom').hidden = a.theme !== 'custom';
+  for (const b of document.querySelectorAll<HTMLElement>('#theme-base button')) {
+    const on = b.dataset.base === a.custom.base;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  const swatches = (host: string, presets: readonly string[], value: string, set: (c: string) => Appearance) => {
+    const items: HTMLElement[] = presets.map((c) => {
+      const sw = el('button', { type: 'button', className: `theme-sw${c === value ? ' on' : ''}`, title: c });
+      sw.style.background = c;
+      sw.dataset.color = c;
+      sw.onclick = () => setAppearance(set(c));
+      return sw;
+    });
+    // Qualquer outra cor: o seletor do sistema.
+    const pick = el('input', { type: 'color', className: `theme-pick${presets.includes(value) ? '' : ' on'}`, title: 'Outra cor', value });
+    pick.onchange = () => setAppearance(set(pick.value));
+    $(host).replaceChildren(...items, pick);
+  };
+  swatches('#theme-accent', ACCENT_PRESETS, a.custom.accent, (c) => ({ ...a, custom: { ...a.custom, accent: c } }));
+  swatches('#theme-tint', TINT_PRESETS, a.custom.tint, (c) => ({ ...a, custom: { ...a.custom, tint: c } }));
+}
+for (const b of document.querySelectorAll<HTMLElement>('#theme-base button')) {
+  b.onclick = () => {
+    const a = state?.settings.appearance;
+    if (a) setAppearance({ ...a, custom: { ...a.custom, base: b.dataset.base === 'dark' ? 'dark' : 'light' } });
+  };
+}
+function setAppearance(a: Appearance): void {
+  applyTheme(a); // na hora, sem esperar o estado voltar
+  send({ type: 'settings:appearance', appearance: a });
+}
 
 function showSettingsSection(section: SettingsSection): void {
   settingsSection = section;
@@ -2696,6 +2818,7 @@ function openGroupDialog(groupId: string): void {
   editingGroup = g;
   $<HTMLInputElement>('#group-name').value = g.name;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="group-color"]')) r.checked = r.value === g.color;
+  $<HTMLInputElement>('#group-saved').checked = g.saved;
   renderGroupPreview();
   groupDialog.showModal();
   $('#group-name').focus();
@@ -2728,6 +2851,8 @@ $('#group-form').addEventListener('submit', () => {
   if (!editingGroup) return;
   const color = document.querySelector<HTMLInputElement>('input[name="group-color"]:checked')?.value ?? editingGroup.color;
   send({ type: 'group:update', groupId: editingGroup.id, name: $<HTMLInputElement>('#group-name').value.trim(), color });
+  const saved = $<HTMLInputElement>('#group-saved').checked;
+  if (saved !== editingGroup.saved) send({ type: 'group:save', groupId: editingGroup.id, saved });
 });
 
 // ------------------------------------------------------------ eventos

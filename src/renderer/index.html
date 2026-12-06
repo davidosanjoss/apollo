@@ -13,6 +13,11 @@
     <div id="workspace-list"></div>
     <button id="add-workspace" class="side-item add" title="Novo workspace"><span class="mark">+</span><span class="label">Novo workspace</span></button>
     <div class="side-sep" role="separator"></div>
+    <!-- Grupos salvos no workspace: fechados ficam aqui; o clique reabre todas as abas. -->
+    <div id="saved-groups" hidden>
+      <div class="side-title">Grupos salvos</div>
+      <div id="saved-group-items"></div>
+    </div>
     <!-- Favoritos do workspace (pastas abrem num menu por cima da página). -->
     <div id="bookmark-bar">
       <div class="side-title">Favoritos</div>
@@ -157,6 +162,7 @@
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg>
             <input id="settings-search" type="search" aria-label="Buscar nas configurações" placeholder="Buscar" autocomplete="off" spellcheck="false">
           </label>
+          <button type="button" data-section="appearance">Aparência</button>
           <button type="button" data-section="privacy">Privacidade</button>
           <button type="button" data-section="dns">DNS seguro</button>
           <button type="button" data-section="history">Histórico</button>
@@ -174,6 +180,25 @@
         </nav>
         <div id="settings-body">
           <button type="button" id="settings-close" class="icon-btn" title="Fechar (Esc)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+
+          <div class="settings-section" data-section="appearance" hidden>
+            <h2>Aparência</h2>
+            <p class="lead">O tema vale para o Apollo e para os sites que têm versão clara e escura.</p>
+            <div id="theme-modes" class="theme-modes" role="radiogroup" aria-label="Tema"></div>
+            <div id="theme-custom" hidden>
+              <h3>Personalizado</h3>
+              <div class="set-card">
+                <div class="set-row theme-row"><span class="txt"><span class="name">Base</span><span class="desc">Clara ou escura: o texto e os sites seguem esta.</span></span>
+                  <span class="seg" id="theme-base" role="radiogroup" aria-label="Base">
+                    <button type="button" data-base="light" role="radio">Clara</button><button type="button" data-base="dark" role="radio">Escura</button>
+                  </span></div>
+                <div class="set-row theme-row"><span class="txt"><span class="name">Cor de destaque</span><span class="desc">Botões principais, interruptores, seleção.</span></span>
+                  <span class="theme-swatches" id="theme-accent"></span></div>
+                <div class="set-row theme-row"><span class="txt"><span class="name">Tom do fundo</span><span class="desc">Barras, barra lateral e janelas ganham um pouco desta cor.</span></span>
+                  <span class="theme-swatches" id="theme-tint"></span></div>
+              </div>
+            </div>
+          </div>
 
           <div class="settings-section" data-section="privacy" hidden>
             <h2>Privacidade</h2>
@@ -522,6 +547,7 @@
       <label class="field">Nome <input id="group-name" maxlength="40" autocomplete="off" placeholder="Sem nome"></label>
       <div id="group-colors" class="swatches"></div>
       <div class="group-preview"><span id="group-chip"></span><span id="group-count"></span></div>
+      <label class="set-row group-save"><span class="txt"><span class="name">Salvar no workspace</span><span class="desc">Ao fechar, o grupo fica na barra lateral, e um clique reabre todas as abas.</span></span><input type="checkbox" id="group-saved" class="switch"></label>
       <div class="group-actions">
         <button type="button" id="group-new-tab">Nova aba no grupo</button>
         <button type="button" id="group-collapse">Recolher</button>

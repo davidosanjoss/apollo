@@ -1,4 +1,5 @@
 import type { IpcMainEvent, WebContents } from 'electron';
+import { parseAppearance } from '../shared/appearance';
 import type { PermissionKind, PopoverItem, UiCommand } from '../shared/types';
 import { parseProxySettings } from './proxy';
 import { LANGUAGE_NAMES } from './translate/models';
@@ -202,6 +203,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'group:ungroup':
     case 'group:new-tab':
     case 'group:close': return id(c.groupId) ? (c as UiCommand) : null;
+    case 'group:save': return id(c.groupId) && typeof c.saved === 'boolean' ? (c as UiCommand) : null;
+    case 'saved-group:open':
+    case 'saved-group:forget': return id(c.savedId) ? (c as UiCommand) : null;
+    case 'saved-group:menu': return id(c.savedId) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'group:move': return id(c.groupId) && num(c.index) && Number.isInteger(c.index) ? (c as UiCommand) : null;
     case 'group:menu': return id(c.groupId) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'privacy:set':
@@ -310,6 +315,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
         && (c.from === undefined || (num(c.from) && Number.isInteger(c.from))) ? (c as UiCommand) : null;
     case 'bookmark:context': return (c.bookmarkId === null || id(c.bookmarkId)) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'settings:bookmark-bar': return typeof c.show === 'boolean' ? (c as UiCommand) : null;
+    // Só o que parseAppearance aceita (cores #rrggbb, modos conhecidos); o resto volta ao padrão.
+    case 'settings:appearance': return c.appearance && typeof c.appearance === 'object'
+      ? { type: c.type, appearance: parseAppearance(c.appearance) } : null;
     case 'import:scan': return { type: c.type } as UiCommand;
     case 'import:bookmarks': return str(c.sourceId, 64) && id(c.workspaceId) ? (c as UiCommand) : null;
     case 'history:view': return typeof c.open === 'boolean' && str(c.query, 500) ? (c as UiCommand) : null;
