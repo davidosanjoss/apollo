@@ -442,6 +442,19 @@ app.whenReady().then(async () => {
     browser.pickPopover({ itemId: r.itemId, action: r.action, newTab: r.newTab === true });
   });
 
+  // Folhas por cima da página (chave do Bitwarden, memória): só a própria folha fala por estes canais,
+  // e só com keys que o processo principal mesmo pôs no modelo.
+  ipcMain.on('sheet:pick', (event, raw: unknown) => {
+    const sheet = browser?.sheetOf(event);
+    if (!browser || !sheet) return;
+    if (raw === null) return browser.pickSheet(sheet, null);
+    if (typeof raw === 'string' && raw.length <= 200) browser.pickSheet(sheet, raw);
+  });
+  ipcMain.on('sheet:size', (event, raw: unknown) => {
+    const sheet = browser?.sheetOf(event);
+    if (sheet && typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 10_000) sheet.setContentHeight(raw);
+  });
+
   // Painel de IA: só a própria página do painel fala por este canal.
   ipcMain.on('ai:command', (event, raw: unknown) => {
     if (!browser || !browser.ai.panel.isSender(event)) return;

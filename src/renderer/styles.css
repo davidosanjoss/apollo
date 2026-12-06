@@ -515,37 +515,6 @@ body.fullscreen #sidebar, body.fullscreen #toolbar, body.fullscreen #navbar, bod
 #home-bookmarks li.drop-before a { box-shadow: -3px 0 0 var(--accent); }
 #home-bookmarks li.drop-after a { box-shadow: 3px 0 0 var(--accent); }
 
-/* ---------- monitor de memória (como no visual: total grande, barra do limite, lista) ---------- */
-#memory-panel { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--page);
-  border-left: 1px solid var(--line); overflow: hidden; }
-#memory-panel[hidden] { display: none; }
-#memory-panel header { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
-.memory-top { display: flex; align-items: center; gap: 8px; }
-.memory-top h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
-.memory-limit { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.memory-limit select { font: inherit; height: 28px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: var(--text); padding: 0 6px; }
-#memory-close { width: 28px; height: 28px; border: 0; background: none; border-radius: 8px; display: grid; place-items: center; color: var(--icon); cursor: pointer; }
-#memory-close:hover { background: var(--panel-2); }
-#memory-close svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-#memory-total { margin: 8px 0 0; font-size: 13px; }
-#memory-total strong { color: var(--text); font-size: 20px; font-weight: 600; }
-#memory-total strong.over { color: var(--danger); }
-#memory-total .muted { color: var(--muted); }
-.memory-meter { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
-.memory-meter[hidden] { display: none; }
-#memory-fill { display: block; height: 100%; background: var(--accent); }
-#memory-fill.over { background: var(--danger); }
-#memory-tabs { list-style: none; margin: 0; padding: 6px 8px; overflow-y: auto; flex: 1; }
-#memory-tabs li { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
-#memory-tabs li:hover { background: var(--panel); }
-#memory-tabs .ws-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-#memory-tabs .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#memory-tabs .mb { width: 64px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-#memory-tabs li.dormant .name { opacity: .5; }
-#memory-tabs .tag { font-size: 11px; color: var(--muted); white-space: nowrap; }
-#memory-tabs button { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--page); color: var(--text);
-  font: inherit; font-size: 12px; cursor: pointer; flex-shrink: 0; }
-#memory-tabs button:disabled { opacity: .4; cursor: default; }
 
 
 /* ---------- diálogo ---------- */
@@ -803,11 +772,17 @@ input.switch:disabled { opacity: .5; cursor: default; }
 .rail-btn.notes.active { color: var(--accent); }
 .rail-btn.notes svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .rail-btn.notes .dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-#panel-area:has(#notes-pane:not([hidden])) { background: var(--panel); }
-#panel-area:has(#ai-bar:not([hidden])) { background: var(--panel); }
-#ai-bar { color: var(--text); background: var(--panel); border-bottom: 1px solid var(--line); box-sizing: border-box; }
+/* Painel de IA como cartão (protótipo): margem de 8px (AI_CARD_PAD), borda e cantos de 12px; a página
+   do assistente é posta pelo processo principal dentro do cartão, embaixo da barra. */
+#panel-area:has(#ai-bar:not([hidden])) { position: relative; background: var(--bg) !important; }
+#ai-bar { position: absolute; inset: 8px; display: flex; flex-direction: column; color: var(--text); background: var(--page);
+  border: 1px solid var(--line); border-radius: 12px; box-sizing: border-box; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+#ai-bar[hidden] { display: none; }
+#ai-tabs { background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+#ai-row2 { flex-shrink: 0; }
 #ai-tabs, #ai-row2 > div { height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box; }
-#ai-row2 { border-top: 1px solid var(--line); background: var(--page); }
+#ai-row2 { background: var(--page); }
+#ai-row2 > div { border-bottom: 1px solid var(--line); }
 #ai-bar.api #ai-row2 { display: none; }
 #ai-tabs { overflow: hidden; }
 #ai-tabs button { flex: 1; min-width: 0; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -817,7 +792,11 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #ai-tabs button[aria-selected="true"] { background: var(--page); font-weight: 600; box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.06); }
 #ai-tabs button::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex-shrink: 0; }
 #ai-tabs button.loaded::after, #ai-tabs button.open::after { background: var(--ok); }
-#ai-actions { flex-wrap: nowrap; overflow: hidden; }
+#ai-actions { flex-wrap: nowrap; overflow: hidden; container-type: inline-size; }
+/* Painel estreito: "Nova conversa" e "Recarregar" ficam só no ícone, depois "Levar para…"; bem estreito, todos (o nome fica na dica). */
+@container (max-width: 600px) { #ai-new .t, #ai-reload .t { display: none; } }
+@container (max-width: 470px) { #ai-send-to .t { display: none; } }
+@container (max-width: 340px) { .ai-pill .t { display: none; } .ai-pill { padding: 0 8px; } }
 .ai-pill { height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--page); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .ai-pill:hover { background: var(--panel-2); }
@@ -830,7 +809,11 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #ai-notice svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 @media (prefers-color-scheme: dark) { #ai-row2 > #ai-notice { color: #cfdcff; background: #24314d; } }
 #ai-notice-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#notes-pane { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; color: var(--text); background: var(--page); }
+/* Notas como cartão, igual ao painel de IA (protótipo). */
+#panel-area:has(#notes-pane:not([hidden])) { position: relative; background: var(--bg); }
+#notes-pane { position: absolute; inset: 8px; display: flex; flex-direction: column; box-sizing: border-box; color: var(--text); background: var(--page);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+#notes-pane[hidden] { display: none; }
 #notes-pane header { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 10px 0 14px; box-sizing: border-box;
   background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 #notes-pane h2 { font-size: 14px; font-weight: 600; margin: 0; }

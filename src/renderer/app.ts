@@ -4,7 +4,7 @@ import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
 import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
-import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
+import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
 import { compareVersions } from '../shared/release-notes';
@@ -152,58 +152,12 @@ function render(): void {
 
 // ------------------------------------------------------------ monitor de memória
 
-const memoryEls = new Map<string, HTMLElement>();
-const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
-
+// O monitor em si é uma folha do processo principal (src/main/memory-sheet.ts), flutuando no canto
+// inferior esquerdo da página; aqui só o botão da barra da direita.
 function renderMemory(s: UiState): void {
-  const panel = $('#memory-panel');
-  const m = s.memory;
-  panel.hidden = !m;
-  $('#memory-btn').classList.toggle('active', Boolean(m));
-  if (!m) return;
-
-  const over = m.limitMb > 0 && m.totalMb > m.limitMb;
-  $('#memory-total').innerHTML = '';
-  $('#memory-total').append(
-    el('strong', { textContent: fmtMb(m.totalMb), className: over ? 'over' : '' }), ' ',
-    el('span', { className: 'muted', textContent: `no total · navegador e GPU: ${fmtMb(m.otherMb)}` }),
-  );
-  // Barra de uso em relação ao limite (sem limite: sem barra).
-  ($('.memory-meter') as HTMLElement).hidden = m.limitMb <= 0;
-  const fill = $('#memory-fill');
-  fill.style.width = `${m.limitMb > 0 ? Math.min(100, (m.totalMb / m.limitMb) * 100) : 0}%`;
-  fill.classList.toggle('over', over);
-  const limit = $<HTMLSelectElement>('#memory-limit');
-  if (document.activeElement !== limit) limit.value = String(m.limitMb);
-
-  const wsColor = new Map(s.workspaces.map((w) => [w.id, w.color]));
-  const wsName = new Map(s.workspaces.map((w) => [w.id, w.name]));
-  reconcile($('#memory-tabs'), memoryEls, m.tabs, (t) => t.id, (t) => {
-    const li = el('li');
-    const hib = el('button', { textContent: 'Hibernar', title: 'Liberar a memória desta aba' });
-    hib.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:hibernate', tabId: t.id }); };
-    li.append(el('span', { className: 'ws-dot' }), el('span', { className: 'name' }), el('span', { className: 'tag' }),
-      el('span', { className: 'mb' }), hib);
-    li.onclick = () => send({ type: 'tab:reveal', tabId: t.id });
-    return li;
-  }, (li, t) => {
-    li.className = t.mb === null ? 'dormant' : '';
-    li.dataset.tabId = t.id;
-    li.title = `${t.title}\nWorkspace: ${wsName.get(t.workspaceId) ?? ''}`;
-    li.querySelector<HTMLElement>('.ws-dot')!.style.background = wsColor.get(t.workspaceId) ?? 'transparent';
-    li.querySelector('.name')!.textContent = t.title;
-    li.querySelector('.tag')!.textContent = t.visible ? 'na tela' : t.playing ? '♪' : t.keepAwake ? 'sempre ativa' : '';
-    li.querySelector('.mb')!.textContent = t.home ? 'página inicial' : t.mb === null ? 'hibernada' : fmtMb(t.mb);
-    li.querySelector('button')!.disabled = t.mb === null || t.visible;
-  });
+  $('#memory-btn').classList.toggle('active', Boolean(s.memory));
 }
-
-$('#memory-limit').replaceChildren(...MEMORY_LIMIT_OPTIONS_MB.map((mb) =>
-  el('option', { value: String(mb), textContent: mb === 0 ? 'Sem limite' : fmtMb(mb) })));
-$<HTMLSelectElement>('#memory-limit').onchange = (e) =>
-  send({ type: 'settings:memory-limit', mb: Number((e.target as HTMLSelectElement).value) });
 $('#memory-btn').onclick = () => send({ type: 'memory:toggle', open: !state?.memory });
-$('#memory-close').onclick = () => send({ type: 'memory:toggle', open: false });
 
 // ------------------------------------------------------------ barra de abas
 

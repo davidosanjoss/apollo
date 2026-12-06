@@ -200,6 +200,44 @@ export interface MemoryReport {
   tabs: MemoryTab[];
 }
 
+// ------------------------------------------------------------ folhas por cima da página
+// Janela da chave (Bitwarden) e monitor de memória: views próprias, por cima da página, desenhadas
+// por src/pages/sheet a partir deste modelo. Cada clique volta como uma `key`; quem sabe o que fazer
+// com ela é o processo principal (a página da folha nunca manda comandos).
+
+export interface SheetAction { key: string; label: string; enabled?: boolean; primary?: boolean; danger?: boolean }
+export interface SheetRow {
+  key: string;
+  name: string;
+  sub?: string;
+  /** Quadradinho com letra e cor (logins) ou bolinha de cor (workspace da aba). */
+  mark?: { text: string; color: string };
+  dot?: string;
+  tag?: string;
+  value?: string;
+  dim?: boolean;
+  /** Clique na linha. */
+  open?: string;
+  button?: SheetAction;
+  /** Outras ações, num "⋯" que abre embaixo da linha. */
+  more?: SheetAction[];
+  /** Só aparece ao buscar (ex.: logins de outros sites). */
+  searchOnly?: boolean;
+}
+export interface SheetModel {
+  title: string;
+  sub?: string;
+  badge?: 'shield';
+  head?: SheetAction;
+  close?: string;
+  select?: { label: string; title?: string; value: string; options: { value: string; label: string }[] };
+  total?: { big: string; rest: string; over: boolean; meter: number | null };
+  search?: string;
+  sections: { title?: string; rows: SheetRow[] }[];
+  empty?: string;
+  footer?: [string, string];
+}
+
 /** Opções do limite de memória do Apollo (MB; 0 = sem limite). */
 export const MEMORY_LIMIT_OPTIONS_MB = [0, 1024, 2048, 3072, 4096, 6144, 8192] as const;
 
@@ -408,6 +446,9 @@ export interface SpeechInfo {
 
 /** Altura de cada linha da barra no topo do painel de IA (px): assistentes; e, nos sites, as ações. */
 export const AI_BAR_ROW = 44;
+/** Painel de IA como cartão (como no protótipo): margem em volta e borda de 1px; a página fica dentro. */
+export const AI_CARD_PAD = 8;
+export const AI_CARD_RADIUS = 12;
 
 /** Velocidades oferecidas na leitura em voz alta. */
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;

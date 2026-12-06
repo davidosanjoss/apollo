@@ -6,6 +6,9 @@ import type { Bookmark, Store, Tab, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
 import { Popover } from './popover';
+import { Sheet, type SheetPlace } from './sheet';
+import { memorySheet } from './memory-sheet';
+import { vaultSheet } from './vault/sheet';
 import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
@@ -3066,7 +3069,7 @@ export class Browser {
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
       case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
-      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); } this.layout(); break;
+      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); } this.layout(); this.syncMemorySheet(); break;
       case 'popover:show': this.closeSuggestions(); this.popover.show(cmd.menuId, { x: cmd.x, y: cmd.y, side: cmd.side, align: cmd.align }, cmd.title, cmd.items); break;
       case 'popover:hide': if (this.menuPopover) this.popover.hide(); break;
       case 'permission:answer': this.permissions.answer(cmd.promptId, cmd.decision, cmd.remember); break;
@@ -3097,6 +3100,49 @@ export class Browser {
   }
   /** Menus da UI por cima da página (pastas de favoritos, "⋯"). */
   private menuPopover: Popover | null = null;
+  // ------------------------------------------------------------ folhas por cima da página
+
+  private vaultSheetView: Sheet | null = null;
+  private memorySheetView: Sheet | null = null;
+  /** Janela da chave (Bitwarden): fecha ao clicar fora. */
+  get vaultSheet(): Sheet {
+    return (this.vaultSheetView ??= new Sheet(this.win, 'vault', true, () => {}));
+  }
+  /** Monitor de memória: flutua no canto inferior esquerdo da página até ser fechado. */
+  get memorySheet(): Sheet {
+    return (this.memorySheetView ??= new Sheet(this.win, 'memory', false, () => {}));
+  }
+  /** Qual folha mandou a mensagem (null = nenhuma: a mensagem é ignorada). */
+  sheetOf(event: Electron.IpcMainEvent): Sheet | null {
+    if (this.vaultSheetView?.isSender(event)) return this.vaultSheetView;
+    if (this.memorySheetView?.isSender(event)) return this.memorySheetView;
+    return null;
+  }
+  /** Clique numa folha; null = Esc / fechar. */
+  pickSheet(sheet: Sheet, key: string | null): void {
+    if (key === null) {
+      if (sheet === this.memorySheetView) this.toggleMemoryMonitor(false);
+      else sheet.hide();
+      return;
+    }
+    sheet.pick(key);
+  }
+
+  private memoryPlace(): SheetPlace {
+    const b = this.bounds;
+    return { x: b.x + 12, y: b.y + b.height - 12, width: 360, align: 'bottom', maxHeight: Math.max(160, b.height - 24) };
+  }
+
+  private syncMemorySheet(): void {
+    const r = this.memoryReport;
+    if (!r) { this.memorySheetView?.hide(); return; }
+    const wsColor = new Map(this.store.listWorkspaces().map((w) => [w.id, w.color]));
+    const { model, commands } = memorySheet(r, wsColor);
+    const actions = new Map([...commands].map(([k, c]) => [k, () => this.handleCommand(c)] as const));
+    this.memorySheet.setHidden(this.overlayOpen || this.pageFullscreenTabId !== null || this.bounds.width === 0);
+    this.memorySheet.show(model, actions, this.memoryPlace(), false);
+  }
+
   get popover(): Popover {
     return (this.menuPopover ??= new Popover(this.win, (menuId) => this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false })));
   }
@@ -3447,12 +3493,25 @@ export class Browser {
     return { status: status as 'locked' | 'unlocked', count: v ? loginsFor(v.logins, url, this.vaultMatch()).length : 0 };
   }
 
+  /** Janela da chave: os logins do site (Preencher), cartões, endereços, códigos e gerar senha. */
   showVaultMenu(x: number, y: number): void {
     const url = this.liveUrl() ?? this.activeTab()?.url ?? '';
     const v = this.vaultProvider?.vault();
     const site = siteOf(url) ?? url;
-    this.popup(this.toTemplate(vaultMenu(this.vaultProvider?.status() ?? 'disconnected', v ? loginsFor(v.logins, url, this.vaultMatch()) : [], site,
-      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url))), x, y);
+    const status = this.vaultProvider?.status() ?? 'disconnected';
+    const matches = v ? loginsFor(v.logins, url, this.vaultMatch()) : [];
+    const items = vaultMenu(status, matches, site, this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url));
+    this.lastMenu = this.toTemplate(items); // os mesmos itens, para os testes clicarem direto
+    const ids = new Set(matches.map((l) => l.id));
+    const info = this.vaultInfo;
+    const { model, commands } = vaultSheet({
+      status, email: info.email, lastSync: info.lastSync, lockAfterMin: info.lockAfterMin, items,
+      others: v ? v.logins.filter((l) => !ids.has(l.id)) : [], now: Date.now(),
+    });
+    const sheet = this.vaultSheet;
+    const actions = new Map([...commands].map(([k, c]) => [k, () => { sheet.hide(); this.handleCommand(c); }] as const));
+    const [, height] = this.win.getContentSize();
+    sheet.show(model, actions, { x: x - 8, y: y + 6, width: 400, align: 'top', maxHeight: Math.max(200, height - y - 16) }, true);
   }
 
   /** Botão direito num campo: só os cartões e endereços. */
@@ -3713,6 +3772,7 @@ export class Browser {
     queueMicrotask(() => {
       this.pushScheduled = false;
       if (!this.win.isDestroyed()) this.win.webContents.send('ui:state', this.snapshot());
+      this.syncMemorySheet();
       const t = this.activeTab();
       const key = t ? `${t.id}|${this.views.has(t.id) ? this.views.get(t.id)!.webContents.getURL() : ''}` : '';
       if (key !== this.aiPageKey) { this.aiPageKey = key; this.ai.activeChanged(); }

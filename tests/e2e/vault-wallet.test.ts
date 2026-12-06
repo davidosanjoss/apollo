@@ -81,4 +81,27 @@ describe('cartão e endereço do Bitwarden', () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(await value('cvv')).toBe('');
   });
+
+  it('janela da chave (no visual novo, por cima da página): cartão com "Preencher" de verdade', async () => {
+    if ((await app.state()).vault.status !== 'unlocked') {
+      await app.send({ type: 'vault:unlock', password: FIXTURE_PASSWORD });
+      await app.until((x) => x.vault.status === 'unlocked', 'desbloqueado', 15_000);
+    }
+    await page.eval(`document.getElementById('num').value = ''; true`);
+    await app.ui.eval(`(() => { const b = document.getElementById('key-btn'); b.hidden = false; return true; })()`);
+    await app.ui.mouseClick('#key-btn');
+    const sheet = await app.page('apollo://sheet/index.html?vault');
+    await waitFor(() => main.eval<boolean>('Boolean(globalThis.__apolloTest.browser.vaultSheet.bounds)'), 'janela aberta');
+    const rows = await waitFor(async () => {
+      const r = await sheet.eval<string[]>(`[...document.querySelectorAll('.row')].map((r) => r.textContent)`);
+      return r.length ? r : null;
+    }, 'linhas');
+    expect(rows.some((r) => r.includes("Nubank") && r.includes("Mastercard •••• 1234"))).toBe(true);
+    expect(await sheet.eval<string>(`document.querySelector('.ttl span').textContent`)).toMatch(/desbloqueado$/);
+    expect(rows.join(' ')).not.toMatch(/5555|321/);
+    const key = await sheet.eval<string>(`[...document.querySelectorAll('.row')].find((r) => r.textContent.includes('Nubank')).dataset.key`);
+    await sheet.mouseClick(`.row[data-key="${key}"] .act.primary`);
+    await waitFor(async () => (await value('num')).replace(/\D/g, '') === '5555444433331234', 'cartão preenchido pela janela');
+    expect(await main.eval<boolean>('globalThis.__apolloTest.browser.vaultSheet.isOpen')).toBe(false);
+  });
 });

@@ -16,7 +16,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
   - Tela dividida: as duas páginas se juntam numa animação ao abrir, com uma alça no vão do meio.
   - Os números de logins e de bloqueios ficam em texto ao lado da chave e do escudo, sem a bolinha.
   - Avisos (permissão, salvar senha, modo foco, sem conexão, versão nova, modo leitura) viram cartões com ícone colorido, o começo em negrito e o botão principal por último. Localizar ganha um campo com lupa e o contador dentro; a leitura em voz alta vira um player com botões redondos.
-  - Painel de IA com as abas dos assistentes em bloco e os botões com nome (Página, Trecho, Captura, Levar para…, Nova conversa, Recarregar). Notas e monitor de memória com cabeçalho, rodapé e a barra do limite de memória.
+  - Painel de IA e notas como cartões com borda e cantos arredondados, com a página do assistente dentro. Abas dos assistentes em bloco e botões com nome (Página, Trecho, Captura, Levar para…, Nova conversa, Recarregar); em painel estreito, os menos usados ficam só no ícone.
+  - Janela da chave do Bitwarden no lugar do menu: conta e estado, "Bloquear", os logins do site com "Preencher" (e o "⋯" para copiar usuário, senha e código), cartões, endereços, códigos e gerar senha. A busca acha também os logins de outros sites, para copiar.
+  - Monitor de memória flutua no canto inferior esquerdo da página, por cima dela, em vez de ocupar uma coluna: total, barra do limite e as abas, com "Hibernar".
   - Configurações: busca na lateral, e as opções de liga/desliga viram linhas com nome, descrição e interruptor, agrupadas em cartões. A privacidade geral também vira interruptores.
   - Downloads e histórico em folhas: tipo do arquivo, barra de progresso fina e botões com nome; no histórico, a busca com lupa e um quadradinho colorido por site. Clique fora ou Esc fecham.
   - Novo workspace com as cores do visual e a prévia do ícone; grupo de abas com a prévia da etiqueta e as ações (nova aba no grupo, recolher, desagrupar, fechar). Bitwarden com cabeçalho (conta e estado, botão Bloquear) e rodapé (sincronização e bloqueio automático).

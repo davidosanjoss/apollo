@@ -409,18 +409,6 @@
         </section>
       </div>
 
-      <aside id="memory-panel" hidden>
-        <header>
-          <div class="memory-top">
-            <h2>Memória</h2>
-            <label class="memory-limit" title="Passou do limite: hiberna as abas menos usadas">Limite <select id="memory-limit"></select></label>
-            <button id="memory-close" class="icon-btn" title="Fechar (Shift+Esc)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-          </div>
-          <p id="memory-total"></p>
-          <div class="memory-meter" hidden><span id="memory-fill"></span></div>
-        </header>
-        <ul id="memory-tabs"></ul>
-      </aside>
 
       <!-- Painel lateral aberto: o processo principal desenha o site aqui. -->
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
@@ -430,12 +418,12 @@
           <div id="ai-tabs" role="tablist" aria-label="Assistentes"></div>
           <div id="ai-row2">
             <div id="ai-actions">
-              <button id="ai-page" class="ai-pill" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg>Página</button>
-              <button id="ai-selection" class="ai-pill" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/></svg>Trecho</button>
-              <button id="ai-capture" class="ai-pill" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/></svg>Captura</button>
-              <button id="ai-send-to" class="ai-pill" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Levar para…</button>
-              <button id="ai-new" class="ai-pill" title="Nova conversa"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova conversa</button>
-              <button id="ai-reload" class="ai-pill" title="Recarregar o site"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>Recarregar</button>
+              <button id="ai-page" class="ai-pill" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg><span class="t">Página</span></button>
+              <button id="ai-selection" class="ai-pill" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span class="t">Trecho</span></button>
+              <button id="ai-capture" class="ai-pill" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/></svg><span class="t">Captura</span></button>
+              <button id="ai-send-to" class="ai-pill" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="t">Levar para…</span></button>
+              <button id="ai-new" class="ai-pill" title="Nova conversa"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="t">Nova conversa</span></button>
+              <button id="ai-reload" class="ai-pill" title="Recarregar o site"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg><span class="t">Recarregar</span></button>
             </div>
             <div id="ai-notice" hidden><span id="ai-notice-text"></span><button id="ai-notice-close" class="icon-btn" title="Fechar o aviso"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
           </div>
