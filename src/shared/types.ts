@@ -407,7 +407,7 @@ export interface SpeechInfo {
 }
 
 /** Altura de cada linha da barra no topo do painel de IA (px): assistentes; e, nos sites, as ações. */
-export const AI_BAR_ROW = 34;
+export const AI_BAR_ROW = 44;
 
 /** Velocidades oferecidas na leitura em voz alta. */
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;

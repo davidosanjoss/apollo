@@ -1,4 +1,4 @@
-// Sem a barra de título do sistema: as bolinhas no canto direito da barra de cima fecham, minimizam e maximizam.
+// Sem a barra de título do sistema: as bolinhas no canto direito da barra de cima (amarela minimiza, verde maximiza, vermelha fecha).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Apollo, tempProfile, waitFor, type Cdp } from './harness';
 
@@ -27,7 +27,7 @@ describe('bolinhas da janela', () => {
         drag: getComputedStyle(n).getPropertyValue('app-region'), dots: getComputedStyle(c).getPropertyValue('app-region'),
         address: getComputedStyle(document.getElementById('address-box')).getPropertyValue('app-region'),
         tabsDrag: getComputedStyle(document.getElementById('toolbar')).getPropertyValue('app-region') }; })()`);
-    expect(r.order).toEqual(['win-close', 'win-min', 'win-max']);
+    expect(r.order).toEqual(['win-min', 'win-max', 'win-close']);
     expect(r.parent).toBe('navbar');
     expect(r.width - r.right).toBeLessThan(20); // a barra vai até a borda direita (por cima da coluna da direita)
     expect(r.top).toBeLessThan(40);

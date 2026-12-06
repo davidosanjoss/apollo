@@ -124,6 +124,10 @@ describe('escudo na barra de endereço', () => {
     const expected = st.sitePrivacy!.toggles.ads && st.sitePrivacy!.toggles.trackers ? 'on'
       : !st.sitePrivacy!.toggles.ads && !st.sitePrivacy!.toggles.trackers ? 'off' : 'partial';
     expect((await shield()).cls).toContain(expected);
+    // Regressão: o estado trocava a classe inteira por "icon-btn" e o escudo perdia o estilo do campo de endereço.
+    expect((await shield()).cls.split(' ')).toContain('field-btn');
+    // O contador fica em texto ao lado do ícone (sem a bolinha).
+    expect(await app.ui.eval<string>(`getComputedStyle(document.getElementById('blocked-count')).position`)).toBe('static');
   });
 
   it('sobrescrever no domínio muda o escudo; "usar o padrão" desfaz', async () => {

@@ -107,7 +107,7 @@ function render(): void {
   $('#focus-bar').hidden = !s.focus.blockedSite;
   if (s.focus.blockedSite) {
     const until = s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
-    $('#focus-text').textContent = `Modo foco: ${s.focus.blockedSite} está bloqueado${until}.`;
+    setRich($('#focus-text'), 'Modo foco:', ` ${s.focus.blockedSite} está bloqueado${until}.`);
     $('#focus-stop').textContent = s.focus.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar o modo foco';
   }
   const focusBtn = $('#focus-btn');
@@ -115,7 +115,7 @@ function render(): void {
   focusBtn.title = s.focus.active
     ? `Modo foco ligado${s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`
     : 'Modo foco (bloquear sites que distraem)';
-  if (s.offlineCopy) $('#offline-text').textContent = `Sem conexão: esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`;
+  if (s.offlineCopy) setRich($('#offline-text'), 'Sem conexão:', ` esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`);
   if (s.reader.active) {
     const f = $<HTMLSelectElement>('#reader-font'), t = $<HTMLSelectElement>('#reader-theme');
     if (document.activeElement !== f) f.value = s.reader.style.font;
@@ -165,9 +165,14 @@ function renderMemory(s: UiState): void {
   const over = m.limitMb > 0 && m.totalMb > m.limitMb;
   $('#memory-total').innerHTML = '';
   $('#memory-total').append(
-    el('strong', { textContent: fmtMb(m.totalMb), className: over ? 'over' : '' }),
-    ` no total · navegador e GPU: ${fmtMb(m.otherMb)}`,
+    el('strong', { textContent: fmtMb(m.totalMb), className: over ? 'over' : '' }), ' ',
+    el('span', { className: 'muted', textContent: `no total · navegador e GPU: ${fmtMb(m.otherMb)}` }),
   );
+  // Barra de uso em relação ao limite (sem limite: sem barra).
+  ($('.memory-meter') as HTMLElement).hidden = m.limitMb <= 0;
+  const fill = $('#memory-fill');
+  fill.style.width = `${m.limitMb > 0 ? Math.min(100, (m.totalMb / m.limitMb) * 100) : 0}%`;
+  fill.classList.toggle('over', over);
   const limit = $<HTMLSelectElement>('#memory-limit');
   if (document.activeElement !== limit) limit.value = String(m.limitMb);
 
@@ -457,13 +462,19 @@ function renderDownloadPill(running: UiState['downloads'], p: number): void {
 }
 $('#dl-pill').onclick = () => { if (pillDownload) send({ type: 'download:action', downloadId: pillDownload, action: 'folder' }); };
 
+const fileExt = (name: string) => {
+  const m = /\.([a-z0-9]{1,6})$/i.exec(name);
+  return m ? m[1].slice(0, 4).toUpperCase() : 'ARQ';
+};
 function renderDownloadList(s: UiState): void {
   const act = (id: string, action: DownloadAction) => () => send({ type: 'download:action', downloadId: id, action });
   const button = (label: string, title: string, onclick: () => void) => {
-    const b = el('button', { type: 'button', className: 'icon-btn', textContent: label, title });
+    const b = el('button', { type: 'button', className: 'soft', textContent: label, title });
     b.onclick = onclick;
     return b;
   };
+  const withPath = s.downloads.find((d) => d.state === 'completed');
+  ($<HTMLButtonElement>('#downloads-folder')).hidden = !withPath;
   if (!s.downloads.length) {
     $('#downloads-list').replaceChildren(el('li', { className: 'empty', textContent: 'Nenhum download recente.' }));
     return;
@@ -472,27 +483,44 @@ function renderDownloadList(s: UiState): void {
     const li = el('li');
     li.dataset.downloadId = d.id;
     const done = d.state === 'completed';
+    const running = d.state === 'progressing' || d.state === 'paused';
     const name = el('span', { className: `name${done ? ' done' : ''}`, textContent: d.filename, title: d.url });
     if (done) name.onclick = act(d.id, 'open');
     const day = dayLabel(d.startedAt, Date.now());
     const status = el('span', { className: `status${d.state === 'interrupted' ? ' failed' : ''}`,
       textContent: day === 'Hoje' ? downloadStatus(d) : `${downloadStatus(d)} · ${day}` });
-    const actions = el('span', { className: 'actions' });
-    if (d.state === 'progressing') actions.append(button('⏸', 'Pausar', act(d.id, 'pause')));
-    if (d.state === 'paused') actions.append(button('▶', 'Retomar', act(d.id, 'resume')));
-    if (d.state === 'progressing' || d.state === 'paused') actions.append(button('✕', 'Cancelar', act(d.id, 'cancel')));
-    if (done) actions.append(button('📂', 'Mostrar na pasta', act(d.id, 'show')));
-    if (!(d.state === 'progressing' || d.state === 'paused')) actions.append(button('🗑', 'Tirar da lista', act(d.id, 'remove')));
-    li.append(name, actions, status);
+    const info = el('span', { className: 'info' });
+    info.append(name);
     const f = downloadFraction(d);
-    if ((d.state === 'progressing' || d.state === 'paused') && f !== null) {
+    if (running && f !== null) {
       const bar = el('progress');
       bar.max = 1;
       bar.value = f;
-      li.append(bar);
+      info.append(bar);
     }
+    info.append(status);
+    const actions = el('span', { className: 'actions' });
+    if (d.state === 'progressing') actions.append(button('Pausar', 'Pausar', act(d.id, 'pause')));
+    if (d.state === 'paused') actions.append(button('Retomar', 'Retomar', act(d.id, 'resume')));
+    if (running) actions.append(button('Cancelar', 'Cancelar', act(d.id, 'cancel')));
+    if (done) actions.append(button('Mostrar na pasta', 'Mostrar na pasta', act(d.id, 'show')));
+    if (!running) {
+      const rm = el('button', { type: 'button', className: 'icon-btn', title: 'Tirar da lista' });
+      rm.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      rm.onclick = act(d.id, 'remove');
+      actions.append(rm);
+    }
+    li.append(el('span', { className: 'ext', textContent: fileExt(d.filename) }), info, actions);
     return li;
   }));
+}
+$('#downloads-folder').onclick = () => {
+  const d = state?.downloads.find((x) => x.state === 'completed');
+  if (d) send({ type: 'download:action', downloadId: d.id, action: 'folder' });
+};
+// Listas em folha (downloads, histórico): sem botão "Fechar"; Esc ou clique fora fecham.
+for (const d of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
+  d.addEventListener('mousedown', (e) => { if (e.target === d) d.close(); });
 }
 
 $('#downloads-btn').onclick = () => {
@@ -665,10 +693,11 @@ function renderSpeech(s: UiState): void {
     : sp.status === 'loading' && sp.index === 0 ? `Preparando a voz ${sp.voice}…`
     : sp.sentence;
   text.title = sp.title;
-  $('#speech-pos').textContent = `${sp.index + 1}/${sp.total}`;
+  $('#speech-title').textContent = `Lendo: ${sp.title}`;
+  $('#speech-pos').textContent = `Trecho ${sp.index + 1} de ${sp.total}`;
   const play = $('#speech-play');
   const paused = sp.status === 'paused' || sp.status === 'error';
-  play.textContent = paused ? '▶' : '⏸';
+  play.classList.toggle('paused', paused);
   play.title = sp.status === 'error' ? 'Tentar de novo' : paused ? 'Continuar' : 'Pausar';
   ($('#speech-prev') as HTMLButtonElement).disabled = sp.index === 0;
   ($('#speech-next') as HTMLButtonElement).disabled = sp.index >= sp.total - 1;
@@ -899,7 +928,6 @@ function renderBookmarks(s: UiState): void {
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
   const btn = $<HTMLButtonElement>('#bookmark-btn');
   btn.hidden = !tab || isHomeUrl(tab.url) || !/^(https?|file):/i.test(tab.url);
-  btn.textContent = s.activeBookmarkId ? '★' : '☆';
   btn.classList.toggle('on', Boolean(s.activeBookmarkId));
   btn.title = s.activeBookmarkId ? 'Editar o favorito (Ctrl+D)' : 'Adicionar aos favoritos (Ctrl+D)';
   if (bookmarkPending && s.activeBookmarkId) { bookmarkPending = false; openBookmarkDialog(s.activeBookmarkId); }
@@ -982,10 +1010,13 @@ function renderHistory(s: UiState): void {
     if (d !== day) { day = d; nodes.push(el('li', { className: 'day', textContent: d })); }
     const li = el('li', { className: 'entry', title: h.url });
     li.dataset.url = h.url;
-    const del = el('button', { type: 'button', className: 'icon-btn', textContent: '✕', title: 'Apagar do histórico' });
+    const del = el('button', { type: 'button', className: 'icon-btn', title: 'Apagar do histórico' });
+    del.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    const mark = el('span', { className: 'fav' });
+    mark.style.background = siteColor(hostOf(h.url));
     del.onclick = (e) => { e.stopPropagation(); send({ type: 'history:delete', url: h.url }); };
     li.append(el('span', { className: 'time', textContent: new Date(h.lastVisit).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }),
-      el('span', { className: 't', textContent: h.title || readableUrl(h.url) }),
+      mark, el('span', { className: 't', textContent: h.title || readableUrl(h.url) }),
       el('span', { className: 'h', textContent: hostOf(h.url) }), del);
     li.onclick = (e) => {
       send(onHome && !(e.ctrlKey || e.metaKey) ? { type: 'tab:navigate', url: h.url } : { type: 'tab:new', url: h.url });
@@ -998,6 +1029,13 @@ function renderHistory(s: UiState): void {
 }
 
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+/** Cor fixa por site (o quadradinho do histórico, como no visual): a mesma para o mesmo endereço. */
+const SITE_COLORS = ['#E0742B', '#C9453A', '#D9A520', '#2E9E5B', '#2F6FEB', '#7C5CE0', '#1F9AA8', '#B84C8E'];
+function siteColor(host: string): string {
+  let h = 0;
+  for (const c of host) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return SITE_COLORS[h % SITE_COLORS.length];
+}
 historyQ.addEventListener('input', () => send({ type: 'history:view', open: true, query: historyQ.value.slice(0, 500) }));
 historyDialog.addEventListener('close', () => { send({ type: 'history:view', open: false, query: '' }); $('#history-btn').classList.remove('on'); });
 $('#history-btn').onclick = () => (historyDialog.open ? historyDialog.close() : openHistory());
@@ -1016,6 +1054,11 @@ $('#history-clear-all').onclick = () => {
   send({ type: 'history:view', open: true, query: historyQ.value });
 };
 
+/** Texto de aviso no formato do visual: começo em negrito, resto apagado (sempre como texto, nunca HTML). */
+function setRich(target: HTMLElement, strong: string, rest: string): void {
+  target.replaceChildren(el('strong', { textContent: strong }), el('span', { className: 'muted', textContent: rest }));
+}
+
 function renderPermissionPrompt(s: UiState): void {
   const bar = $('#permission-bar');
   const p = s.permissionPrompt;
@@ -1024,7 +1067,7 @@ function renderPermissionPrompt(s: UiState): void {
   bar.dataset.promptId = p.id;
   const host = new URL(p.origin).host;
   const where = p.panelId ? ' (painel)' : '';
-  $('#permission-text').textContent = `${host}${where} quer usar: ${p.kinds.map((k) => PERMISSION_LABELS[k]).join(', ')}`;
+  setRich($('#permission-text'), `${host}${where}`, ` quer usar: ${p.kinds.map((k) => PERMISSION_LABELS[k]).join(', ')}`);
 }
 
 /** Select de 3 estados: herdar (mostrando o valor herdado) / bloquear / permitir. */
@@ -1054,7 +1097,7 @@ function renderSiteBar(s: UiState): void {
   const vs = s.vaultSite;
   key.hidden = !vs;
   if (vs) {
-    key.className = `icon-btn ${vs.status}${vs.count ? ' has-logins' : ''}`;
+    key.className = `field-btn ${vs.status}${vs.count ? ' has-logins' : ''}`;
     key.title = vs.status === 'locked' ? 'Bitwarden bloqueado — clique para desbloquear'
       : vs.count ? `${vs.count} login(s) para este site (Ctrl+Shift+L preenche)` : 'Nenhum login salvo para este site';
     const kc = $('#key-count');
@@ -1066,7 +1109,7 @@ function renderSiteBar(s: UiState): void {
   const shield = $('#shield-btn');
   shield.hidden = !p;
   if (p) {
-    shield.className = `icon-btn ${shieldState(p)}`;
+    shield.className = `field-btn ${shieldState(p)}`;
     shield.title = `Proteção em ${p.site}: ${p.tabPaused ? 'pausada nesta aba'
       : `anúncios ${p.toggles.ads ? 'bloqueados' : 'liberados'}, rastreadores ${p.toggles.trackers ? 'bloqueados' : 'liberados'}`}`;
   }
@@ -1157,9 +1200,9 @@ function renderUpdate(s: UiState): void {
   primary.hidden = u.stage === 'downloading' || u.stage === 'error';
   primary.disabled = false;
   if (u.stage === 'downloading') {
-    $('#update-text').textContent = `Baixando atualização… ${u.percent}%`;
+    setRich($('#update-text'), 'Baixando atualização…', ` ${u.percent}%`);
   } else if (u.stage === 'downloaded') {
-    $('#update-text').textContent = `Apollo ${u.version} pronto. Suas abas serão restauradas.`;
+    setRich($('#update-text'), `Apollo ${u.version}`, ' está pronto. Suas abas serão restauradas.');
     primary.textContent = 'Reiniciar agora';
     primary.dataset.action = 'install';
   } else {
@@ -1195,7 +1238,28 @@ const WS_ICONS = ['🏠', '💼', '🎓', '🏦', '💻', '🎮', '🛒', '✈�
 const wsIconInput = $<HTMLInputElement>('#ws-icon');
 function markIcon(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#ws-icon-grid button')) b.classList.toggle('selected', b.textContent === wsIconInput.value);
+  renderWsPreview();
 }
+// Cores do visual (e o seletor do sistema para qualquer outra).
+const WS_COLORS: [string, string][] = [['azul', '#2f6feb'], ['verde', '#2e9e5b'], ['laranja', '#e0742b'], ['roxo', '#7c5ce0'], ['vermelho', '#c9453a'], ['cinza', '#8a8b91']];
+const wsColorInput = $<HTMLInputElement>('#ws-color');
+function renderWsPreview(): void {
+  const color = wsColorInput.value.toLowerCase();
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#ws-swatches button')) b.classList.toggle('selected', b.dataset.color === color);
+  const p = $('#ws-preview');
+  p.style.background = color;
+  p.textContent = wsIconInput.value || ($<HTMLInputElement>('#ws-name').value.trim()[0] ?? '?').toUpperCase();
+}
+$('#ws-swatches').replaceChildren(...WS_COLORS.map(([name, hex]) => {
+  const b = el('button', { type: 'button', className: 'swatch', title: name });
+  b.setAttribute('aria-label', `Cor ${name}`);
+  b.dataset.color = hex;
+  b.style.background = hex;
+  b.onclick = () => { wsColorInput.value = hex; renderWsPreview(); };
+  return b;
+}));
+wsColorInput.addEventListener('input', renderWsPreview);
+$('#ws-name').addEventListener('input', renderWsPreview);
 $('#ws-icon-grid').replaceChildren(...WS_ICONS.map((icon) => {
   const b = el('button', { type: 'button', textContent: icon, title: icon });
   b.setAttribute('role', 'radio');
@@ -1214,7 +1278,7 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   editing = ws;
   $('#ws-dialog-title').textContent = ws ? 'Editar workspace' : 'Novo workspace';
   $<HTMLInputElement>('#ws-name').value = ws?.name ?? '';
-  $<HTMLInputElement>('#ws-color').value = ws?.color ?? '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+  $<HTMLInputElement>('#ws-color').value = ws?.color ?? WS_COLORS[Math.floor(Math.random() * WS_COLORS.length)][1];
   $<HTMLInputElement>('#ws-home').value = ws && !isHomeUrl(ws.home) ? ws.home : '';
   wsIconInput.value = ws?.icon ?? '';
   markIcon();
@@ -1355,6 +1419,8 @@ const captureSel = $('#capture-sel');
 /** Recorte em pixels da imagem (null = imagem inteira). */
 let captureRect: CaptureRect | null = null;
 
+/** "Área" (arrastar para recortar) ou "Parte visível": as duas usam a mesma captura da parte visível. */
+let captureArea = true;
 function clearCaptureSelection(): void {
   captureRect = null;
   captureSel.hidden = true;
@@ -1367,18 +1433,28 @@ function renderCapture(s: UiState): void {
     if (captureImg.getAttribute('src')) { captureImg.removeAttribute('src'); clearCaptureSelection(); }
     return;
   }
+  const shown = c.mode === 'full' ? 'full' : captureArea ? 'area' : 'visible';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
-    b.classList.toggle('on', b.dataset.mode === c.mode);
+    b.classList.toggle('on', b.dataset.mode === shown);
+    b.setAttribute('aria-checked', String(b.dataset.mode === shown));
     b.disabled = c.busy;
   }
   $('#capture-busy').hidden = !c.busy;
-  $('#capture-notice').textContent = c.notice ?? (c.width ? `${c.width} × ${c.height} pixels` : '');
+  $('#capture-notice').textContent = c.notice ?? (shown === 'area' && !captureRect && c.width ? 'Arraste na página para escolher a área.' : '');
   $('#capture-show').hidden = !c.savedPath;
   const ready = !c.busy && c.width > 0;
   for (const id of ['#capture-copy', '#capture-save', '#capture-ai']) $<HTMLButtonElement>(id).disabled = !ready;
-  $('#capture-ai').textContent = captureRect ? 'Perguntar à IA (recorte)' : 'Perguntar à IA';
+  $('#capture-ai .lbl').textContent = 'Perguntar à IA';
+  $('#capture-ai').title = captureRect ? 'Mandar a área escolhida para o painel de IA' : 'Mandar a captura para o painel de IA';
   if (!captureDialog.open) {
     for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    // A captura fica exatamente no lugar da página (a interface continua em volta, como no visual).
+    const r = $('#views').getBoundingClientRect();
+    Object.assign($('#capture-stage').style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    captureImg.style.width = `${r.width}px`;
+    const mid = `${r.left + r.width / 2}px`;
+    Object.assign($('.capture-bar').style, { top: `${r.top + 24}px`, left: mid });
+    Object.assign($('.capture-note').style, { top: `${r.top + 80}px`, left: mid });
     captureDialog.showModal();
   }
 }
@@ -1406,19 +1482,27 @@ $('#capture-inner').addEventListener('pointermove', (e) => {
   captureSel.hidden = false;
   const k = captureImg.naturalWidth / captureImg.getBoundingClientRect().width;
   captureRect = { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(w * k), height: Math.round(h * k) };
+  $('#capture-size').textContent = `${captureRect.width} × ${captureRect.height}`;
+  captureArea = true;
 });
 const endCaptureDrag = () => { captureDrag = null; if (state) renderCapture(state); };
 $('#capture-inner').addEventListener('pointerup', endCaptureDrag);
 $('#capture-inner').addEventListener('pointercancel', endCaptureDrag);
 for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
-  b.onclick = () => { clearCaptureSelection(); send({ type: 'capture:mode', mode: b.dataset.mode as 'visible' | 'full' }); };
+  b.onclick = () => {
+    clearCaptureSelection();
+    captureArea = b.dataset.mode === 'area';
+    const mode = b.dataset.mode === 'full' ? 'full' : 'visible';
+    if (state?.capture?.mode === mode) renderCapture(state);
+    else send({ type: 'capture:mode', mode });
+  };
 }
 $('#capture-copy').onclick = () => send({ type: 'capture:copy', rect: captureRect });
 $('#capture-save').onclick = () => send({ type: 'capture:save', rect: captureRect });
 $('#capture-ai').onclick = () => send({ type: 'capture:ai', rect: captureRect });
 $('#capture-show').onclick = () => send({ type: 'capture:show-file' });
 $('#capture-close').onclick = () => captureDialog.close();
-captureDialog.addEventListener('close', () => { if (state?.capture) send({ type: 'capture:close' }); });
+captureDialog.addEventListener('close', () => { captureArea = true; if (state?.capture) send({ type: 'capture:close' }); });
 
 // ------------------------------------------------------------ IA (configurações: chaves de API)
 
@@ -1811,19 +1895,84 @@ function renderSettings(s: UiState): void {
     : t.status === 'fail' ? `Falhou: ${t.error}` : `Em uso: ${s.settings.dns.mode === 'off' ? 'DNS do sistema' : s.settings.dns.provider ?? ''}`;
 
   $('#global-privacy').replaceChildren(...(Object.keys(PRIVACY_LABELS) as PrivacyFeature[]).map((feature) => {
-    const label = el('label', { textContent: PRIVACY_LABELS[feature] });
-    const select = el('select');
     const value = s.settings.privacy[feature];
-    for (const [v, text] of [['', 'Padrão do Apollo (ligado)'], ['1', 'Ligado'], ['0', 'Desligado']]) {
-      select.appendChild(el('option', { value: v, textContent: text, selected: (value === null ? '' : value ? '1' : '0') === v }));
-    }
-    select.onchange = () => send({ type: 'privacy:set', scope: 'global', feature, enabled: select.value === '' ? null : select.value === '1' });
-    label.appendChild(select);
-    return label;
+    const input = el('input', { type: 'checkbox', checked: value ?? feature !== 'clearOnClose' });
+    input.dataset.feature = feature;
+    input.setAttribute('role', 'switch');
+    input.onchange = () => send({ type: 'privacy:set', scope: 'global', feature, enabled: input.checked });
+    return settingRow(PRIVACY_LABELS[feature], PRIVACY_DESCRIPTIONS[feature], input);
   }));
 }
 
 $('#settings-btn').onclick = () => (settingsOpen() ? closeSettings() : openSettings());
+
+const PRIVACY_DESCRIPTIONS: Record<PrivacyFeature, string> = {
+  ads: 'Listas de bloqueio atualizadas sozinhas, com filtros que escondem os espaços vazios.',
+  trackers: 'Scripts e pixels que seguem você de site em site.',
+  thirdPartyCookies: 'Sites da mesma empresa contam como um só.',
+  urlCleaning: 'Tira parâmetros como utm_ e fbclid dos links.',
+  httpsOnly: 'Endereços http:// abrem pela versão segura; sem ela, aparece um aviso.',
+  fingerprinting: 'Esconde detalhes do computador que identificam você sem cookies.',
+  clearOnClose: 'Cookies e cache dos sites somem quando a última aba deles fecha.',
+};
+
+/** Linha das configurações no visual novo: nome e descrição à esquerda, interruptor à direita. */
+function settingRow(name: string | Node[], desc: string | Node[] | null, input: HTMLInputElement): HTMLLabelElement {
+  const row = el('label', { className: 'set-row' });
+  const txt = el('span', { className: 'txt' });
+  const n = el('span', { className: 'name' });
+  if (typeof name === 'string') n.textContent = name; else n.append(...name);
+  txt.append(n);
+  if (desc && desc.length) {
+    const d = el('span', { className: 'desc' });
+    if (typeof desc === 'string') d.textContent = desc; else d.append(...desc);
+    txt.append(d);
+  }
+  input.classList.add('switch');
+  row.append(txt, input);
+  return row;
+}
+
+/**
+ * As opções de liga/desliga das seções (escritas no HTML como caixa + texto + dica) viram linhas com
+ * interruptor, agrupadas em cartões; os ids continuam nos mesmos elementos.
+ */
+function buildSettingRows(): void {
+  for (const label of document.querySelectorAll<HTMLLabelElement>('.settings-section > label.remember')) {
+    const input = label.querySelector<HTMLInputElement>('input[type=checkbox]');
+    if (!input) continue;
+    const name = [...label.childNodes].filter((x) => x !== input);
+    const first = name[0];
+    if (first?.nodeType === Node.TEXT_NODE) first.textContent = (first.textContent ?? '').trimStart();
+    let desc: Node[] | null = null;
+    const next = label.nextElementSibling;
+    if (next instanceof HTMLParagraphElement && next.classList.contains('hint') && !next.id) {
+      desc = [...next.childNodes];
+      next.remove();
+    }
+    input.setAttribute('role', 'switch');
+    label.replaceWith(settingRow(name, desc, input));
+  }
+  for (const section of document.querySelectorAll('.settings-section')) {
+    let card: HTMLElement | null = null;
+    for (const child of [...section.children]) {
+      if (child.classList.contains('set-row')) {
+        if (!card) { card = el('div', { className: 'set-card' }); child.before(card); }
+        card.append(child);
+      } else card = null;
+    }
+  }
+}
+buildSettingRows();
+
+// Busca nas configurações: mostra só as seções que têm o texto.
+$<HTMLInputElement>('#settings-search').addEventListener('input', (e) => {
+  const q = (e.target as HTMLInputElement).value.trim().toLocaleLowerCase('pt-BR');
+  for (const b of document.querySelectorAll<HTMLElement>('#settings-nav button[data-section]')) {
+    const sec = document.querySelector(`.settings-section[data-section="${b.dataset.section}"]`);
+    b.hidden = Boolean(q) && !((sec?.textContent ?? '') + b.textContent).toLocaleLowerCase('pt-BR').includes(q);
+  }
+});
 $<HTMLInputElement>('#history-on').onchange = (e) => send({ type: 'settings:history', on: (e.target as HTMLInputElement).checked });
 $<HTMLInputElement>('#search-suggest-on').onchange = (e) => send({ type: 'settings:search-suggest', on: (e.target as HTMLInputElement).checked });
 $('#history-clear').onclick = () => {
@@ -1868,7 +2017,7 @@ function renderVault(s: UiState): void {
   $('#vault-no-keyring').hidden = v.canRemember;
   $('#vault-account').textContent = `${v.email} — ${v.server}`;
   const sync = v.lastSync ? new Date(v.lastSync).toLocaleString('pt-BR') : 'nunca';
-  $('#vault-summary').textContent = `${v.email} — ${v.server}: ${v.count} logins. Última sincronização: ${sync}.`;
+  $('#vault-summary').textContent = `${v.count} logins no cofre (${v.server}). Última sincronização: ${sync}.`;
   const lock = $<HTMLSelectElement>('#vault-lock-after');
   if (document.activeElement !== lock) lock.value = String(v.lockAfterMin);
   $<HTMLSelectElement>('#gen-length').value = String(s.generator.length);
@@ -1885,6 +2034,17 @@ function renderVault(s: UiState): void {
   primary.textContent = v.busy ? 'Aguarde…' : v.status === 'disconnected' ? 'Conectar' : v.status === 'locked' ? 'Desbloquear' : 'Bloquear';
   secondary.hidden = v.status !== 'unlocked';
   secondary.textContent = 'Sincronizar';
+  // Cabeçalho e rodapé do visual: conta e estado; última sincronização e bloqueio automático.
+  $('#vault-sub').textContent = v.status === 'disconnected' ? 'Não conectado'
+    : `${v.email ?? ''} · ${v.status === 'unlocked' ? 'desbloqueado' : 'bloqueado'}`;
+  $('#vault-lock').hidden = v.status !== 'unlocked';
+  primary.hidden = v.status === 'unlocked';
+  $('#vault-foot').hidden = v.status !== 'unlocked';
+  $('#vault-synced').textContent = v.lastSync
+    ? `Sincronizado ${dayLabel(v.lastSync, Date.now()) === 'Hoje' ? 'às' : 'em'} ${dayLabel(v.lastSync, Date.now()) === 'Hoje'
+      ? new Date(v.lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : new Date(v.lastSync).toLocaleDateString('pt-BR')}`
+    : 'Ainda não sincronizado';
+  $('#vault-locks').textContent = v.lockAfterMin > 0 ? `Bloqueia após ${hibernateLabel(v.lockAfterMin)}` : '';
 }
 
 function openVault(): void {
@@ -1896,6 +2056,7 @@ function openVault(): void {
 }
 
 $('#vault-btn').onclick = openVault;
+$('#vault-lock').onclick = () => send({ type: 'vault:lock' });
 $('#gen-length').replaceChildren(...GENERATOR_LENGTHS.map((n) => el('option', { value: String(n), textContent: `${n} caracteres` })));
 const sendGenerator = () => send({ type: 'vault:generator', length: Number($<HTMLSelectElement>('#gen-length').value),
   symbols: $<HTMLInputElement>('#gen-symbols').checked });
@@ -2012,7 +2173,7 @@ function renderAiBar(s: UiState): void {
     return b;
   }, (b, x) => {
     b.setAttribute('aria-selected', String(x.id === a.assistant));
-    b.classList.toggle('loaded', x.loaded && x.id !== 'api' && x.id !== a.assistant);
+    b.classList.toggle('loaded', x.loaded && x.id !== 'api');
     b.title = x.id === 'api' ? 'Conversa no Apollo com a sua chave de API' : `${x.name} com a sua conta (site oficial)${x.loaded ? ' — aberto' : ''}`;
   });
   const others = a.assistants.filter((x) => x.id !== 'api' && x.id !== a.assistant).length;
@@ -2075,7 +2236,7 @@ function renderNotes(s: UiState): void {
   $('#notes-site').textContent = n.site ?? '';
   $('#notes-nosite').hidden = n.site !== null;
   notesText.disabled = n.site === null;
-  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva ${ago(n.note.updatedAt)}` : '';
+  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva automaticamente ${ago(n.note.updatedAt)} · vale para todo o site` : 'Salva automaticamente · vale para todo o site';
   const key = JSON.stringify(n.others.map((o) => [o.site, o.updatedAt]));
   if (key !== notesOthersKey) {
     notesOthersKey = key;
@@ -2475,6 +2636,17 @@ const paletteInput = $<HTMLInputElement>('#palette-input');
 let paletteItems: PaletteItem[] = [];
 let paletteSel = 0;
 
+/** Ícone de cada grupo da paleta (o quadradinho à esquerda de cada linha, como no visual). */
+const PALETTE_ICONS: Record<PaletteItem['group'], string> = {
+  Abas: 'M3 6h18v13H3zM3 10h18',
+  Favoritos: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
+  Histórico: 'M12 3a9 9 0 1 0 9 9M12 7v5l3 2M21 3v5h-5',
+  Workspaces: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  Painéis: 'M3 5h18v14H3zM15 5v14',
+  Ações: 'M13 3 5 14h6l-1 7 8-11h-6z',
+  Abrir: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+};
+
 function renderPalette(): void {
   if (!palette.open || !state) return;
   const query = paletteInput.value;
@@ -2488,7 +2660,9 @@ function renderPalette(): void {
     const li = el('li', { className: `item${i === paletteSel ? ' selected' : ''}` });
     li.setAttribute('role', 'option');
     li.dataset.index = String(i);
-    li.append(el('span', { className: 'title', textContent: it.title }), el('span', { className: 'detail', textContent: it.detail }));
+    const tile = el('span', { className: 'tile' });
+    tile.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="${PALETTE_ICONS[it.group]}"/></svg>`;
+    li.append(tile, el('span', { className: 'title', textContent: it.title }), el('span', { className: 'detail', textContent: it.detail }));
     li.onmousemove = () => { if (paletteSel !== i) { paletteSel = i; renderPalette(); } };
     li.onclick = () => runPalette(i);
     nodes.push(li);
@@ -2568,11 +2742,34 @@ function openGroupDialog(groupId: string): void {
   editingGroup = g;
   $<HTMLInputElement>('#group-name').value = g.name;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="group-color"]')) r.checked = r.value === g.color;
+  renderGroupPreview();
   groupDialog.showModal();
   $('#group-name').focus();
 }
 
 $('#group-cancel').onclick = () => groupDialog.close();
+/** Prévia do grupo (etiqueta com a cor e o nome, e quantas abas tem) e o texto de "Recolher". */
+function renderGroupPreview(): void {
+  if (!editingGroup) return;
+  const chip = $('#group-chip');
+  chip.textContent = $<HTMLInputElement>('#group-name').value.trim() || 'Sem nome';
+  chip.style.background = document.querySelector<HTMLInputElement>('input[name="group-color"]:checked')?.value ?? editingGroup.color;
+  const id = editingGroup.id;
+  const n = state?.tabs.filter((t) => t.groupId === id).length ?? 0;
+  $('#group-count').textContent = n === 1 ? '1 aba' : `${n} abas`;
+  $('#group-collapse').textContent = state?.groups.find((g) => g.id === id)?.collapsed ? 'Expandir' : 'Recolher';
+}
+$('#group-name').addEventListener('input', renderGroupPreview);
+$('#group-colors').addEventListener('change', renderGroupPreview);
+const groupAction = (fn: (id: string) => UiCommand) => () => {
+  if (!editingGroup) return;
+  send(fn(editingGroup.id));
+  groupDialog.close();
+};
+$('#group-new-tab').onclick = groupAction((groupId) => ({ type: 'group:new-tab', groupId }));
+$('#group-collapse').onclick = groupAction((groupId) => ({ type: 'group:collapse', groupId, collapsed: !state?.groups.find((g) => g.id === groupId)?.collapsed }));
+$('#group-ungroup').onclick = groupAction((groupId) => ({ type: 'group:ungroup', groupId }));
+$('#group-close').onclick = groupAction((groupId) => ({ type: 'group:close', groupId }));
 $('#group-form').addEventListener('submit', () => {
   if (!editingGroup) return;
   const color = document.querySelector<HTMLInputElement>('input[name="group-color"]:checked')?.value ?? editingGroup.color;
