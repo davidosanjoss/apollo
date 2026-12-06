@@ -4,7 +4,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
-## [0.14.0] - 2026-12-02
+## [0.14.0] - 2026-12-05
 
 ### Adicionado
 - Painel de IA (botão ✦ na barra da direita, ou Ctrl+K): converse com o Claude, o ChatGPT ou o Gemini ao lado da página, com a sua chave de API (Configurações → IA: "Salvar e testar" confere a chave e lista os modelos da sua conta). A chave fica cifrada pelo chaveiro do sistema e só vai ao próprio provedor. Escolha o modelo no topo do painel; as respostas chegam aos poucos e dá para parar no meio. O botão de página inclui o texto da aba atual na pergunta; no botão direito, "Perguntar à IA sobre esta página" ou "…sobre o trecho" (com texto selecionado). A conversa não é guardada: some em "Nova conversa" ou ao fechar o Apollo.
