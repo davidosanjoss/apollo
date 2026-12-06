@@ -17,7 +17,7 @@ afterAll(async () => {
   profile?.cleanup();
 });
 
-/** O monitor é uma folha por cima da página (canto inferior esquerdo), com a própria página. */
+/** O monitor é uma folha por cima da página (canto inferior direito), com a própria página. */
 const sheet = () => app.page('apollo://sheet/index.html?memory');
 const sheetBounds = () => app.main().then((m) => m.eval<{ x: number; y: number; width: number; height: number } | null>(
   'globalThis.__apolloTest.browser.memorySheet.bounds'));
@@ -35,7 +35,7 @@ describe('monitor de memória', () => {
     expect((await app.state()).memory).toBeNull();
   });
 
-  it('abrir mostra o total e cada aba, flutuando no canto inferior esquerdo (a página não encolhe)', async () => {
+  it('abrir mostra o total e cada aba, flutuando no canto inferior direito (a página não encolhe)', async () => {
     const page = await app.page(`${site.url}/page?title=Dois`);
     const before = await page.eval<number>('innerWidth');
 
@@ -49,12 +49,42 @@ describe('monitor de memória', () => {
     const sh = await sheet();
     await waitFor(async () => (await sh.eval<number>('document.querySelectorAll(".row").length')) === 2, 'linhas na folha');
     const b = await waitFor(sheetBounds, 'folha visível');
-    const views = await app.ui.eval<{ left: number; bottom: number }>(`(() => { const r = document.getElementById('views').getBoundingClientRect(); return { left: r.left, bottom: r.bottom }; })()`);
-    expect(b.x).toBe(Math.round(views.left) + 12);
+    const views = await app.ui.eval<{ right: number; bottom: number }>(`(() => { const r = document.getElementById('views').getBoundingClientRect(); return { right: r.right, bottom: r.bottom }; })()`);
+    expect(b.x + b.width).toBe(Math.round(views.right) - 12);
     expect(b.y + b.height).toBe(Math.round(views.bottom) - 12);
     await sleep(300);
     expect(await page.eval<number>('innerWidth')).toBe(before);
     page.close();
+  });
+
+  // Regressão: a primeira medida saía antes de a fonte carregar e, sem mudança no modelo, ninguém
+  // media de novo: a folha ficava mais alta que o conteúdo (deslocada para cima) até reabrir.
+  it('mede de novo quando a fonte termina de carregar', async () => {
+    const sh = await sheet();
+    const before = (await sheetBounds())!;
+    await sh.eval(`document.body.style.fontSize = '18px'; document.fonts.dispatchEvent(new Event('loadingdone')); 1`);
+    const box = await sh.eval<number>('Math.ceil(document.getElementById("box").getBoundingClientRect().height)');
+    await waitFor(async () => (await sheetBounds())?.height === box, 'altura nova');
+    const after = (await sheetBounds())!;
+    expect(after.height).toBeGreaterThan(before.height);
+    expect(after.y + after.height).toBe(before.y + before.height); // continua presa no canto de baixo
+    await sh.eval(`document.body.style.fontSize = ''; document.fonts.dispatchEvent(new Event('loadingdone')); 1`);
+    await waitFor(async () => (await sheetBounds())?.height === before.height, 'altura de volta');
+  });
+
+  it('acompanha a área da página quando a janela muda de tamanho', async () => {
+    const m = await app.main();
+    const [w, h] = await m.eval<[number, number]>('globalThis.__apolloTest.browser.win.getContentSize()');
+    const views = () => app.ui.eval<{ right: number; bottom: number }>(`(() => { const r = document.getElementById('views').getBoundingClientRect(); return { right: Math.round(r.right), bottom: Math.round(r.bottom) }; })()`);
+    try {
+      await m.eval(`globalThis.__apolloTest.browser.win.setContentSize(${w - 160}, ${h - 120})`);
+      await waitFor(async () => {
+        const [b, v] = [await sheetBounds(), await views()];
+        return b !== null && v.bottom < h - 60 && b.x + b.width === v.right - 12 && b.y + b.height === v.bottom - 12;
+      }, 'folha no canto novo');
+    } finally {
+      await m.eval(`globalThis.__apolloTest.browser.win.setContentSize(${w}, ${h})`);
+    }
   });
 
   it('botão "Hibernar" no painel libera a aba (clique real)', async () => {

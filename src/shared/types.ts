@@ -201,7 +201,7 @@ export interface MemoryReport {
 }
 
 // ------------------------------------------------------------ folhas por cima da página
-// Janela da chave (Bitwarden) e monitor de memória: views próprias, por cima da página, desenhadas
+// Janela da chave (Bitwarden), proteção e permissões do site, monitor de memória: views próprias, por cima da página, desenhadas
 // por src/pages/sheet a partir deste modelo. Cada clique volta como uma `key`; quem sabe o que fazer
 // com ela é o processo principal (a página da folha nunca manda comandos).
 
@@ -223,11 +223,15 @@ export interface SheetRow {
   more?: SheetAction[];
   /** Só aparece ao buscar (ex.: logins de outros sites). */
   searchOnly?: boolean;
+  /** Interruptor no fim da linha (proteções do site); a key é o que acontece ao virar. */
+  toggle?: { key: string; on: boolean; enabled: boolean };
+  /** Botões lado a lado, um marcado (permissões: padrão / permitir / bloquear). */
+  choice?: { key: string; label: string; on: boolean; tone?: 'ok' | 'no' }[];
 }
 export interface SheetModel {
   title: string;
   sub?: string;
-  badge?: 'shield';
+  badge?: 'shield' | 'sliders';
   head?: SheetAction;
   close?: string;
   select?: { label: string; title?: string; value: string; options: { value: string; label: string }[] };

@@ -6,6 +6,7 @@
 const box = document.getElementById('box');
 const ICON = {
   shield: 'M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z',
+  sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   x: 'M6 6l12 12M18 6 6 18',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -61,6 +62,26 @@ function rowNodes(r) {
   if (r.tag) row.append(h('span', { class: 'tag', text: r.tag }));
   if (r.value) row.append(h('span', { class: 'val', text: r.value }));
   if (r.button) row.append(actionButton(r.button, 'act'));
+  if (r.toggle) {
+    const t = r.toggle;
+    const sw = h('input', { type: 'checkbox', role: 'switch', class: 'switch', 'aria-label': r.name, 'data-key': t.key, disabled: !t.enabled });
+    sw.checked = t.on;
+    sw.addEventListener('change', () => pick(t.key));
+    row.append(sw);
+    if (t.enabled) {
+      row.classList.add('click');
+      row.addEventListener('click', (e) => { if (e.target !== sw) pick(t.key); });
+    }
+  }
+  if (r.choice) {
+    row.classList.add('tall');
+    row.append(h('span', { class: 'seg', role: 'radiogroup', 'aria-label': r.name }, r.choice.map((c) => {
+      const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(c.on), class: `${c.on ? 'on' : ''}${c.tone ? ` ${c.tone}` : ''}`,
+        text: c.label, 'data-key': c.key });
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (!c.on) pick(c.key); });
+      return b;
+    })));
+  }
   const nodes = [row];
   if (r.more && r.more.length) {
     const open = expanded.has(r.key);
@@ -147,6 +168,13 @@ function report() {
   box.style.maxHeight = prev;
   window.sheet.size(Math.ceil(height));
 }
+// Regressão: na primeira abertura a medida saía antes de a fonte carregar; com os números iguais o
+// modelo não mudava, ninguém media de novo, e a folha de baixo (memória) ficava deslocada para cima
+// até reabrir. Mede de novo quando a largura muda e quando uma fonte termina de carregar.
+const remeasure = () => { if (model) report(); };
+window.addEventListener('resize', remeasure);
+document.fonts.addEventListener('loadingdone', remeasure);
+document.fonts.ready.then(remeasure);
 
 // Com o seletor aberto, a atualização espera (redesenhar fecharia a lista de opções).
 let waiting = null;

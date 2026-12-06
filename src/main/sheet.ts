@@ -38,6 +38,8 @@ export class Sheet {
   private sentJson = '';
   private shown = false;
   private suppressed = false;
+  /** Até quando a perda de foco vem da própria ação (ver `pick`). */
+  private keepUntil = 0;
   /** O que está sendo mostrado (os testes leem o modelo e clicam pelo `pick`). */
   model: SheetModel | null = null;
 
@@ -63,7 +65,7 @@ export class Sheet {
     const wc = view.webContents;
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    if (this.closeOnBlur) wc.on('blur', () => this.hide());
+    if (this.closeOnBlur) wc.on('blur', () => this.blurred(view));
     this.ready = wc.loadURL(`${SHEET_URL}?${this.name}`).catch(() => {});
     this.view = view;
     return view;
@@ -135,7 +137,23 @@ export class Sheet {
 
   pick(key: string): void {
     const fn = this.actions.get(key);
-    if (fn) fn();
+    if (!fn) return;
+    this.keepUntil = Date.now() + 1000;
+    fn();
+  }
+
+  /**
+   * Regressão: virar uma proteção recarrega a página, o recarregar puxa o foco para ela e a folha
+   * (que fecha ao perder o foco) sumia no meio do ajuste. A primeira perda de foco logo depois de uma
+   * ação da própria folha devolve o foco a ela; clicar fora depois disso fecha como sempre.
+   */
+  private blurred(view: WebContentsView): void {
+    if (this.shown && Date.now() < this.keepUntil) {
+      this.keepUntil = 0;
+      if (!view.webContents.isDestroyed()) view.webContents.focus();
+      return;
+    }
+    this.hide();
   }
 
   hide(): void {

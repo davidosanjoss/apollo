@@ -153,7 +153,7 @@ function render(): void {
 // ------------------------------------------------------------ monitor de memória
 
 // O monitor em si é uma folha do processo principal (src/main/memory-sheet.ts), flutuando no canto
-// inferior esquerdo da página; aqui só o botão da barra da direita.
+// inferior direito da página; aqui só o botão da barra da direita.
 function renderMemory(s: UiState): void {
   $('#memory-btn').classList.toggle('active', Boolean(s.memory));
 }

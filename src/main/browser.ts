@@ -40,8 +40,7 @@ function proxyErrorText(msg: string): string {
 }
 import { ALL_OFF, DEFAULT_TOGGLES, resolve as resolvePrivacy, siteOf, type Overrides, type Resolved } from './privacy/rules';
 import type { BlockKind } from './privacy/blocker';
-import { privacyMenu } from './privacy/menu';
-import { permissionsMenu } from './permissions-menu';
+import { permissionsSheet, privacySheet } from './site-sheets';
 import type { MenuModelItem } from './menu-model';
 import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
@@ -112,7 +111,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -934,15 +933,28 @@ export class Browser {
     });
   }
 
+  /** Escudo: proteção do site, na folha (como a janela da chave). Fica aberta ao virar um interruptor. */
   showPrivacyMenu(x: number, y: number): void {
     const info = this.sitePrivacy(this.activeTab());
-    if (info) this.popup(this.toTemplate(privacyMenu(info)), x, y);
+    if (!info) { this.siteSheetView?.hide(); return; }
+    this.showSiteSheet(privacySheet(info), () => this.showPrivacyMenu(x, y), x, y);
   }
 
+  /** Engrenagem: permissões do site, na folha. */
   showPermissionsMenu(x: number, y: number): void {
     const tab = this.activeTab();
     const info = tab && this.permissions.siteInfo(tab.workspaceId, tab.url);
-    if (info) this.popup(this.toTemplate(permissionsMenu(info)), x, y);
+    if (!info) { this.siteSheetView?.hide(); return; }
+    this.showSiteSheet(permissionsSheet(info), () => this.showPermissionsMenu(x, y), x, y);
+  }
+
+  /** Cada ação é feita e a folha se redesenha com o estado novo (o ajuste aparece na hora). */
+  private showSiteSheet({ model, commands }: { model: SheetModel; commands: Map<string, UiCommand> }, refresh: () => void,
+    x: number, y: number): void {
+    const sheet = this.siteSheet;
+    const actions = new Map([...commands].map(([k, c]) => [k, () => { this.handleCommand(c); if (sheet.isOpen) refresh(); }] as const));
+    const [, height] = this.win.getContentSize();
+    sheet.show(model, actions, { x: x - 8, y: y + 6, width: 400, align: 'top', maxHeight: Math.max(200, height - y - 16) }, true);
   }
 
   pauseTab(paused: boolean): void {
@@ -3068,8 +3080,13 @@ export class Browser {
       case 'workspace:proxy-test': void this.testWorkspaceProxy(cmd.workspaceId); break;
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
-      case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
-      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); } this.layout(); this.syncMemorySheet(); break;
+      case 'layout:bounds':
+        this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height };
+        this.layout();
+        // Regressão: a área da página mudava (janela, painel) e o monitor ficava no lugar antigo até reabrir.
+        if (this.memorySheetView?.isOpen) this.memorySheetView.relayout(this.memoryPlace());
+        break;
+      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); this.siteSheetView?.hide(); } this.layout(); this.syncMemorySheet(); break;
       case 'popover:show': this.closeSuggestions(); this.popover.show(cmd.menuId, { x: cmd.x, y: cmd.y, side: cmd.side, align: cmd.align }, cmd.title, cmd.items); break;
       case 'popover:hide': if (this.menuPopover) this.popover.hide(); break;
       case 'permission:answer': this.permissions.answer(cmd.promptId, cmd.decision, cmd.remember); break;
@@ -3104,11 +3121,16 @@ export class Browser {
 
   private vaultSheetView: Sheet | null = null;
   private memorySheetView: Sheet | null = null;
+  private siteSheetView: Sheet | null = null;
+  /** Proteção e permissões do site (escudo e engrenagem): uma folha só, fecha ao clicar fora. */
+  get siteSheet(): Sheet {
+    return (this.siteSheetView ??= new Sheet(this.win, 'site', true, () => {}));
+  }
   /** Janela da chave (Bitwarden): fecha ao clicar fora. */
   get vaultSheet(): Sheet {
     return (this.vaultSheetView ??= new Sheet(this.win, 'vault', true, () => {}));
   }
-  /** Monitor de memória: flutua no canto inferior esquerdo da página até ser fechado. */
+  /** Monitor de memória: flutua no canto inferior direito da página até ser fechado. */
   get memorySheet(): Sheet {
     return (this.memorySheetView ??= new Sheet(this.win, 'memory', false, () => {}));
   }
@@ -3116,6 +3138,7 @@ export class Browser {
   sheetOf(event: Electron.IpcMainEvent): Sheet | null {
     if (this.vaultSheetView?.isSender(event)) return this.vaultSheetView;
     if (this.memorySheetView?.isSender(event)) return this.memorySheetView;
+    if (this.siteSheetView?.isSender(event)) return this.siteSheetView;
     return null;
   }
   /** Clique numa folha; null = Esc / fechar. */
@@ -3130,7 +3153,7 @@ export class Browser {
 
   private memoryPlace(): SheetPlace {
     const b = this.bounds;
-    return { x: b.x + 12, y: b.y + b.height - 12, width: 360, align: 'bottom', maxHeight: Math.max(160, b.height - 24) };
+    return { x: Math.max(b.x, b.x + b.width - 12 - 360), y: b.y + b.height - 12, width: 360, align: 'bottom', maxHeight: Math.max(160, b.height - 24) };
   }
 
   private syncMemorySheet(): void {

@@ -250,9 +250,12 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #navbar .icon-btn { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--icon); }
 #navbar .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #navbar .icon-btn:disabled { opacity: .35; cursor: default; background: none; }
-#window-controls { display: flex; gap: 8px; padding-left: 12px; align-self: center; }
+/* Regressão: os símbolos saíam fora do centro das bolinhas. A barra tem 51px por dentro (a borda de baixo),
+   então a fileira caía em meio pixel (19,5) e o ícone de 9px, com recuo de 1,5px, arredondava para um lado.
+   O 1px de cima põe a fileira em pixel inteiro; o ícone ocupa a bolinha toda e o desenho é centrado no viewBox. */
+#window-controls { display: flex; gap: 8px; padding-left: 12px; align-self: center; margin-top: 1px; }
 .win-dot { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
-.win-dot svg { width: 9px; height: 9px; fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1.6; stroke-linecap: round; opacity: 0; }
+.win-dot svg { display: block; width: 12px; height: 12px; fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1.6; stroke-linecap: round; opacity: 0; }
 #window-controls:hover .win-dot svg, .win-dot:focus-visible svg { opacity: 1; }
 #win-min { background: #febc2e; }
 #win-max { background: #28c840; }

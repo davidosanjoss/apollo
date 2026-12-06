@@ -1,4 +1,4 @@
-// Monitor de memória no visual do protótipo: folha flutuando no canto inferior esquerdo da página
+// Monitor de memória no visual do protótipo: folha flutuando no canto inferior direito da página
 // (src/main/sheet.ts), em vez de uma coluna que tirava espaço da página. Puro (testável).
 import { MEMORY_LIMIT_OPTIONS_MB, type MemoryReport, type SheetModel, type UiCommand } from '../shared/types';
 
