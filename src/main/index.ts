@@ -113,9 +113,6 @@ function readWindowState(store: Store) {
   return resolveWindowState(saved, screen.getAllDisplays().map((d) => d.workArea));
 }
 
-/** Altura da linha das abas (#toolbar) = altura dos botões da janela. */
-const TITLEBAR_HEIGHT = 38;
-
 function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow; browser: Browser } {
   const state = readWindowState(store);
   const win = new BrowserWindow({
@@ -129,14 +126,10 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     title: 'Apollo',
     backgroundColor: '#16161a',
     autoHideMenuBar: true,
-    // Sem a barra de título do sistema: minimizar/maximizar/fechar ficam na linha das abas
-    // (desenhados pelo Electron) e o espaço livre ao lado das abas arrasta a janela.
-    // Regressão: no modo sem tela dos testes (ozone headless) o Electron 45 cai (SIGSEGV) com
-    // titleBarOverlay; ali a janela fica com a barra do sistema.
-    ...(app.commandLine.getSwitchValue('ozone-platform') === 'headless' ? {} : {
-      titleBarStyle: 'hidden' as const,
-      titleBarOverlay: { color: '#16161a', symbolColor: '#e6e6ea', height: TITLEBAR_HEIGHT },
-    }),
+    // Sem a barra de título do sistema: minimizar/maximizar/fechar são bolinhas da própria UI
+    // na linha das abas, e o espaço livre ao lado das abas arrasta a janela.
+    // (O titleBarOverlay do Electron 45 cai no modo sem tela dos testes e não deixa mudar o formato.)
+    frame: false,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -476,6 +469,9 @@ app.whenReady().then(async () => {
       case 'vault:connect': return void vault.connect(cmd.server, cmd.clientId, cmd.clientSecret, cmd.password);
       case 'vault:unlock': return void vault.unlock(cmd.password);
       case 'vault:lock': return vault.lock();
+      case 'window:minimize': return win.minimize();
+      case 'window:maximize': return win.isMaximized() ? win.unmaximize() : win.maximize();
+      case 'window:close': return win.close();
       case 'vault:sync': return void vault.sync();
       case 'vault:disconnect': return vault.disconnect();
       case 'vault:lock-after': return vault.setLockAfter(cmd.minutes);

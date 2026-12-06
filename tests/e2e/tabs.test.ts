@@ -37,22 +37,6 @@ async function closeAllBut(keep: string) {
 }
 
 describe('organização das abas', () => {
-  // Só com janela de verdade (APOLLO_E2E_SHOW=1): no modo sem tela a barra do sistema fica (ver index.ts).
-  it.runIf(process.platform !== 'linux' || process.env.APOLLO_E2E_SHOW)('sem a barra de título do sistema: os botões da janela ficam na linha das abas, sem cobrir nada', async () => {
-    const r = await app.ui.eval<{ visible: boolean; free: number; pad: number; drag: string; tabsDrag: string }>(`(() => {
-      const o = navigator.windowControlsOverlay; const t = document.getElementById('toolbar');
-      return { visible: o.visible, free: o.getTitlebarAreaRect().width, pad: parseFloat(getComputedStyle(t).paddingRight),
-        drag: getComputedStyle(t).getPropertyValue('app-region'), tabsDrag: getComputedStyle(document.getElementById('tabs')).getPropertyValue('app-region') }; })()`);
-    expect(r.visible).toBe(true);
-    expect(r.pad).toBeGreaterThanOrEqual(await app.ui.eval<number>('innerWidth') - r.free);
-    expect(r.drag).toBe('drag');
-    expect(r.tabsDrag).toBe('no-drag');
-  });
-
-  it.runIf(process.platform === 'linux' && !process.env.APOLLO_E2E_SHOW)('sem tela (testes): a janela abre e a linha das abas não reserva espaço à toa', async () => {
-    expect(await app.ui.eval<string>(`getComputedStyle(document.getElementById('toolbar')).paddingRight`)).toBe('6px');
-  });
-
   it('fixar leva a aba para o começo; desafixar devolve', async () => {
     let s = await openTabs('A', 'B', 'C');
     expect(titles(s)).toEqual(['A', 'B', 'C']);

@@ -51,6 +51,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   switch (c.type) {
+    case 'window:minimize':
+    case 'window:maximize':
+    case 'window:close': return c as UiCommand;
     case 'tab:new': return (c.url === undefined || url(c.url)) && (c.end === undefined || typeof c.end === 'boolean') ? (c as UiCommand) : null;
     case 'tab:close':
     case 'tab:activate': return str(c.tabId, 64) ? (c as UiCommand) : null;
