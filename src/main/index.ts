@@ -113,6 +113,9 @@ function readWindowState(store: Store) {
   return resolveWindowState(saved, screen.getAllDisplays().map((d) => d.workArea));
 }
 
+/** Altura da linha das abas (#toolbar) = altura dos botões da janela. */
+const TITLEBAR_HEIGHT = 38;
+
 function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow; browser: Browser } {
   const state = readWindowState(store);
   const win = new BrowserWindow({
@@ -126,6 +129,14 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     title: 'Apollo',
     backgroundColor: '#16161a',
     autoHideMenuBar: true,
+    // Sem a barra de título do sistema: minimizar/maximizar/fechar ficam na linha das abas
+    // (desenhados pelo Electron) e o espaço livre ao lado das abas arrasta a janela.
+    // Regressão: no modo sem tela dos testes (ozone headless) o Electron 45 cai (SIGSEGV) com
+    // titleBarOverlay; ali a janela fica com a barra do sistema.
+    ...(app.commandLine.getSwitchValue('ozone-platform') === 'headless' ? {} : {
+      titleBarStyle: 'hidden' as const,
+      titleBarOverlay: { color: '#16161a', symbolColor: '#e6e6ea', height: TITLEBAR_HEIGHT },
+    }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

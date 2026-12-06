@@ -20,6 +20,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Grupos de abas: arraste o nome (chip) do grupo para levá-lo inteiro para outra posição, entre as abas ou antes/depois de outro grupo.
 
 ### Alterado
+- Sem a barra de título do sistema em cima das abas: minimizar, maximizar e fechar ficam na mesma linha das abas, e o espaço livre ao lado delas arrasta a janela (clique duplo maximiza).
 - O botão + da barra de abas abre a aba nova sempre no fim, fora de qualquer grupo (antes ela nascia ao lado da aba atual e entrava no grupo dela).
 - Dependências atualizadas (tldts, vitest, electron-builder e outras), sem nenhum alerta de segurança do npm.
 

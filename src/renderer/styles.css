@@ -218,7 +218,12 @@ body { display: flex; }
   border-top: 3px solid var(--ws-color, var(--accent));
 }
 
-#toolbar { display: flex; align-items: center; padding: 6px 6px 0; gap: 4px; }
+/* Linha das abas = barra de título: arrasta a janela; à direita ficam os botões da janela
+   (titleBarOverlay; env() dá a área livre deles). */
+#toolbar { display: flex; align-items: center; padding: 6px 6px 0; gap: 4px; min-height: 38px; box-sizing: border-box;
+  -webkit-app-region: drag; app-region: drag;
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px); }
+#toolbar > * { -webkit-app-region: no-drag; app-region: no-drag; }
 
 #tabs { display: flex; gap: 2px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
 
