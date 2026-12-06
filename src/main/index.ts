@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, components, ipcMain, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, components, ipcMain, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { customPalette, parseAppearance, themeSource } from '../shared/appearance';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,6 +116,9 @@ function readWindowState(store: Store) {
 
 function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow; browser: Browser } {
   const state = readWindowState(store);
+  // Tema escolhido em Configurações → Aparência, antes da janela (a cor de fundo dela depende disso).
+  const look = parseAppearance(store.getKv('appearance'));
+  nativeTheme.themeSource = themeSource(look);
   const win = new BrowserWindow({
     // Ícone da janela (X11/Windows; no Wayland vale o da entrada .desktop).
     icon: path.join(app.getAppPath(), 'assets', 'icon.png'),
@@ -124,8 +128,12 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     minWidth: 700,
     minHeight: 400,
     title: 'Apollo',
-    backgroundColor: '#16161a',
+    backgroundColor: customPalette(look)?.['--bg'] ?? (nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2'),
     autoHideMenuBar: true,
+    // Sem a barra de título do sistema: minimizar/maximizar/fechar são bolinhas da própria UI
+    // na linha das abas, e o espaço livre ao lado das abas arrasta a janela.
+    // (O titleBarOverlay do Electron 45 cai no modo sem tela dos testes e não deixa mudar o formato.)
+    frame: false,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -266,6 +274,11 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     if (!r || typeof r.key !== 'string' || r.key.length > 32) return;
     const action = shortcutFor({ type: 'keyDown', key: r.key, control: r.control === true, meta: r.meta === true, shift: r.shift === true, alt: r.alt === true });
     if (action && PAGE_FIRST.has(action)) b.runShortcut(action);
+  });
+  // Botão "Vídeo flutuante" em cima do vídeo (só do frame principal de uma aba).
+  ipcMain.on('apollo:pip-button', (event) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    b.pipFromPage(event.sender);
   });
   ipcMain.on('apollo:notification-click', (event) => {
     if (event.senderFrame === event.sender.mainFrame) b.showFromNotification(event.sender);
@@ -424,6 +437,28 @@ app.whenReady().then(async () => {
     browser.pickSuggestion(index as number);
   });
 
+  // Clique num menu por cima da página (só do próprio menu).
+  ipcMain.on('popover:pick', (event, raw: unknown) => {
+    if (!browser || !browser.popover.isSender(event)) return;
+    if (raw === null) return browser.pickPopover(null);
+    const r = raw as { itemId?: unknown; action?: unknown; newTab?: unknown } | undefined;
+    if (!r || typeof r.itemId !== 'string' || r.itemId.length > 128 || (r.action !== 'open' && r.action !== 'toggle')) return;
+    browser.pickPopover({ itemId: r.itemId, action: r.action, newTab: r.newTab === true });
+  });
+
+  // Folhas por cima da página (chave do Bitwarden, memória): só a própria folha fala por estes canais,
+  // e só com keys que o processo principal mesmo pôs no modelo.
+  ipcMain.on('sheet:pick', (event, raw: unknown) => {
+    const sheet = browser?.sheetOf(event);
+    if (!browser || !sheet) return;
+    if (raw === null) return browser.pickSheet(sheet, null);
+    if (typeof raw === 'string' && raw.length <= 200) browser.pickSheet(sheet, raw);
+  });
+  ipcMain.on('sheet:size', (event, raw: unknown) => {
+    const sheet = browser?.sheetOf(event);
+    if (sheet && typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 10_000) sheet.setContentHeight(raw);
+  });
+
   // Painel de IA: só a própria página do painel fala por este canal.
   ipcMain.on('ai:command', (event, raw: unknown) => {
     if (!browser || !browser.ai.panel.isSender(event)) return;
@@ -465,6 +500,9 @@ app.whenReady().then(async () => {
       case 'vault:connect': return void vault.connect(cmd.server, cmd.clientId, cmd.clientSecret, cmd.password);
       case 'vault:unlock': return void vault.unlock(cmd.password);
       case 'vault:lock': return vault.lock();
+      case 'window:minimize': return win.minimize();
+      case 'window:maximize': return win.isMaximized() ? win.unmaximize() : win.maximize();
+      case 'window:close': return win.close();
       case 'vault:sync': return void vault.sync();
       case 'vault:disconnect': return vault.disconnect();
       case 'vault:lock-after': return vault.setLockAfter(cmd.minutes);

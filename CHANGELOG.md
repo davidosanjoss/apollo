@@ -4,6 +4,34 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [1.0.0] - 2026-12-06
+
+### Adicionado
+- Grupos salvos no workspace: ligue "Salvar no workspace" no grupo (janela do grupo ou botão direito no nome). Ao fechar, ele fica na barra lateral, em "Grupos salvos", e um clique reabre todas as abas no grupo, com o mesmo nome e cor. Botão direito no grupo salvo para esquecer.
+- Configurações → Aparência: tema do sistema, claro, escuro ou personalizado. O personalizado parte do claro ou do escuro e deixa escolher a cor de destaque e o tom do fundo (com as cores prontas ou qualquer outra); vale na interface, nas janelas por cima da página e nos sites que têm versão clara e escura.
+
+### Alterado
+- Visual novo, claro e limpo (inspirado no Safari), com tema escuro quando o sistema está escuro:
+  - Janela sem a barra de título do sistema. A barra de cima vai de ponta a ponta, com voltar/avançar/recarregar, o workspace e o campo de endereço no meio; à direita, as bolinhas amarela, verde e vermelha minimizam, maximizam e fecham. O espaço livre arrasta a janela.
+  - Os botões da página (permissões, Bitwarden, bloqueios, zoom, tradução, modo leitura, voz, ler depois, favorito) ficam dentro do campo de endereço. As abas ficam numa faixa embaixo.
+  - Barra lateral esquerda com os workspaces (ícone e nome) e os favoritos. O botão no canto da barra de cima recolhe a barra: só os ícones, uma linha separando workspaces de favoritos, e o nome ao passar o mouse. A barra horizontal de favoritos saiu.
+  - Pasta de favoritos aparece com as duas primeiras letras do nome (Streaming → "St"); o clique abre um menu com o que tem dentro, por cima da página.
+  - Barra da direita: os sites fixos em cima e as funcionalidades embaixo. O botão "⋯" lista todas (IA, notas, foco, busca, ler depois, histórico, downloads, memória, captura, tela dividida): clique para abrir, ou ligue o interruptor para fixar na barra.
+  - Download em andamento: um anel de progresso no canto direito da barra de cima; passe o mouse para ver o arquivo e a porcentagem, e clique para abrir a pasta. Downloads sai da barra da direita (dá para fixar pelo "⋯").
+  - Vídeo flutuante: o botão aparece em cima do próprio vídeo ao passar o mouse (como no Opera), em vez de no campo de endereço.
+  - Tela dividida: as duas páginas se juntam numa animação ao abrir, com uma alça no vão do meio.
+  - Os números de logins e de bloqueios ficam em texto ao lado da chave e do escudo, sem a bolinha.
+  - Avisos (permissão, salvar senha, modo foco, sem conexão, versão nova, modo leitura) viram cartões com ícone colorido, o começo em negrito e o botão principal por último. Localizar ganha um campo com lupa e o contador dentro; a leitura em voz alta vira um player com botões redondos.
+  - Painel de IA e notas como cartões com borda e cantos arredondados, com a página do assistente dentro. Abas dos assistentes em bloco e botões com nome (Página, Trecho, Captura, Levar para…, Nova conversa, Recarregar); em painel estreito, os menos usados ficam só no ícone.
+  - Janela da chave do Bitwarden no lugar do menu: conta e estado, "Bloquear", os logins do site com "Preencher" (e o "⋯" para copiar usuário, senha e código), cartões, endereços, códigos e gerar senha. A busca acha também os logins de outros sites, para copiar.
+  - Escudo e permissões do site em janelas no mesmo formato da chave, no lugar dos menus. Proteção: cada proteção com um interruptor (e quanto anúncios e rastreadores bloquearam nesta página), "Pausar" no canto e "Usar o padrão neste site" quando há ajuste. Permissões: Padrão, Permitir e Bloquear lado a lado em cada uma. A janela continua aberta enquanto você ajusta.
+  - Monitor de memória flutua no canto inferior direito da página, por cima dela, em vez de ocupar uma coluna: total, barra do limite e as abas, com "Hibernar".
+  - Configurações: busca na lateral, e as opções de liga/desliga viram linhas com nome, descrição e interruptor, agrupadas em cartões. A privacidade geral também vira interruptores.
+  - Downloads e histórico em folhas: tipo do arquivo, barra de progresso fina e botões com nome; no histórico, a busca com lupa e um quadradinho colorido por site. Clique fora ou Esc fecham.
+  - Novo workspace com as cores do visual e a prévia do ícone; grupo de abas com a prévia da etiqueta e as ações (nova aba no grupo, recolher, desagrupar, fechar). Bitwarden com cabeçalho (conta e estado, botão Bloquear) e rodapé (sincronização e bloqueio automático).
+  - Busca de abas e comandos (Ctrl+K) com lupa, "Esc" e um ícone em cada linha.
+  - Captura: a imagem fica no lugar da página e a barra flutua em cima, com Área, Parte visível e Página inteira; a área escolhida tem alças e mostra o tamanho.
+
 ## [0.14.0] - 2026-12-05
 
 ### Adicionado

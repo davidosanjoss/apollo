@@ -44,7 +44,7 @@ describe('leitura em voz alta', () => {
     expect(all.some((t) => t.startsWith('Parágrafo 12.'))).toBe(true);
     expect(all.join(' ')).not.toMatch(/COMPRE AGORA|Rodapé|Esportes|INVADIU/);
     expect(await ui<boolean>(`document.getElementById('speech-bar').hidden`)).toBe(false);
-    expect(await ui<string>(`document.getElementById('speech-pos').textContent`)).toMatch(/^\d+\/\d+$/);
+    expect(await ui<string>(`document.getElementById('speech-pos').textContent`)).toMatch(/^Trecho \d+ de \d+$/);
     // A UI toca o áudio e avisa quando acabou: a leitura anda sozinha.
     await app.until((x) => (x.speech?.index ?? 0) >= 2, 'andou dois trechos', 15_000);
   });

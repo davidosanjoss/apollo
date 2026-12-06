@@ -47,11 +47,12 @@ export class AiPanelView {
     return view;
   }
 
-  show(bounds: Electron.Rectangle, visible: boolean): void {
+  show(bounds: Electron.Rectangle, visible: boolean, radius = 0): void {
     if (this.win.isDestroyed()) return;
     const view = this.ensure();
     if (!this.shown) { this.win.contentView.addChildView(view); this.shown = true; }
     view.setBounds(bounds);
+    view.setBorderRadius(radius);
     view.setVisible(visible && bounds.width > 0);
   }
 

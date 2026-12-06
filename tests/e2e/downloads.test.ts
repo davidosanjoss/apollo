@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Apollo, startSite, tempProfile, waitFor, type TestSite } from './harness';
+import { Apollo, startSite, tempProfile, waitFor, type Cdp, type TestSite } from './harness';
 
 let site: TestSite;
 let app: Apollo;
+let main: Cdp;
 let profile: ReturnType<typeof tempProfile>;
 let dir: string;
 
@@ -14,7 +15,8 @@ beforeAll(async () => {
   profile = tempProfile();
   dir = path.join(profile.dir, 'Baixados');
   fs.mkdirSync(dir);
-  app = await Apollo.launch(profile.dir, { APOLLO_TEST_DOWNLOADS_DIR: dir });
+  app = await Apollo.launch(profile.dir, { APOLLO_TEST_DOWNLOADS_DIR: dir, APOLLO_TEST_HOOKS: '1' });
+  main = await app.main();
   await app.send({ type: 'tab:navigate', url: `${site.url}/page?title=Base` });
   await app.until((s) => app.activeTab(s).title === 'Base' && !app.activeTab(s).loading, 'página');
 });
@@ -34,7 +36,9 @@ describe('downloads', () => {
     expect(s.downloads[0]).toMatchObject({ filename: 'nota.pdf', total: 2048 });
     expect(fs.readFileSync(path.join(dir, 'nota.pdf')).length).toBe(2048);
     expect(app.activeTab(s).title).toBe('Base');
-    expect(await ui<boolean>(`!document.getElementById('downloads-btn').hidden`)).toBe(true);
+    // Downloads não fica fixado na barra direita por padrão; o botão de progresso só aparece enquanto baixa.
+    expect(await ui<boolean>(`document.getElementById('downloads-btn').hidden`)).toBe(true);
+    expect(await ui<boolean>(`document.getElementById('dl-pill').hidden`)).toBe(true);
   });
 
   it('mesmo nome de novo: "nota (1).pdf" (não sobrescreve)', async () => {
@@ -45,7 +49,10 @@ describe('downloads', () => {
   });
 
   it('lista na interface com status', async () => {
-    await app.ui.mouseClick('#downloads-btn');
+    // Pelo "⋯": a linha "Downloads" abre a lista.
+    await app.ui.mouseClick('#more-btn');
+    await waitFor(() => main.eval<boolean>(`globalThis.__apolloTest.browser.popover.openMenu === 'features'`), 'menu ⋯');
+    await main.eval(`globalThis.__apolloTest.browser.pickPopover({ itemId: 'downloads', action: 'open', newTab: false }); true`);
     await waitFor(() => ui<boolean>(`document.getElementById('downloads-dialog').open`), 'lista aberta');
     const rows = await ui<string[][]>(`[...document.querySelectorAll('#downloads-list li')].map((li) =>
       [li.querySelector('.name').textContent, li.querySelector('.status').textContent])`);
@@ -57,6 +64,11 @@ describe('downloads', () => {
     let s = await app.until((x) => x.downloads[0]?.filename === 'grande.bin' && x.downloads[0].received > 0, 'começou');
     const id = s.downloads[0].id;
     expect(s.downloads[0].total).toBe(1024 * 1024);
+    // Botão de progresso na barra de cima, com o nome e a porcentagem (o clique abre a pasta).
+    await waitFor(() => ui<boolean>(`!document.getElementById('dl-pill').hidden`), 'botão de progresso');
+    expect(await ui<string>(`document.getElementById('dl-name').textContent`)).toBe('grande.bin');
+    expect(await ui<string>(`document.getElementById('dl-detail').textContent`)).toMatch(/^\d+% · .* · abrir a pasta$/);
+    expect(await ui<boolean>(`document.getElementById('dl-pill').getBoundingClientRect().top < document.getElementById('toolbar').getBoundingClientRect().top`)).toBe(true);
     await waitFor(() => ui<boolean>(`!!document.querySelector('#downloads-list li[data-download-id="${id}"] progress')`), 'barra de progresso');
     await app.ui.mouseClick(`#downloads-list li[data-download-id="${id}"] button[title="Pausar"]`);
     s = await app.until((x) => x.downloads[0].state === 'paused', 'pausado');
@@ -96,7 +108,8 @@ describe('downloads', () => {
 describe('lista guardada (padrão: 7 dias)', () => {
   const restart = async () => {
     await app.quit();
-    app = await Apollo.launch(profile.dir, { APOLLO_TEST_DOWNLOADS_DIR: dir });
+    app = await Apollo.launch(profile.dir, { APOLLO_TEST_DOWNLOADS_DIR: dir, APOLLO_TEST_HOOKS: '1' });
+  main = await app.main();
   };
 
   it('a lista sobrevive ao reinício', async () => {

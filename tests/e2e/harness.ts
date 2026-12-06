@@ -294,7 +294,7 @@ export async function startSite(): Promise<TestSite> {
         </script>`, 'Formulário');
       case '/video':
         // Vídeo tocando (gerado no próprio navegador, sem arquivo nem som).
-        return html(`<canvas width="64" height="64"></canvas><video muted autoplay></video><script>
+        return html(`<canvas width="64" height="64"></canvas><video muted autoplay style="width: 480px; height: 270px"></video><script>
           const c = document.querySelector('canvas'); const ctx = c.getContext('2d');
           setInterval(() => { ctx.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); ctx.fillRect(0, 0, 64, 64); }, 50);
           document.querySelector('video').srcObject = c.captureStream(20);

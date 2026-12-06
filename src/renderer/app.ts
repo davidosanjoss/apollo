@@ -1,10 +1,11 @@
 // UI do navegador: sem privilégios. Desenha o estado que o processo principal
 // envia e devolve comandos. Toda decisão (abas, sessões, permissões) é do main.
+import { ACCENT_PRESETS, customPalette, TINT_PRESETS, type Appearance, type ThemeMode } from '../shared/appearance';
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiState, WorkspaceInfo } from '../shared/types';
-import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
+import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
 import { compareVersions } from '../shared/release-notes';
@@ -61,11 +62,19 @@ function render(): void {
     };
     return b;
   }, (b, w, i) => {
-    b.className = 'ws-btn' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '');
-    b.textContent = w.icon || w.name.trim().charAt(0).toUpperCase() || '?';
-    b.classList.toggle('has-icon', Boolean(w.icon));
+    b.className = 'ws-btn side-item' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '');
+    let mark = b.querySelector<HTMLElement>('.mark');
+    let label = b.querySelector<HTMLElement>('.label');
+    if (!mark || !label) {
+      mark = el('span', { className: 'mark' });
+      label = el('span', { className: 'label' });
+      b.replaceChildren(mark, label);
+    }
+    mark.textContent = w.icon || w.name.trim().charAt(0).toUpperCase() || '?';
+    mark.classList.toggle('has-icon', Boolean(w.icon));
+    mark.style.background = w.icon ? 'transparent' : w.color;
+    label.textContent = w.name;
     b.title = `${w.name}${w.temporary ? ' (temporário)' : ''}${i < 9 ? ` (Ctrl+${i + 1})` : ''}\nClique direito para editar`;
-    b.style.background = w.color;
   });
 
   // abas (com chips de grupo)
@@ -99,7 +108,7 @@ function render(): void {
   $('#focus-bar').hidden = !s.focus.blockedSite;
   if (s.focus.blockedSite) {
     const until = s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
-    $('#focus-text').textContent = `Modo foco: ${s.focus.blockedSite} está bloqueado${until}.`;
+    setRich($('#focus-text'), 'Modo foco:', ` ${s.focus.blockedSite} está bloqueado${until}.`);
     $('#focus-stop').textContent = s.focus.reason === 'schedule' ? 'Desligar até o fim do horário' : 'Desligar o modo foco';
   }
   const focusBtn = $('#focus-btn');
@@ -107,16 +116,12 @@ function render(): void {
   focusBtn.title = s.focus.active
     ? `Modo foco ligado${s.focus.until ? ` até ${new Date(s.focus.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`
     : 'Modo foco (bloquear sites que distraem)';
-  if (s.offlineCopy) $('#offline-text').textContent = `Sem conexão: esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`;
+  if (s.offlineCopy) setRich($('#offline-text'), 'Sem conexão:', ` esta é a cópia offline do "Ler depois", salva ${ago(s.offlineCopy.savedAt)}.`);
   if (s.reader.active) {
     const f = $<HTMLSelectElement>('#reader-font'), t = $<HTMLSelectElement>('#reader-theme');
     if (document.activeElement !== f) f.value = s.reader.style.font;
     if (document.activeElement !== t) t.value = s.reader.style.theme;
   }
-  const pipBtn = $('#pip-btn');
-  pipBtn.hidden = !s.pip.available;
-  pipBtn.classList.toggle('on', s.pip.active);
-  pipBtn.title = s.pip.active ? 'Fechar o vídeo flutuante' : 'Vídeo flutuante (picture-in-picture)';
   const zoomBtn = $('#zoom-btn');
   zoomBtn.hidden = s.zoom === 100;
   zoomBtn.textContent = `${s.zoom}%`;
@@ -131,6 +136,8 @@ function render(): void {
   renderUpdate(s);
   renderUpdateNotice(s);
   renderMemory(s);
+  applyTheme(s.settings.appearance);
+  renderAppearance(s);
   renderSettings(s);
   renderVault(s);
   renderPanels(s);
@@ -148,53 +155,12 @@ function render(): void {
 
 // ------------------------------------------------------------ monitor de memória
 
-const memoryEls = new Map<string, HTMLElement>();
-const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
-
+// O monitor em si é uma folha do processo principal (src/main/memory-sheet.ts), flutuando no canto
+// inferior direito da página; aqui só o botão da barra da direita.
 function renderMemory(s: UiState): void {
-  const panel = $('#memory-panel');
-  const m = s.memory;
-  panel.hidden = !m;
-  $('#memory-btn').classList.toggle('active', Boolean(m));
-  if (!m) return;
-
-  const over = m.limitMb > 0 && m.totalMb > m.limitMb;
-  $('#memory-total').innerHTML = '';
-  $('#memory-total').append(
-    el('strong', { textContent: fmtMb(m.totalMb), className: over ? 'over' : '' }),
-    ` no total · navegador e GPU: ${fmtMb(m.otherMb)}`,
-  );
-  const limit = $<HTMLSelectElement>('#memory-limit');
-  if (document.activeElement !== limit) limit.value = String(m.limitMb);
-
-  const wsColor = new Map(s.workspaces.map((w) => [w.id, w.color]));
-  const wsName = new Map(s.workspaces.map((w) => [w.id, w.name]));
-  reconcile($('#memory-tabs'), memoryEls, m.tabs, (t) => t.id, (t) => {
-    const li = el('li');
-    const hib = el('button', { textContent: 'Hibernar', title: 'Liberar a memória desta aba' });
-    hib.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:hibernate', tabId: t.id }); };
-    li.append(el('span', { className: 'ws-dot' }), el('span', { className: 'name' }), el('span', { className: 'tag' }),
-      el('span', { className: 'mb' }), hib);
-    li.onclick = () => send({ type: 'tab:reveal', tabId: t.id });
-    return li;
-  }, (li, t) => {
-    li.className = t.mb === null ? 'dormant' : '';
-    li.dataset.tabId = t.id;
-    li.title = `${t.title}\nWorkspace: ${wsName.get(t.workspaceId) ?? ''}`;
-    li.querySelector<HTMLElement>('.ws-dot')!.style.background = wsColor.get(t.workspaceId) ?? 'transparent';
-    li.querySelector('.name')!.textContent = t.title;
-    li.querySelector('.tag')!.textContent = t.visible ? 'na tela' : t.playing ? '♪' : t.keepAwake ? 'sempre ativa' : '';
-    li.querySelector('.mb')!.textContent = t.home ? 'página inicial' : t.mb === null ? 'hibernada' : fmtMb(t.mb);
-    li.querySelector('button')!.disabled = t.mb === null || t.visible;
-  });
+  $('#memory-btn').classList.toggle('active', Boolean(s.memory));
 }
-
-$('#memory-limit').replaceChildren(...MEMORY_LIMIT_OPTIONS_MB.map((mb) =>
-  el('option', { value: String(mb), textContent: mb === 0 ? 'Sem limite' : fmtMb(mb) })));
-$<HTMLSelectElement>('#memory-limit').onchange = (e) =>
-  send({ type: 'settings:memory-limit', mb: Number((e.target as HTMLSelectElement).value) });
 $('#memory-btn').onclick = () => send({ type: 'memory:toggle', open: !state?.memory });
-$('#memory-close').onclick = () => send({ type: 'memory:toggle', open: false });
 
 // ------------------------------------------------------------ barra de abas
 
@@ -263,9 +229,10 @@ function updateGroupChip(chip: HTMLElement, i: Extract<StripItem, { kind: 'group
   chip.style.setProperty('--group-color', g.color);
   chip.classList.toggle('collapsed', g.collapsed);
   chip.classList.toggle('unnamed', !g.name);
+  chip.classList.toggle('saved', g.saved);
   // Recolhido mostra quantas abas tem: "Faculdade (3)", ou "(3)" sem nome.
   chip.textContent = g.collapsed ? `${g.name ? `${g.name} ` : ''}(${i.count})` : g.name;
-  chip.title = `${g.name || 'Grupo'} — clique para ${g.collapsed ? 'expandir' : 'recolher'}; botão direito para opções`;
+  chip.title = `${g.name || 'Grupo'}${g.saved ? ' (salvo no workspace)' : ''} — clique para ${g.collapsed ? 'expandir' : 'recolher'}; botão direito para opções`;
 }
 
 // Arrastar e soltar abas.
@@ -394,6 +361,10 @@ function renderFullscreen(s: UiState): void {
   document.body.classList.toggle('fullscreen', s.fullscreen !== null);
   if (s.fullscreen === lastFullscreen) return;
   lastFullscreen = s.fullscreen;
+  // Regressão: ao sair da tela cheia de um vídeo, a página continuava cobrindo a janela. Coberta,
+  // a interface não desenha quadros e o ResizeObserver não avisava o espaço de volta (o main
+  // esperava o aviso para tirar a página da frente). O tamanho vai direto, medido agora.
+  sendBounds();
   // Aviso de como sair (só no F11; vídeo tem o próprio Esc). A página fica por cima do HTML,
   // então o aviso aparece na faixa da interface por 2,5 s.
   const hint = $('#fullscreen-hint');
@@ -428,15 +399,40 @@ function renderDownloads(s: UiState): void {
   }
   knownDownloads = ids;
   if (downloadsDialog.open) renderDownloadList(s);
+  renderDownloadPill(running, p);
 }
 
+/** Botão de progresso na barra de cima (só enquanto baixa); o clique abre a pasta. */
+let pillDownload: string | null = null;
+function renderDownloadPill(running: UiState['downloads'], p: number): void {
+  const pill = $('#dl-pill');
+  pill.hidden = running.length === 0;
+  document.body.classList.toggle('downloading', running.length > 0);
+  if (!running.length) { pillDownload = null; return; }
+  const first = running[0];
+  pillDownload = first.id;
+  const pct = running.some((d) => d.total > 0) ? Math.round(p * 100) : null;
+  $('#dl-name').textContent = running.length > 1 ? `${running.length} downloads` : first.filename;
+  const detail = running.length > 1 ? `${pct ?? '…'}%` : `${pct !== null ? `${pct}% · ` : ''}${downloadStatus(first)}`;
+  $('#dl-detail').textContent = `${detail} · abrir a pasta`;
+  $('#dl-ring').style.strokeDashoffset = String(100 - (pct ?? 0));
+  pill.setAttribute('aria-label', `Download: ${$('#dl-name').textContent}, ${detail}. Clique para abrir a pasta`);
+}
+$('#dl-pill').onclick = () => { if (pillDownload) send({ type: 'download:action', downloadId: pillDownload, action: 'folder' }); };
+
+const fileExt = (name: string) => {
+  const m = /\.([a-z0-9]{1,6})$/i.exec(name);
+  return m ? m[1].slice(0, 4).toUpperCase() : 'ARQ';
+};
 function renderDownloadList(s: UiState): void {
   const act = (id: string, action: DownloadAction) => () => send({ type: 'download:action', downloadId: id, action });
   const button = (label: string, title: string, onclick: () => void) => {
-    const b = el('button', { type: 'button', className: 'icon-btn', textContent: label, title });
+    const b = el('button', { type: 'button', className: 'soft', textContent: label, title });
     b.onclick = onclick;
     return b;
   };
+  const withPath = s.downloads.find((d) => d.state === 'completed');
+  ($<HTMLButtonElement>('#downloads-folder')).hidden = !withPath;
   if (!s.downloads.length) {
     $('#downloads-list').replaceChildren(el('li', { className: 'empty', textContent: 'Nenhum download recente.' }));
     return;
@@ -445,27 +441,44 @@ function renderDownloadList(s: UiState): void {
     const li = el('li');
     li.dataset.downloadId = d.id;
     const done = d.state === 'completed';
+    const running = d.state === 'progressing' || d.state === 'paused';
     const name = el('span', { className: `name${done ? ' done' : ''}`, textContent: d.filename, title: d.url });
     if (done) name.onclick = act(d.id, 'open');
     const day = dayLabel(d.startedAt, Date.now());
     const status = el('span', { className: `status${d.state === 'interrupted' ? ' failed' : ''}`,
       textContent: day === 'Hoje' ? downloadStatus(d) : `${downloadStatus(d)} · ${day}` });
-    const actions = el('span', { className: 'actions' });
-    if (d.state === 'progressing') actions.append(button('⏸', 'Pausar', act(d.id, 'pause')));
-    if (d.state === 'paused') actions.append(button('▶', 'Retomar', act(d.id, 'resume')));
-    if (d.state === 'progressing' || d.state === 'paused') actions.append(button('✕', 'Cancelar', act(d.id, 'cancel')));
-    if (done) actions.append(button('📂', 'Mostrar na pasta', act(d.id, 'show')));
-    if (!(d.state === 'progressing' || d.state === 'paused')) actions.append(button('🗑', 'Tirar da lista', act(d.id, 'remove')));
-    li.append(name, actions, status);
+    const info = el('span', { className: 'info' });
+    info.append(name);
     const f = downloadFraction(d);
-    if ((d.state === 'progressing' || d.state === 'paused') && f !== null) {
+    if (running && f !== null) {
       const bar = el('progress');
       bar.max = 1;
       bar.value = f;
-      li.append(bar);
+      info.append(bar);
     }
+    info.append(status);
+    const actions = el('span', { className: 'actions' });
+    if (d.state === 'progressing') actions.append(button('Pausar', 'Pausar', act(d.id, 'pause')));
+    if (d.state === 'paused') actions.append(button('Retomar', 'Retomar', act(d.id, 'resume')));
+    if (running) actions.append(button('Cancelar', 'Cancelar', act(d.id, 'cancel')));
+    if (done) actions.append(button('Mostrar na pasta', 'Mostrar na pasta', act(d.id, 'show')));
+    if (!running) {
+      const rm = el('button', { type: 'button', className: 'icon-btn', title: 'Tirar da lista' });
+      rm.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      rm.onclick = act(d.id, 'remove');
+      actions.append(rm);
+    }
+    li.append(el('span', { className: 'ext', textContent: fileExt(d.filename) }), info, actions);
     return li;
   }));
+}
+$('#downloads-folder').onclick = () => {
+  const d = state?.downloads.find((x) => x.state === 'completed');
+  if (d) send({ type: 'download:action', downloadId: d.id, action: 'folder' });
+};
+// Listas em folha (downloads, histórico): sem botão "Fechar"; Esc ou clique fora fecham.
+for (const d of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
+  d.addEventListener('mousedown', (e) => { if (e.target === d) d.close(); });
 }
 
 $('#downloads-btn').onclick = () => {
@@ -584,7 +597,6 @@ function bookmarkCurrent(): void {
 
 $('#bookmark-btn').onclick = bookmarkCurrent;
 $('#zoom-btn').onclick = () => send({ type: 'zoom:set', dir: 'reset' });
-$('#pip-btn').onclick = () => send({ type: 'tab:pip' });
 $('#reader-btn').onclick = () => send({ type: 'reader:toggle' });
 
 // --- leitura em voz alta: o áudio de cada trecho chega pronto do main e toca aqui (Web Audio).
@@ -639,10 +651,11 @@ function renderSpeech(s: UiState): void {
     : sp.status === 'loading' && sp.index === 0 ? `Preparando a voz ${sp.voice}…`
     : sp.sentence;
   text.title = sp.title;
-  $('#speech-pos').textContent = `${sp.index + 1}/${sp.total}`;
+  $('#speech-title').textContent = `Lendo: ${sp.title}`;
+  $('#speech-pos').textContent = `Trecho ${sp.index + 1} de ${sp.total}`;
   const play = $('#speech-play');
   const paused = sp.status === 'paused' || sp.status === 'error';
-  play.textContent = paused ? '▶' : '⏸';
+  play.classList.toggle('paused', paused);
   play.title = sp.status === 'error' ? 'Tentar de novo' : paused ? 'Continuar' : 'Pausar';
   ($('#speech-prev') as HTMLButtonElement).disabled = sp.index === 0;
   ($('#speech-next') as HTMLButtonElement).disabled = sp.index >= sp.total - 1;
@@ -662,9 +675,9 @@ $('#reader-exit').onclick = () => send({ type: 'reader:toggle' });
 $('#offline-retry').onclick = () => send({ type: 'tab:reload' });
 $('#focus-allow').onclick = () => send({ type: 'focus:allow' });
 $('#focus-stop').onclick = () => send({ type: 'focus:stop' });
-$('#focus-btn').onclick = (e) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  send({ type: 'focus:menu', x: r.left, y: r.bottom });
+$('#focus-btn').onclick = () => {
+  const r = railAnchor($('#focus-btn')).getBoundingClientRect();
+  send({ type: 'focus:menu', x: r.left, y: r.top });
 };
 const readerStyle = (patch: Partial<ReaderStyle>) => { if (state) send({ type: 'reader:style', style: { ...state.reader.style, ...patch } }); };
 $('#reader-smaller').onclick = () => state && readerStyle({ size: nextReaderSize(state.reader.style.size, -1) });
@@ -751,6 +764,31 @@ const openBm = (b: BookmarkInfo, e: MouseEvent) => send({ type: 'bookmark:open',
 // --- barra de favoritos
 
 let barKey = '';
+/** Duas primeiras letras de uma pasta (Streaming → St). */
+const folderMark = (title: string) => { const t = [...title.trim()]; return t.length ? (t[0].toUpperCase() + (t[1] ?? '')) : '··'; };
+// ------------------------------------------------------------ grupos salvos (barra lateral)
+
+let savedKey = '';
+function renderSavedGroups(s: UiState): void {
+  const key = JSON.stringify(s.savedGroups);
+  if (key === savedKey) return;
+  savedKey = key;
+  $('#saved-groups').hidden = !s.savedGroups.length;
+  $('#saved-group-items').replaceChildren(...s.savedGroups.map((g) => {
+    const name = g.name || 'Grupo sem nome';
+    const tabs = g.count === 1 ? '1 aba' : `${g.count} abas`;
+    const btn = el('button', { type: 'button', className: `sg side-item${g.open ? ' open' : ''}`,
+      title: g.open ? `${name} — aberto (clique para ir até ele)` : `${name} — ${tabs} (clique para abrir todas)` });
+    btn.dataset.savedId = g.id;
+    const mark = el('span', { className: 'mark', textContent: folderMark(name) });
+    mark.style.background = g.color;
+    btn.append(mark, el('span', { className: 'label', textContent: name }), el('span', { className: 'count', textContent: g.open ? 'aberto' : String(g.count) }));
+    btn.onclick = () => send({ type: 'saved-group:open', savedId: g.id });
+    btn.oncontextmenu = (e) => { e.preventDefault(); send({ type: 'saved-group:menu', savedId: g.id, x: e.clientX, y: e.clientY }); };
+    return btn;
+  }));
+}
+
 function renderBookmarkBar(s: UiState): void {
   const bar = $('#bookmark-bar');
   bar.hidden = !s.settings.bookmarkBar;
@@ -761,51 +799,44 @@ function renderBookmarkBar(s: UiState): void {
   const roots = childrenOf(s.bookmarks, null);
   const items = $('#bookmark-items');
   if (!roots.length) {
-    items.replaceChildren(el('span', { className: 'empty', textContent: 'Seus favoritos aparecem aqui — clique na ☆ da barra de endereço, ou com o botão direito crie pastas.' }));
+    items.replaceChildren(el('span', { className: 'empty', textContent: 'Seus favoritos aparecem aqui — clique na ☆ do campo de endereço.' }));
   } else {
     items.replaceChildren(...roots.map((b) => {
-      const btn = el('button', { type: 'button', className: 'bm', title: b.folder ? b.title : `${b.title}\n${b.url}` });
+      const name = b.title || readableUrl(b.url);
+      const btn = el('button', { type: 'button', className: 'bm side-item', title: b.folder ? `Pasta ${name}` : `${name}\n${b.url}` });
       btn.dataset.bookmarkId = b.id;
-      btn.append(bookmarkIcon(b, 'i'), el('span', { className: 't', textContent: b.title || readableUrl(b.url) }));
+      const icon = b.folder ? el('span', { className: 'mark folder', textContent: folderMark(name) }) : bookmarkIcon(b, 'mark');
+      btn.append(icon, el('span', { className: 't label', textContent: name }));
       if (b.folder) {
-        btn.onclick = () => {
-          const r = btn.getBoundingClientRect();
-          send({ type: 'bookmark:menu', folderId: b.id, x: r.left, y: r.bottom });
-        };
+        btn.append(el('span', { className: 'more', textContent: '›' }));
+        btn.onclick = () => openFolderMenu(b.id, btn);
       } else {
         btn.onclick = (e) => openBm(b, e);
         btn.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); openBm(b, e); } };
       }
       btn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); send({ type: 'bookmark:context', bookmarkId: b.id, x: e.clientX, y: e.clientY }); };
-      makeDraggable(btn, b, btn, true);
+      makeDraggable(btn, b, btn, false);
       return btn;
     }));
   }
-  requestAnimationFrame(fitBookmarkBar);
 }
 
-/** O que não cabe na barra vai para o menu "»". */
-function fitBookmarkBar(): void {
-  const items = $('#bookmark-items');
-  const more = $<HTMLButtonElement>('#bookmark-more');
-  const buttons = [...items.querySelectorAll<HTMLElement>('.bm')];
-  for (const b of buttons) b.hidden = false;
-  more.hidden = true;
-  const limit = items.getBoundingClientRect().right;
-  const first = buttons.findIndex((b) => b.getBoundingClientRect().right > limit + 1);
-  if (first < 0) return;
-  more.hidden = false;
-  const limit2 = items.getBoundingClientRect().right; // com o "»" visível, sobra menos espaço
-  let cut = buttons.findIndex((b) => b.getBoundingClientRect().right > limit2 + 1);
-  if (cut < 0) cut = first;
-  buttons.slice(cut).forEach((b) => { b.hidden = true; });
-  more.dataset.from = String(cut);
+/** Conteúdo de uma pasta num menu por cima da página, ao lado da barra lateral. */
+function openFolderMenu(folderId: string, anchor: HTMLElement): void {
+  if (!state) return;
+  const folder = state.bookmarks.find((x) => x.id === folderId);
+  if (!folder) return;
+  const r = anchor.getBoundingClientRect();
+  const side = $('#sidebar').getBoundingClientRect();
+  send({ type: 'popover:show', menuId: `folder:${folderId}`, x: Math.round(side.right + 8), y: Math.max(0, Math.round(r.top - 8)), side: 'right', align: 'top',
+    title: folder.title || 'Pasta', items: childrenOf(state.bookmarks, folderId).map((c) => {
+      const name = c.title || readableUrl(c.url);
+      return { id: c.id, label: c.folder ? `${name} ›` : name, tooltip: c.folder ? `Pasta ${name}` : c.url,
+        icon: c.folder ? { kind: 'mark' as const, text: folderMark(name), color: '#8A8B91' }
+          : c.favicon && /^(https?:|data:image\/)/i.test(c.favicon) ? { kind: 'img' as const, src: c.favicon } : { kind: 'mark' as const, text: initial(c), color: '#8A8B91' } };
+    }) });
 }
-new ResizeObserver(() => fitBookmarkBar()).observe($('#bookmark-items'));
-$('#bookmark-more').onclick = () => {
-  const r = $('#bookmark-more').getBoundingClientRect();
-  send({ type: 'bookmark:menu', folderId: null, x: r.left, y: r.bottom, from: Number($('#bookmark-more').dataset.from ?? 0) });
-};
+
 $('#bookmark-bar').addEventListener('contextmenu', (e) => {
   e.preventDefault();
   send({ type: 'bookmark:context', bookmarkId: null, x: e.clientX, y: e.clientY });
@@ -878,10 +909,10 @@ function renderBookmarks(s: UiState): void {
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
   const btn = $<HTMLButtonElement>('#bookmark-btn');
   btn.hidden = !tab || isHomeUrl(tab.url) || !/^(https?|file):/i.test(tab.url);
-  btn.textContent = s.activeBookmarkId ? '★' : '☆';
   btn.classList.toggle('on', Boolean(s.activeBookmarkId));
   btn.title = s.activeBookmarkId ? 'Editar o favorito (Ctrl+D)' : 'Adicionar aos favoritos (Ctrl+D)';
   if (bookmarkPending && s.activeBookmarkId) { bookmarkPending = false; openBookmarkDialog(s.activeBookmarkId); }
+  renderSavedGroups(s);
   renderBookmarkBar(s);
   if (managerDialog.open) renderBookmarkManager(s);
 
@@ -931,7 +962,7 @@ function renderImport(s: UiState): void {
   const r = s.importResult;
   const out = $('#import-result');
   out.className = r ? (r.error ? 'fail' : 'ok') : 'hint';
-  out.textContent = !r ? '' : r.error ? r.error : `${r.count} favoritos importados do ${r.label}: estão na pasta "Importados do ${r.label}" na barra de favoritos.`;
+  out.textContent = !r ? '' : r.error ? r.error : `${r.count} favoritos importados do ${r.label}: estão na pasta "Importados do ${r.label}" da barra lateral.`;
 }
 
 // ------------------------------------------------------------ histórico (janela)
@@ -961,10 +992,13 @@ function renderHistory(s: UiState): void {
     if (d !== day) { day = d; nodes.push(el('li', { className: 'day', textContent: d })); }
     const li = el('li', { className: 'entry', title: h.url });
     li.dataset.url = h.url;
-    const del = el('button', { type: 'button', className: 'icon-btn', textContent: '✕', title: 'Apagar do histórico' });
+    const del = el('button', { type: 'button', className: 'icon-btn', title: 'Apagar do histórico' });
+    del.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    const mark = el('span', { className: 'fav' });
+    mark.style.background = siteColor(hostOf(h.url));
     del.onclick = (e) => { e.stopPropagation(); send({ type: 'history:delete', url: h.url }); };
     li.append(el('span', { className: 'time', textContent: new Date(h.lastVisit).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }),
-      el('span', { className: 't', textContent: h.title || readableUrl(h.url) }),
+      mark, el('span', { className: 't', textContent: h.title || readableUrl(h.url) }),
       el('span', { className: 'h', textContent: hostOf(h.url) }), del);
     li.onclick = (e) => {
       send(onHome && !(e.ctrlKey || e.metaKey) ? { type: 'tab:navigate', url: h.url } : { type: 'tab:new', url: h.url });
@@ -977,6 +1011,13 @@ function renderHistory(s: UiState): void {
 }
 
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+/** Cor fixa por site (o quadradinho do histórico, como no visual): a mesma para o mesmo endereço. */
+const SITE_COLORS = ['#E0742B', '#C9453A', '#D9A520', '#2E9E5B', '#2F6FEB', '#7C5CE0', '#1F9AA8', '#B84C8E'];
+function siteColor(host: string): string {
+  let h = 0;
+  for (const c of host) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return SITE_COLORS[h % SITE_COLORS.length];
+}
 historyQ.addEventListener('input', () => send({ type: 'history:view', open: true, query: historyQ.value.slice(0, 500) }));
 historyDialog.addEventListener('close', () => { send({ type: 'history:view', open: false, query: '' }); $('#history-btn').classList.remove('on'); });
 $('#history-btn').onclick = () => (historyDialog.open ? historyDialog.close() : openHistory());
@@ -995,6 +1036,11 @@ $('#history-clear-all').onclick = () => {
   send({ type: 'history:view', open: true, query: historyQ.value });
 };
 
+/** Texto de aviso no formato do visual: começo em negrito, resto apagado (sempre como texto, nunca HTML). */
+function setRich(target: HTMLElement, strong: string, rest: string): void {
+  target.replaceChildren(el('strong', { textContent: strong }), el('span', { className: 'muted', textContent: rest }));
+}
+
 function renderPermissionPrompt(s: UiState): void {
   const bar = $('#permission-bar');
   const p = s.permissionPrompt;
@@ -1003,7 +1049,7 @@ function renderPermissionPrompt(s: UiState): void {
   bar.dataset.promptId = p.id;
   const host = new URL(p.origin).host;
   const where = p.panelId ? ' (painel)' : '';
-  $('#permission-text').textContent = `${host}${where} quer usar: ${p.kinds.map((k) => PERMISSION_LABELS[k]).join(', ')}`;
+  setRich($('#permission-text'), `${host}${where}`, ` quer usar: ${p.kinds.map((k) => PERMISSION_LABELS[k]).join(', ')}`);
 }
 
 /** Select de 3 estados: herdar (mostrando o valor herdado) / bloquear / permitir. */
@@ -1033,7 +1079,7 @@ function renderSiteBar(s: UiState): void {
   const vs = s.vaultSite;
   key.hidden = !vs;
   if (vs) {
-    key.className = `icon-btn ${vs.status}${vs.count ? ' has-logins' : ''}`;
+    key.className = `field-btn ${vs.status}${vs.count ? ' has-logins' : ''}`;
     key.title = vs.status === 'locked' ? 'Bitwarden bloqueado — clique para desbloquear'
       : vs.count ? `${vs.count} login(s) para este site (Ctrl+Shift+L preenche)` : 'Nenhum login salvo para este site';
     const kc = $('#key-count');
@@ -1045,7 +1091,7 @@ function renderSiteBar(s: UiState): void {
   const shield = $('#shield-btn');
   shield.hidden = !p;
   if (p) {
-    shield.className = `icon-btn ${shieldState(p)}`;
+    shield.className = `field-btn ${shieldState(p)}`;
     shield.title = `Proteção em ${p.site}: ${p.tabPaused ? 'pausada nesta aba'
       : `anúncios ${p.toggles.ads ? 'bloqueados' : 'liberados'}, rastreadores ${p.toggles.trackers ? 'bloqueados' : 'liberados'}`}`;
   }
@@ -1136,9 +1182,9 @@ function renderUpdate(s: UiState): void {
   primary.hidden = u.stage === 'downloading' || u.stage === 'error';
   primary.disabled = false;
   if (u.stage === 'downloading') {
-    $('#update-text').textContent = `Baixando atualização… ${u.percent}%`;
+    setRich($('#update-text'), 'Baixando atualização…', ` ${u.percent}%`);
   } else if (u.stage === 'downloaded') {
-    $('#update-text').textContent = `Apollo ${u.version} pronto. Suas abas serão restauradas.`;
+    setRich($('#update-text'), `Apollo ${u.version}`, ' está pronto. Suas abas serão restauradas.');
     primary.textContent = 'Reiniciar agora';
     primary.dataset.action = 'install';
   } else {
@@ -1174,7 +1220,28 @@ const WS_ICONS = ['🏠', '💼', '🎓', '🏦', '💻', '🎮', '🛒', '✈�
 const wsIconInput = $<HTMLInputElement>('#ws-icon');
 function markIcon(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#ws-icon-grid button')) b.classList.toggle('selected', b.textContent === wsIconInput.value);
+  renderWsPreview();
 }
+// Cores do visual (e o seletor do sistema para qualquer outra).
+const WS_COLORS: [string, string][] = [['azul', '#2f6feb'], ['verde', '#2e9e5b'], ['laranja', '#e0742b'], ['roxo', '#7c5ce0'], ['vermelho', '#c9453a'], ['cinza', '#8a8b91']];
+const wsColorInput = $<HTMLInputElement>('#ws-color');
+function renderWsPreview(): void {
+  const color = wsColorInput.value.toLowerCase();
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#ws-swatches button')) b.classList.toggle('selected', b.dataset.color === color);
+  const p = $('#ws-preview');
+  p.style.background = color;
+  p.textContent = wsIconInput.value || ($<HTMLInputElement>('#ws-name').value.trim()[0] ?? '?').toUpperCase();
+}
+$('#ws-swatches').replaceChildren(...WS_COLORS.map(([name, hex]) => {
+  const b = el('button', { type: 'button', className: 'swatch', title: name });
+  b.setAttribute('aria-label', `Cor ${name}`);
+  b.dataset.color = hex;
+  b.style.background = hex;
+  b.onclick = () => { wsColorInput.value = hex; renderWsPreview(); };
+  return b;
+}));
+wsColorInput.addEventListener('input', renderWsPreview);
+$('#ws-name').addEventListener('input', renderWsPreview);
 $('#ws-icon-grid').replaceChildren(...WS_ICONS.map((icon) => {
   const b = el('button', { type: 'button', textContent: icon, title: icon });
   b.setAttribute('role', 'radio');
@@ -1193,7 +1260,7 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   editing = ws;
   $('#ws-dialog-title').textContent = ws ? 'Editar workspace' : 'Novo workspace';
   $<HTMLInputElement>('#ws-name').value = ws?.name ?? '';
-  $<HTMLInputElement>('#ws-color').value = ws?.color ?? '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+  $<HTMLInputElement>('#ws-color').value = ws?.color ?? WS_COLORS[Math.floor(Math.random() * WS_COLORS.length)][1];
   $<HTMLInputElement>('#ws-home').value = ws && !isHomeUrl(ws.home) ? ws.home : '';
   wsIconInput.value = ws?.icon ?? '';
   markIcon();
@@ -1334,6 +1401,8 @@ const captureSel = $('#capture-sel');
 /** Recorte em pixels da imagem (null = imagem inteira). */
 let captureRect: CaptureRect | null = null;
 
+/** "Área" (arrastar para recortar) ou "Parte visível": as duas usam a mesma captura da parte visível. */
+let captureArea = true;
 function clearCaptureSelection(): void {
   captureRect = null;
   captureSel.hidden = true;
@@ -1346,18 +1415,28 @@ function renderCapture(s: UiState): void {
     if (captureImg.getAttribute('src')) { captureImg.removeAttribute('src'); clearCaptureSelection(); }
     return;
   }
+  const shown = c.mode === 'full' ? 'full' : captureArea ? 'area' : 'visible';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
-    b.classList.toggle('on', b.dataset.mode === c.mode);
+    b.classList.toggle('on', b.dataset.mode === shown);
+    b.setAttribute('aria-checked', String(b.dataset.mode === shown));
     b.disabled = c.busy;
   }
   $('#capture-busy').hidden = !c.busy;
-  $('#capture-notice').textContent = c.notice ?? (c.width ? `${c.width} × ${c.height} pixels` : '');
+  $('#capture-notice').textContent = c.notice ?? (shown === 'area' && !captureRect && c.width ? 'Arraste na página para escolher a área.' : '');
   $('#capture-show').hidden = !c.savedPath;
   const ready = !c.busy && c.width > 0;
   for (const id of ['#capture-copy', '#capture-save', '#capture-ai']) $<HTMLButtonElement>(id).disabled = !ready;
-  $('#capture-ai').textContent = captureRect ? 'Perguntar à IA (recorte)' : 'Perguntar à IA';
+  $('#capture-ai .lbl').textContent = 'Perguntar à IA';
+  $('#capture-ai').title = captureRect ? 'Mandar a área escolhida para o painel de IA' : 'Mandar a captura para o painel de IA';
   if (!captureDialog.open) {
     for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    // A captura fica exatamente no lugar da página (a interface continua em volta, como no visual).
+    const r = $('#views').getBoundingClientRect();
+    Object.assign($('#capture-stage').style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    captureImg.style.width = `${r.width}px`;
+    const mid = `${r.left + r.width / 2}px`;
+    Object.assign($('.capture-bar').style, { top: `${r.top + 24}px`, left: mid });
+    Object.assign($('.capture-note').style, { top: `${r.top + 80}px`, left: mid });
     captureDialog.showModal();
   }
 }
@@ -1385,19 +1464,27 @@ $('#capture-inner').addEventListener('pointermove', (e) => {
   captureSel.hidden = false;
   const k = captureImg.naturalWidth / captureImg.getBoundingClientRect().width;
   captureRect = { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(w * k), height: Math.round(h * k) };
+  $('#capture-size').textContent = `${captureRect.width} × ${captureRect.height}`;
+  captureArea = true;
 });
 const endCaptureDrag = () => { captureDrag = null; if (state) renderCapture(state); };
 $('#capture-inner').addEventListener('pointerup', endCaptureDrag);
 $('#capture-inner').addEventListener('pointercancel', endCaptureDrag);
 for (const b of document.querySelectorAll<HTMLButtonElement>('#capture-dialog .seg button')) {
-  b.onclick = () => { clearCaptureSelection(); send({ type: 'capture:mode', mode: b.dataset.mode as 'visible' | 'full' }); };
+  b.onclick = () => {
+    clearCaptureSelection();
+    captureArea = b.dataset.mode === 'area';
+    const mode = b.dataset.mode === 'full' ? 'full' : 'visible';
+    if (state?.capture?.mode === mode) renderCapture(state);
+    else send({ type: 'capture:mode', mode });
+  };
 }
 $('#capture-copy').onclick = () => send({ type: 'capture:copy', rect: captureRect });
 $('#capture-save').onclick = () => send({ type: 'capture:save', rect: captureRect });
 $('#capture-ai').onclick = () => send({ type: 'capture:ai', rect: captureRect });
 $('#capture-show').onclick = () => send({ type: 'capture:show-file' });
 $('#capture-close').onclick = () => captureDialog.close();
-captureDialog.addEventListener('close', () => { if (state?.capture) send({ type: 'capture:close' }); });
+captureDialog.addEventListener('close', () => { captureArea = true; if (state?.capture) send({ type: 'capture:close' }); });
 
 // ------------------------------------------------------------ IA (configurações: chaves de API)
 
@@ -1566,12 +1653,106 @@ $('#ws-delete').onclick = () => {
 // ------------------------------------------------------------ configurações
 
 const settingsPage = $('#settings-page');
-type SettingsSection = 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
-const SETTINGS_SECTIONS: SettingsSection[] = ['privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
+type SettingsSection = 'appearance' | 'privacy' | 'dns' | 'history' | 'downloads' | 'bookmarks' | 'media' | 'gestures' | 'focus' | 'languages' | 'sync' | 'vault' | 'ai' | 'modules' | 'about';
+const SETTINGS_SECTIONS: SettingsSection[] = ['appearance', 'privacy', 'dns', 'history', 'downloads', 'bookmarks', 'media', 'gestures', 'focus', 'languages', 'sync', 'vault', 'ai', 'modules', 'about'];
 let settingsSection: SettingsSection = 'privacy';
 /** Aba ativa quando a página abriu: trocar de aba fecha as configurações. */
 let settingsTabId: string | null = null;
 const settingsOpen = () => !settingsPage.hidden;
+
+// ------------------------------------------------------------ aparência (tema)
+
+const THEME_MODES: { id: ThemeMode; label: string }[] = [
+  { id: 'system', label: 'Sistema' }, { id: 'light', label: 'Claro' }, { id: 'dark', label: 'Escuro' }, { id: 'custom', label: 'Personalizado' },
+];
+let appliedPalette = '';
+/** Cores do tema personalizado direto no :root da interface (o claro/escuro vem do Electron). */
+function applyTheme(a: Appearance): void {
+  const p = customPalette(a);
+  const key = JSON.stringify(p);
+  if (key === appliedPalette) return;
+  const root = document.documentElement.style;
+  for (const k of Object.keys(JSON.parse(appliedPalette || '{}') ?? {})) root.removeProperty(k);
+  for (const [k, v] of Object.entries(p ?? {})) root.setProperty(k, v);
+  appliedPalette = key;
+}
+
+/** Miniatura do tema: barra lateral, barra de cima e um botão na cor de destaque. */
+function themeThumb(mode: ThemeMode, a: Appearance): HTMLElement {
+  const light = { bg: '#f4f4f2', side: '#ededea', panel: '#fbfbfa', page: '#ffffff', accent: '#2f6feb', line: '#e2e2df' };
+  const dark = { bg: '#1b1c1f', side: '#202125', panel: '#26272b', page: '#1e1f22', accent: '#4c86f5', line: '#3a3b41' };
+  const custom = customPalette({ ...a, theme: 'custom' })!;
+  const pal = (m: ThemeMode) => (m === 'light' ? light : m === 'dark' ? dark
+    : { bg: custom['--bg'], side: custom['--side'], panel: custom['--panel'], page: custom['--page'], accent: custom['--accent'], line: custom['--line'] });
+  const half = (m: ThemeMode) => {
+    const c = pal(m);
+    const w = el('span', { className: 'thumb-win' });
+    w.style.background = c.bg;
+    w.style.borderColor = c.line;
+    const side = el('span', { className: 'thumb-side' }); side.style.background = c.side;
+    const top = el('span', { className: 'thumb-top' }); top.style.background = c.panel;
+    const page = el('span', { className: 'thumb-page' }); page.style.background = c.page;
+    const dot = el('span', { className: 'thumb-dot' }); dot.style.background = c.accent;
+    page.append(dot);
+    w.append(side, top, page);
+    return w;
+  };
+  const box = el('span', { className: 'thumb' });
+  if (mode === 'system') {
+    const l = half('light'), d = half('dark');
+    l.classList.add('left'); d.classList.add('right');
+    box.append(l, d);
+  } else box.append(half(mode));
+  return box;
+}
+
+let themeKey = '';
+function renderAppearance(s: UiState): void {
+  const a = s.settings.appearance;
+  const key = JSON.stringify(a);
+  if (key === themeKey) return;
+  themeKey = key;
+  $('#theme-modes').replaceChildren(...THEME_MODES.map(({ id, label }) => {
+    const b = el('button', { type: 'button', className: `theme-card${a.theme === id ? ' on' : ''}` });
+    b.dataset.theme = id;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(a.theme === id));
+    b.append(themeThumb(id, a), el('span', { className: 'theme-name', textContent: label }));
+    b.onclick = () => setAppearance({ ...a, theme: id });
+    return b;
+  }));
+  $('#theme-custom').hidden = a.theme !== 'custom';
+  for (const b of document.querySelectorAll<HTMLElement>('#theme-base button')) {
+    const on = b.dataset.base === a.custom.base;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  const swatches = (host: string, presets: readonly string[], value: string, set: (c: string) => Appearance) => {
+    const items: HTMLElement[] = presets.map((c) => {
+      const sw = el('button', { type: 'button', className: `theme-sw${c === value ? ' on' : ''}`, title: c });
+      sw.style.background = c;
+      sw.dataset.color = c;
+      sw.onclick = () => setAppearance(set(c));
+      return sw;
+    });
+    // Qualquer outra cor: o seletor do sistema.
+    const pick = el('input', { type: 'color', className: `theme-pick${presets.includes(value) ? '' : ' on'}`, title: 'Outra cor', value });
+    pick.onchange = () => setAppearance(set(pick.value));
+    $(host).replaceChildren(...items, pick);
+  };
+  swatches('#theme-accent', ACCENT_PRESETS, a.custom.accent, (c) => ({ ...a, custom: { ...a.custom, accent: c } }));
+  swatches('#theme-tint', TINT_PRESETS, a.custom.tint, (c) => ({ ...a, custom: { ...a.custom, tint: c } }));
+}
+for (const b of document.querySelectorAll<HTMLElement>('#theme-base button')) {
+  b.onclick = () => {
+    const a = state?.settings.appearance;
+    if (a) setAppearance({ ...a, custom: { ...a.custom, base: b.dataset.base === 'dark' ? 'dark' : 'light' } });
+  };
+}
+function setAppearance(a: Appearance): void {
+  applyTheme(a); // na hora, sem esperar o estado voltar
+  send({ type: 'settings:appearance', appearance: a });
+}
 
 function showSettingsSection(section: SettingsSection): void {
   settingsSection = section;
@@ -1790,19 +1971,84 @@ function renderSettings(s: UiState): void {
     : t.status === 'fail' ? `Falhou: ${t.error}` : `Em uso: ${s.settings.dns.mode === 'off' ? 'DNS do sistema' : s.settings.dns.provider ?? ''}`;
 
   $('#global-privacy').replaceChildren(...(Object.keys(PRIVACY_LABELS) as PrivacyFeature[]).map((feature) => {
-    const label = el('label', { textContent: PRIVACY_LABELS[feature] });
-    const select = el('select');
     const value = s.settings.privacy[feature];
-    for (const [v, text] of [['', 'Padrão do Apollo (ligado)'], ['1', 'Ligado'], ['0', 'Desligado']]) {
-      select.appendChild(el('option', { value: v, textContent: text, selected: (value === null ? '' : value ? '1' : '0') === v }));
-    }
-    select.onchange = () => send({ type: 'privacy:set', scope: 'global', feature, enabled: select.value === '' ? null : select.value === '1' });
-    label.appendChild(select);
-    return label;
+    const input = el('input', { type: 'checkbox', checked: value ?? feature !== 'clearOnClose' });
+    input.dataset.feature = feature;
+    input.setAttribute('role', 'switch');
+    input.onchange = () => send({ type: 'privacy:set', scope: 'global', feature, enabled: input.checked });
+    return settingRow(PRIVACY_LABELS[feature], PRIVACY_DESCRIPTIONS[feature], input);
   }));
 }
 
 $('#settings-btn').onclick = () => (settingsOpen() ? closeSettings() : openSettings());
+
+const PRIVACY_DESCRIPTIONS: Record<PrivacyFeature, string> = {
+  ads: 'Listas de bloqueio atualizadas sozinhas, com filtros que escondem os espaços vazios.',
+  trackers: 'Scripts e pixels que seguem você de site em site.',
+  thirdPartyCookies: 'Sites da mesma empresa contam como um só.',
+  urlCleaning: 'Tira parâmetros como utm_ e fbclid dos links.',
+  httpsOnly: 'Endereços http:// abrem pela versão segura; sem ela, aparece um aviso.',
+  fingerprinting: 'Esconde detalhes do computador que identificam você sem cookies.',
+  clearOnClose: 'Cookies e cache dos sites somem quando a última aba deles fecha.',
+};
+
+/** Linha das configurações no visual novo: nome e descrição à esquerda, interruptor à direita. */
+function settingRow(name: string | Node[], desc: string | Node[] | null, input: HTMLInputElement): HTMLLabelElement {
+  const row = el('label', { className: 'set-row' });
+  const txt = el('span', { className: 'txt' });
+  const n = el('span', { className: 'name' });
+  if (typeof name === 'string') n.textContent = name; else n.append(...name);
+  txt.append(n);
+  if (desc && desc.length) {
+    const d = el('span', { className: 'desc' });
+    if (typeof desc === 'string') d.textContent = desc; else d.append(...desc);
+    txt.append(d);
+  }
+  input.classList.add('switch');
+  row.append(txt, input);
+  return row;
+}
+
+/**
+ * As opções de liga/desliga das seções (escritas no HTML como caixa + texto + dica) viram linhas com
+ * interruptor, agrupadas em cartões; os ids continuam nos mesmos elementos.
+ */
+function buildSettingRows(): void {
+  for (const label of document.querySelectorAll<HTMLLabelElement>('.settings-section > label.remember')) {
+    const input = label.querySelector<HTMLInputElement>('input[type=checkbox]');
+    if (!input) continue;
+    const name = [...label.childNodes].filter((x) => x !== input);
+    const first = name[0];
+    if (first?.nodeType === Node.TEXT_NODE) first.textContent = (first.textContent ?? '').trimStart();
+    let desc: Node[] | null = null;
+    const next = label.nextElementSibling;
+    if (next instanceof HTMLParagraphElement && next.classList.contains('hint') && !next.id) {
+      desc = [...next.childNodes];
+      next.remove();
+    }
+    input.setAttribute('role', 'switch');
+    label.replaceWith(settingRow(name, desc, input));
+  }
+  for (const section of document.querySelectorAll('.settings-section')) {
+    let card: HTMLElement | null = null;
+    for (const child of [...section.children]) {
+      if (child.classList.contains('set-row')) {
+        if (!card) { card = el('div', { className: 'set-card' }); child.before(card); }
+        card.append(child);
+      } else card = null;
+    }
+  }
+}
+buildSettingRows();
+
+// Busca nas configurações: mostra só as seções que têm o texto.
+$<HTMLInputElement>('#settings-search').addEventListener('input', (e) => {
+  const q = (e.target as HTMLInputElement).value.trim().toLocaleLowerCase('pt-BR');
+  for (const b of document.querySelectorAll<HTMLElement>('#settings-nav button[data-section]')) {
+    const sec = document.querySelector(`.settings-section[data-section="${b.dataset.section}"]`);
+    b.hidden = Boolean(q) && !((sec?.textContent ?? '') + b.textContent).toLocaleLowerCase('pt-BR').includes(q);
+  }
+});
 $<HTMLInputElement>('#history-on').onchange = (e) => send({ type: 'settings:history', on: (e.target as HTMLInputElement).checked });
 $<HTMLInputElement>('#search-suggest-on').onchange = (e) => send({ type: 'settings:search-suggest', on: (e.target as HTMLInputElement).checked });
 $('#history-clear').onclick = () => {
@@ -1847,7 +2093,7 @@ function renderVault(s: UiState): void {
   $('#vault-no-keyring').hidden = v.canRemember;
   $('#vault-account').textContent = `${v.email} — ${v.server}`;
   const sync = v.lastSync ? new Date(v.lastSync).toLocaleString('pt-BR') : 'nunca';
-  $('#vault-summary').textContent = `${v.email} — ${v.server}: ${v.count} logins. Última sincronização: ${sync}.`;
+  $('#vault-summary').textContent = `${v.count} logins no cofre (${v.server}). Última sincronização: ${sync}.`;
   const lock = $<HTMLSelectElement>('#vault-lock-after');
   if (document.activeElement !== lock) lock.value = String(v.lockAfterMin);
   $<HTMLSelectElement>('#gen-length').value = String(s.generator.length);
@@ -1864,6 +2110,17 @@ function renderVault(s: UiState): void {
   primary.textContent = v.busy ? 'Aguarde…' : v.status === 'disconnected' ? 'Conectar' : v.status === 'locked' ? 'Desbloquear' : 'Bloquear';
   secondary.hidden = v.status !== 'unlocked';
   secondary.textContent = 'Sincronizar';
+  // Cabeçalho e rodapé do visual: conta e estado; última sincronização e bloqueio automático.
+  $('#vault-sub').textContent = v.status === 'disconnected' ? 'Não conectado'
+    : `${v.email ?? ''} · ${v.status === 'unlocked' ? 'desbloqueado' : 'bloqueado'}`;
+  $('#vault-lock').hidden = v.status !== 'unlocked';
+  primary.hidden = v.status === 'unlocked';
+  $('#vault-foot').hidden = v.status !== 'unlocked';
+  $('#vault-synced').textContent = v.lastSync
+    ? `Sincronizado ${dayLabel(v.lastSync, Date.now()) === 'Hoje' ? 'às' : 'em'} ${dayLabel(v.lastSync, Date.now()) === 'Hoje'
+      ? new Date(v.lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : new Date(v.lastSync).toLocaleDateString('pt-BR')}`
+    : 'Ainda não sincronizado';
+  $('#vault-locks').textContent = v.lockAfterMin > 0 ? `Bloqueia após ${hibernateLabel(v.lockAfterMin)}` : '';
 }
 
 function openVault(): void {
@@ -1875,6 +2132,7 @@ function openVault(): void {
 }
 
 $('#vault-btn').onclick = openVault;
+$('#vault-lock').onclick = () => send({ type: 'vault:lock' });
 $('#gen-length').replaceChildren(...GENERATOR_LENGTHS.map((n) => el('option', { value: String(n), textContent: `${n} caracteres` })));
 const sendGenerator = () => send({ type: 'vault:generator', length: Number($<HTMLSelectElement>('#gen-length').value),
   symbols: $<HTMLInputElement>('#gen-symbols').checked });
@@ -1991,7 +2249,7 @@ function renderAiBar(s: UiState): void {
     return b;
   }, (b, x) => {
     b.setAttribute('aria-selected', String(x.id === a.assistant));
-    b.classList.toggle('loaded', x.loaded && x.id !== 'api' && x.id !== a.assistant);
+    b.classList.toggle('loaded', x.loaded && x.id !== 'api');
     b.title = x.id === 'api' ? 'Conversa no Apollo com a sua chave de API' : `${x.name} com a sua conta (site oficial)${x.loaded ? ' — aberto' : ''}`;
   });
   const others = a.assistants.filter((x) => x.id !== 'api' && x.id !== a.assistant).length;
@@ -2054,7 +2312,7 @@ function renderNotes(s: UiState): void {
   $('#notes-site').textContent = n.site ?? '';
   $('#notes-nosite').hidden = n.site !== null;
   notesText.disabled = n.site === null;
-  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva ${ago(n.note.updatedAt)}` : '';
+  if (!notesDirty) $('#notes-status').textContent = n.note ? `Salva automaticamente ${ago(n.note.updatedAt)} · vale para todo o site` : 'Salva automaticamente · vale para todo o site';
   const key = JSON.stringify(n.others.map((o) => [o.site, o.updatedAt]));
   if (key !== notesOthersKey) {
     notesOthersKey = key;
@@ -2454,6 +2712,17 @@ const paletteInput = $<HTMLInputElement>('#palette-input');
 let paletteItems: PaletteItem[] = [];
 let paletteSel = 0;
 
+/** Ícone de cada grupo da paleta (o quadradinho à esquerda de cada linha, como no visual). */
+const PALETTE_ICONS: Record<PaletteItem['group'], string> = {
+  Abas: 'M3 6h18v13H3zM3 10h18',
+  Favoritos: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
+  Histórico: 'M12 3a9 9 0 1 0 9 9M12 7v5l3 2M21 3v5h-5',
+  Workspaces: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  Painéis: 'M3 5h18v14H3zM15 5v14',
+  Ações: 'M13 3 5 14h6l-1 7 8-11h-6z',
+  Abrir: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+};
+
 function renderPalette(): void {
   if (!palette.open || !state) return;
   const query = paletteInput.value;
@@ -2467,7 +2736,9 @@ function renderPalette(): void {
     const li = el('li', { className: `item${i === paletteSel ? ' selected' : ''}` });
     li.setAttribute('role', 'option');
     li.dataset.index = String(i);
-    li.append(el('span', { className: 'title', textContent: it.title }), el('span', { className: 'detail', textContent: it.detail }));
+    const tile = el('span', { className: 'tile' });
+    tile.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="${PALETTE_ICONS[it.group]}"/></svg>`;
+    li.append(tile, el('span', { className: 'title', textContent: it.title }), el('span', { className: 'detail', textContent: it.detail }));
     li.onmousemove = () => { if (paletteSel !== i) { paletteSel = i; renderPalette(); } };
     li.onclick = () => runPalette(i);
     nodes.push(li);
@@ -2547,21 +2818,50 @@ function openGroupDialog(groupId: string): void {
   editingGroup = g;
   $<HTMLInputElement>('#group-name').value = g.name;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="group-color"]')) r.checked = r.value === g.color;
+  $<HTMLInputElement>('#group-saved').checked = g.saved;
+  renderGroupPreview();
   groupDialog.showModal();
   $('#group-name').focus();
 }
 
 $('#group-cancel').onclick = () => groupDialog.close();
+/** Prévia do grupo (etiqueta com a cor e o nome, e quantas abas tem) e o texto de "Recolher". */
+function renderGroupPreview(): void {
+  if (!editingGroup) return;
+  const chip = $('#group-chip');
+  chip.textContent = $<HTMLInputElement>('#group-name').value.trim() || 'Sem nome';
+  chip.style.background = document.querySelector<HTMLInputElement>('input[name="group-color"]:checked')?.value ?? editingGroup.color;
+  const id = editingGroup.id;
+  const n = state?.tabs.filter((t) => t.groupId === id).length ?? 0;
+  $('#group-count').textContent = n === 1 ? '1 aba' : `${n} abas`;
+  $('#group-collapse').textContent = state?.groups.find((g) => g.id === id)?.collapsed ? 'Expandir' : 'Recolher';
+}
+$('#group-name').addEventListener('input', renderGroupPreview);
+$('#group-colors').addEventListener('change', renderGroupPreview);
+const groupAction = (fn: (id: string) => UiCommand) => () => {
+  if (!editingGroup) return;
+  send(fn(editingGroup.id));
+  groupDialog.close();
+};
+$('#group-new-tab').onclick = groupAction((groupId) => ({ type: 'group:new-tab', groupId }));
+$('#group-collapse').onclick = groupAction((groupId) => ({ type: 'group:collapse', groupId, collapsed: !state?.groups.find((g) => g.id === groupId)?.collapsed }));
+$('#group-ungroup').onclick = groupAction((groupId) => ({ type: 'group:ungroup', groupId }));
+$('#group-close').onclick = groupAction((groupId) => ({ type: 'group:close', groupId }));
 $('#group-form').addEventListener('submit', () => {
   if (!editingGroup) return;
   const color = document.querySelector<HTMLInputElement>('input[name="group-color"]:checked')?.value ?? editingGroup.color;
   send({ type: 'group:update', groupId: editingGroup.id, name: $<HTMLInputElement>('#group-name').value.trim(), color });
+  const saved = $<HTMLInputElement>('#group-saved').checked;
+  if (saved !== editingGroup.saved) send({ type: 'group:save', groupId: editingGroup.id, saved });
 });
 
 // ------------------------------------------------------------ eventos
 
 $('#add-workspace').onclick = () => openWorkspaceDialog();
 $('#new-tab').onclick = () => send({ type: 'tab:new', end: true });
+$('#win-min').onclick = () => send({ type: 'window:minimize' });
+$('#win-max').onclick = () => send({ type: 'window:maximize' });
+$('#win-close').onclick = () => send({ type: 'window:close' });
 $('#back').onclick = () => send({ type: 'tab:back' });
 $('#forward').onclick = () => send({ type: 'tab:forward' });
 $('#reload').onclick = () => send({ type: 'tab:reload' });
@@ -2675,6 +2975,105 @@ address.addEventListener('keydown', (e) => {
 });
 address.addEventListener('blur', () => { closeSuggestions(); render(); });
 
+// ------------------------------------------------------------ barra lateral recolhida
+
+const SIDE_KEY = 'apollo.sidebar';
+const applySide = (collapsed: boolean) => document.body.classList.toggle('side-collapsed', collapsed);
+applySide(localStorage.getItem(SIDE_KEY) === 'collapsed');
+$('#side-toggle').onclick = () => {
+  const collapsed = !document.body.classList.contains('side-collapsed');
+  localStorage.setItem(SIDE_KEY, collapsed ? 'collapsed' : 'expanded');
+  applySide(collapsed);
+};
+
+// ------------------------------------------------------------ funcionalidades (coluna da direita e "⋯")
+
+/** Ordem do menu "⋯"; o id é o do botão sem "-btn". */
+const FEATURES: { id: string; label: string; hint?: string }[] = [
+  { id: 'ai', label: 'Painel de IA' },
+  { id: 'notes', label: 'Notas deste site' },
+  { id: 'focus', label: 'Modo foco' },
+  { id: 'palette', label: 'Buscar abas e comandos', hint: 'Ctrl+K' },
+  { id: 'reading-list', label: 'Ler depois' },
+  { id: 'history', label: 'Histórico', hint: 'Ctrl+H' },
+  { id: 'downloads', label: 'Downloads' },
+  { id: 'memory', label: 'Monitor de memória', hint: 'Shift+Esc' },
+  { id: 'capture', label: 'Capturar a página', hint: 'Ctrl+Shift+S' },
+  { id: 'split', label: 'Tela dividida' },
+];
+const RAIL_KEY = 'apollo.rail';
+const DEFAULT_PINNED = ['ai', 'notes', 'focus', 'palette', 'reading-list', 'history', 'memory'];
+function pinnedFeatures(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RAIL_KEY) ?? 'null') as unknown;
+    if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[];
+  } catch { /* padrão */ }
+  return DEFAULT_PINNED;
+}
+const featureBtn = (id: string) => $(`#${id}-btn`);
+function renderRail(): void {
+  const pinned = new Set(pinnedFeatures());
+  for (const f of FEATURES) featureBtn(f.id).hidden = !pinned.has(f.id);
+}
+/** Botão onde ancorar um menu: o da funcionalidade, se está na coluna; senão o "⋯". */
+function railAnchor(btn: HTMLElement): HTMLElement {
+  return btn.hidden ? $('#more-btn') : btn;
+}
+function openMoreMenu(): void {
+  const pinned = new Set(pinnedFeatures());
+  const r = $('#more-btn').getBoundingClientRect();
+  send({ type: 'popover:show', menuId: 'features', x: Math.round(r.left - 8), y: Math.round(r.bottom), side: 'left', align: 'bottom', title: 'Funcionalidades',
+    items: FEATURES.map((f) => {
+      const d = featureBtn(f.id).querySelector('path')?.getAttribute('d') ?? '';
+      return { id: f.id, label: f.label, ...(f.hint ? { hint: f.hint } : {}), ...(d ? { icon: { kind: 'svg' as const, d } } : {}), toggle: pinned.has(f.id) };
+    }) });
+}
+let moreOpen = false;
+$('#more-btn').onclick = () => {
+  if (moreOpen) { send({ type: 'popover:hide' }); return; }
+  moreOpen = true;
+  $('#more-btn').classList.add('on');
+  openMoreMenu();
+};
+$('#capture-btn').onclick = () => send({ type: 'capture:start' });
+$('#split-btn').onclick = () => {
+  if (!state) return;
+  const s = state;
+  const active = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!active) return;
+  if (s.split && (s.split.a === active.id || s.split.b === active.id)) return send({ type: 'split:close' });
+  if (s.tabs.length < 2) return;
+  const i = s.tabs.findIndex((t) => t.id === active.id);
+  send({ type: 'split:open', tabId: s.tabs[i > 0 ? i - 1 : 1].id });
+};
+renderRail();
+
+function onPopoverPick(ev: Extract<UiEvent, { type: 'popover-pick' }>): void {
+  if (ev.menuId === 'features') {
+    if (!ev.itemId) { moreOpen = false; $('#more-btn').classList.remove('on'); return; }
+    if (ev.action === 'toggle') {
+      const pinned = new Set(pinnedFeatures());
+      if (pinned.has(ev.itemId)) pinned.delete(ev.itemId); else pinned.add(ev.itemId);
+      localStorage.setItem(RAIL_KEY, JSON.stringify(FEATURES.map((f) => f.id).filter((id) => pinned.has(id))));
+      renderRail();
+      openMoreMenu();
+      return;
+    }
+    moreOpen = false;
+    $('#more-btn').classList.remove('on');
+    if (FEATURES.some((f) => f.id === ev.itemId)) featureBtn(ev.itemId).click();
+    return;
+  }
+  if (ev.menuId.startsWith('folder:') && ev.itemId && state) {
+    const b = state.bookmarks.find((x) => x.id === ev.itemId);
+    if (!b) return;
+    if (b.folder) {
+      const anchor = document.querySelector<HTMLElement>(`#bookmark-items [data-bookmark-id="${ev.menuId.slice(7)}"]`) ?? $('#bookmark-items');
+      openFolderMenu(b.id, anchor);
+    } else send({ type: 'bookmark:open', bookmarkId: b.id, newTab: ev.newTab });
+  }
+}
+
 // ------------------------------------------------------------ diálogos × página nativa
 // A página é desenhada pelo processo principal POR CIMA desta interface: enquanto houver
 // QUALQUER diálogo aberto, ela fica escondida. Regra única (observa o atributo "open").
@@ -2724,6 +3123,8 @@ window.apollo.onEvent((event) => {
     if (SETTINGS_SECTIONS.includes(event.section as SettingsSection)) openSettings(event.section as SettingsSection);
   } else if (event.type === 'speech-audio') {
     playSpeech(event.id, event.index, event.samples, event.sampleRate);
+  } else if (event.type === 'popover-pick') {
+    onPopoverPick(event);
   } else if (event.type === 'capture-image') {
     captureImg.src = event.dataUrl;
     clearCaptureSelection();

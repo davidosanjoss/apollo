@@ -1,5 +1,6 @@
 import type { IpcMainEvent, WebContents } from 'electron';
-import type { PermissionKind, UiCommand } from '../shared/types';
+import { parseAppearance } from '../shared/appearance';
+import type { PermissionKind, PopoverItem, UiCommand } from '../shared/types';
 import { parseProxySettings } from './proxy';
 import { LANGUAGE_NAMES } from './translate/models';
 import { DOWNLOAD_KEEP_DAYS, GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_HIBERNATE_OPTIONS_MIN, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, HIBERNATE_OPTIONS_MIN, MEMORY_LIMIT_OPTIONS_MB, PERMISSION_LABELS, PRIVACY_LABELS, NOTE_MAX } from '../shared/types';
@@ -47,10 +48,41 @@ const site = (v: unknown): v is string => str(v, 253) && /^[a-z0-9.-]+$|^\[[0-9a
 const password = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 1024;
 const url = (v: unknown): v is string => str(v, 8192) && /^(https?|apollo|file|about|data|view-source):/i.test(v as string);
 
+const ICON_KINDS = new Set(['svg', 'img', 'mark']);
+function parsePopover(c: Record<string, unknown>): UiCommand | null {
+  if (!str(c.menuId, 64) || !num(c.x) || !num(c.y) || !str(c.title, 200) || !Array.isArray(c.items) || c.items.length > 60) return null;
+  if (c.side !== 'left' && c.side !== 'right') return null;
+  if (c.align !== 'top' && c.align !== 'bottom') return null;
+  const items: PopoverItem[] = [];
+  for (const raw of c.items as unknown[]) {
+    if (!raw || typeof raw !== 'object') return null;
+    const i = raw as Record<string, unknown>;
+    if (!str(i.id, 128) || !str(i.label, 300)) return null;
+    if (i.hint !== undefined && !str(i.hint, 60)) return null;
+    if (i.tooltip !== undefined && !str(i.tooltip, 600)) return null;
+    if (i.toggle !== undefined && typeof i.toggle !== 'boolean') return null;
+    let icon: PopoverItem['icon'];
+    if (i.icon !== undefined) {
+      const ic = i.icon as Record<string, unknown> | null;
+      if (!ic || typeof ic !== 'object' || !ICON_KINDS.has(ic.kind as string)) return null;
+      if (ic.kind === 'svg') { if (!str(ic.d, 600) || !/^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]*$/.test(ic.d)) return null; icon = { kind: 'svg', d: ic.d }; }
+      else if (ic.kind === 'img') { if (!str(ic.src, 8192) || !/^(https?:|data:image\/)/i.test(ic.src)) return null; icon = { kind: 'img', src: ic.src }; }
+      else { if (!str(ic.text, 4) || !str(ic.color, 32) || !/^#[0-9a-f]{3,8}$/i.test(ic.color)) return null; icon = { kind: 'mark', text: ic.text, color: ic.color }; }
+    }
+    items.push({ id: i.id, label: i.label, ...(i.hint !== undefined ? { hint: i.hint as string } : {}),
+      ...(i.tooltip !== undefined ? { tooltip: i.tooltip as string } : {}), ...(icon ? { icon } : {}),
+      ...(i.toggle !== undefined ? { toggle: i.toggle as boolean } : {}) });
+  }
+  return { type: 'popover:show', menuId: c.menuId, x: c.x, y: c.y, side: c.side, align: c.align, title: c.title, items };
+}
+
 export function parseCommand(raw: unknown): UiCommand | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   switch (c.type) {
+    case 'window:minimize':
+    case 'window:maximize':
+    case 'window:close': return c as UiCommand;
     case 'tab:new': return (c.url === undefined || url(c.url)) && (c.end === undefined || typeof c.end === 'boolean') ? (c as UiCommand) : null;
     case 'tab:close':
     case 'tab:activate': return str(c.tabId, 64) ? (c as UiCommand) : null;
@@ -171,6 +203,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'group:ungroup':
     case 'group:new-tab':
     case 'group:close': return id(c.groupId) ? (c as UiCommand) : null;
+    case 'group:save': return id(c.groupId) && typeof c.saved === 'boolean' ? (c as UiCommand) : null;
+    case 'saved-group:open':
+    case 'saved-group:forget': return id(c.savedId) ? (c as UiCommand) : null;
+    case 'saved-group:menu': return id(c.savedId) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'group:move': return id(c.groupId) && num(c.index) && Number.isInteger(c.index) ? (c as UiCommand) : null;
     case 'group:menu': return id(c.groupId) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'privacy:set':
@@ -260,7 +296,7 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'tab:devtools': return { type: c.type } as UiCommand;
     case 'zoom:set': return ['in', 'out', 'reset'].includes(c.dir as string) ? (c as UiCommand) : null;
     case 'download:action':
-      return id(c.downloadId) && ['pause', 'resume', 'cancel', 'open', 'show', 'remove'].includes(c.action as string) ? (c as UiCommand) : null;
+      return id(c.downloadId) && ['pause', 'resume', 'cancel', 'open', 'show', 'folder', 'remove'].includes(c.action as string) ? (c as UiCommand) : null;
     case 'settings:download-ask': return typeof c.ask === 'boolean' ? (c as UiCommand) : null;
     case 'settings:download-days': return (DOWNLOAD_KEEP_DAYS as readonly unknown[]).includes(c.days) ? (c as UiCommand) : null;
     case 'download:clear':
@@ -279,6 +315,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
         && (c.from === undefined || (num(c.from) && Number.isInteger(c.from))) ? (c as UiCommand) : null;
     case 'bookmark:context': return (c.bookmarkId === null || id(c.bookmarkId)) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'settings:bookmark-bar': return typeof c.show === 'boolean' ? (c as UiCommand) : null;
+    // Só o que parseAppearance aceita (cores #rrggbb, modos conhecidos); o resto volta ao padrão.
+    case 'settings:appearance': return c.appearance && typeof c.appearance === 'object'
+      ? { type: c.type, appearance: parseAppearance(c.appearance) } : null;
     case 'import:scan': return { type: c.type } as UiCommand;
     case 'import:bookmarks': return str(c.sourceId, 64) && id(c.workspaceId) ? (c as UiCommand) : null;
     case 'history:view': return typeof c.open === 'boolean' && str(c.query, 500) ? (c as UiCommand) : null;
@@ -305,6 +344,8 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'settings:memory-limit': return (MEMORY_LIMIT_OPTIONS_MB as readonly unknown[]).includes(c.mb) ? (c as UiCommand) : null;
     case 'layout:bounds': return num(c.x) && num(c.y) && num(c.width) && num(c.height) ? (c as UiCommand) : null;
     case 'layout:overlay': return typeof c.open === 'boolean' ? (c as UiCommand) : null;
+    case 'popover:hide': return c as UiCommand;
+    case 'popover:show': return parsePopover(c);
     case 'permission:answer':
       return str(c.promptId, 64) && decision(c.decision) && typeof c.remember === 'boolean' ? (c as UiCommand) : null;
     case 'permission:set':

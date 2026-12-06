@@ -124,6 +124,10 @@ describe('escudo na barra de endereço', () => {
     const expected = st.sitePrivacy!.toggles.ads && st.sitePrivacy!.toggles.trackers ? 'on'
       : !st.sitePrivacy!.toggles.ads && !st.sitePrivacy!.toggles.trackers ? 'off' : 'partial';
     expect((await shield()).cls).toContain(expected);
+    // Regressão: o estado trocava a classe inteira por "icon-btn" e o escudo perdia o estilo do campo de endereço.
+    expect((await shield()).cls.split(' ')).toContain('field-btn');
+    // O contador fica em texto ao lado do ícone (sem a bolinha).
+    expect(await app.ui.eval<string>(`getComputedStyle(document.getElementById('blocked-count')).position`)).toBe('static');
   });
 
   it('sobrescrever no domínio muda o escudo; "usar o padrão" desfaz', async () => {
@@ -144,9 +148,30 @@ describe('escudo na barra de endereço', () => {
     expect(s.sitePrivacy!.toggles.trackers).toBe(true);
   });
 
-  it('clicar no escudo abre o menu sem travar o navegador', async () => {
+  // Ler o estado (app.state/until) devolve o foco à página e fecha a janela: confere tudo nela antes.
+  it('clicar no escudo abre a janela da proteção; o interruptor grava a regra e a janela continua aberta', async () => {
     await app.ui.mouseClick('#shield-btn');
-    await new Promise((r) => setTimeout(r, 300));
+    const sh = await app.page('apollo://sheet/index.html?site');
+    await waitFor(async () => (await sh.eval<string>(`document.querySelector('header strong')?.textContent ?? ''`)) === 'Proteção', 'janela da proteção');
+    const on = () => sh.eval<boolean | null>(`document.querySelector('.row[data-key="ads"] input.switch')?.checked ?? null`);
+    expect(await on()).toBe(true);
+    await sh.mouseClick('.row[data-key="ads"] input.switch');
+    await waitFor(async () => (await on()) === false, 'interruptor desligado na janela');
+    expect(await sh.eval<string>(`document.querySelector('.row[data-key="ads"] .s')?.textContent ?? ''`)).toBe('Só neste site');
+    // Regressão: virar uma proteção recarrega a página, que puxava o foco e fechava a janela.
+    const tpc = () => sh.eval<boolean | null>(`document.querySelector('.row[data-key="thirdPartyCookies"] input.switch')?.checked ?? null`);
+    await sh.mouseClick('.row[data-key="thirdPartyCookies"] input.switch');
+    await waitFor(async () => (await tpc()) === false, 'segundo interruptor desligado');
+    await new Promise((r) => setTimeout(r, 800));
+    expect(await tpc()).toBe(false); // a janela continua aberta depois do recarregar
+    expect((await app.state()).sitePrivacy!.siteRules).toMatchObject({ ads: false, thirdPartyCookies: false });
+
+    await app.ui.mouseClick('#shield-btn');
+    await waitFor(async () => (await sh.eval<boolean>(`Boolean(document.querySelector('.row[data-key="reset"]'))`)), 'linha "Usar o padrão"');
+    // Clique direto na linha: o mouseClick do teste rola a página da folha (que não rola) e erra a altura.
+    await sh.eval(`document.querySelector('.row[data-key="reset"]').click(); 1`);
+    await waitFor(async () => (await on()) === true, 'de volta ao padrão');
+    expect((await app.state()).sitePrivacy!.siteRules.ads).toBeNull();
     await app.send({ type: 'tab:reload' }); // continua respondendo
     await app.until((s) => !app.activeTab(s).loading, 'responde');
   });

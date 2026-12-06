@@ -49,7 +49,8 @@ describe('página inicial sem processo', () => {
     await app.send({ type: 'memory:toggle', open: true });
     await app.until((x) => x.memory !== null, 'monitor');
     const labels = await waitFor(async () => {
-      const l = await app.ui.eval<string[]>(`[...document.querySelectorAll('#memory-tabs .mb')].map((e) => e.textContent)`);
+      const sheet = await app.page('apollo://sheet/index.html?memory');
+      const l = await sheet.eval<string[]>(`[...document.querySelectorAll('.row .val')].map((e) => e.textContent)`);
       return l.length >= 4 ? l : null;
     }, 'lista');
     expect(labels.filter((l) => l === 'página inicial')).toHaveLength(3);

@@ -720,3 +720,49 @@ describe('proxy e modo escuro', () => {
     expect(store.listDarkSites()).toEqual(['a.com']);
   });
 });
+
+describe('grupos salvos no workspace', () => {
+  it('guarda nome, cor e abas; o grupo aberto liga e solta; esquecer solta o aberto', () => {
+    ws('w');
+    tab('a', 'w');
+    const g = store.createGroup({ id: 'g', workspaceId: 'w', name: 'Faculdade', color: '#4c8bf5' });
+    expect(g.savedId).toBeNull();
+    store.createSavedGroup({ id: 's', workspaceId: 'w', name: 'Faculdade', color: '#4c8bf5',
+      tabs: [{ url: 'https://moodle.example/', title: 'Moodle', favicon: null }] });
+    store.setGroupSaved('g', 's');
+    expect(store.getGroup('g')!.savedId).toBe('s');
+    store.updateSavedGroup('s', { name: 'Fac', color: '#e5534b', tabs: [] });
+    expect(store.getSavedGroup('s')).toMatchObject({ name: 'Fac', color: '#e5534b', tabs: [] });
+    store.deleteSavedGroup('s');
+    expect(store.getSavedGroup('s')).toBeNull();
+    expect(store.getGroup('g')!.savedId).toBeNull();
+  });
+
+  it('fechar a última aba apaga o grupo aberto, mas o salvo continua', () => {
+    ws('w');
+    tab('a', 'w');
+    store.createGroup({ id: 'g', workspaceId: 'w', name: '', color: '#4c8bf5', savedId: null });
+    store.applyOrder('w', [{ id: 'a', pinned: false, groupId: 'g' }]);
+    store.createSavedGroup({ id: 's', workspaceId: 'w', name: '', color: '#4c8bf5', tabs: [{ url: 'https://a.com/', title: 'a', favicon: null }] });
+    store.setGroupSaved('g', 's');
+    store.deleteTab('a');
+    expect(store.getGroup('g')).toBeNull();
+    expect(store.listSavedGroups('w').map((s) => s.id)).toEqual(['s']);
+  });
+
+  it('apagar o workspace leva os grupos salvos junto', () => {
+    ws('w');
+    store.createSavedGroup({ id: 's', workspaceId: 'w', name: '', color: '#4c8bf5', tabs: [] });
+    store.deleteWorkspace('w');
+    expect(store.getSavedGroup('s')).toBeNull();
+  });
+});
+
+describe('parseSavedTabs', () => {
+  it('só páginas http(s); título e ícone em texto', async () => {
+    const { parseSavedTabs } = await import('../../src/main/store');
+    expect(parseSavedTabs('[{"url":"https://a.com/","title":"A","favicon":"data:x"},{"url":"javascript:alert(1)"},{"url":"apollo://home"},null,{"url":"http://b.com/","title":3}]'))
+      .toEqual([{ url: 'https://a.com/', title: 'A', favicon: 'data:x' }, { url: 'http://b.com/', title: 'http://b.com/', favicon: null }]);
+    expect(parseSavedTabs('lixo')).toEqual([]);
+  });
+});

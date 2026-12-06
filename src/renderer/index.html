@@ -8,48 +8,71 @@
 </head>
 <body>
   <aside id="sidebar">
+    <div class="side-drag"></div>
+    <div class="side-title">Workspaces</div>
     <div id="workspace-list"></div>
-    <button id="add-workspace" class="ws-btn add" title="Novo workspace">+</button>
+    <button id="add-workspace" class="side-item add" title="Novo workspace"><span class="mark">+</span><span class="label">Novo workspace</span></button>
+    <div class="side-sep" role="separator"></div>
+    <!-- Grupos salvos no workspace: fechados ficam aqui; o clique reabre todas as abas. -->
+    <div id="saved-groups" hidden>
+      <div class="side-title">Grupos salvos</div>
+      <div id="saved-group-items"></div>
+    </div>
+    <!-- Favoritos do workspace (pastas abrem num menu por cima da página). -->
+    <div id="bookmark-bar">
+      <div class="side-title">Favoritos</div>
+      <div id="bookmark-items"></div>
+    </div>
     <span class="spacer"></span>
-    <button id="vault-btn" class="ws-btn add" title="Bitwarden"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg></button>
-    <button id="settings-btn" class="ws-btn add" title="Configurações">⚙</button>
+    <button id="vault-btn" class="side-item" title="Bitwarden"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zM12 7v9"/></svg><span class="label">Bitwarden</span></button>
+    <button id="settings-btn" class="side-item" title="Configurações"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span class="label">Configurações</span></button>
   </aside>
 
   <div id="fullscreen-hint" hidden>Tela cheia — aperte <kbd>F11</kbd> para sair</div>
 
   <main id="main">
+    <!-- Barra de cima, de ponta a ponta: o espaço livre arrasta a janela; à direita, as bolinhas da janela. -->
+    <nav id="navbar">
+      <button id="side-toggle" class="icon-btn" title="Recolher ou expandir a barra lateral"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM9 5v14"/></svg></button>
+      <button id="back" class="icon-btn" title="Voltar (Alt+←)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="forward" class="icon-btn" title="Avançar (Alt+→)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button id="reload" class="icon-btn" title="Recarregar (Ctrl+R)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+      <span id="ws-badge"></span>
+      <div id="address-wrap">
+        <div id="address-box">
+          <button id="site-btn" class="field-btn" title="Permissões do site" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/></svg></button>
+          <button id="key-btn" class="field-btn" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 13l9-9M17 6l3 3"/></svg><span id="key-count" class="count" hidden></span></button>
+          <button id="shield-btn" class="field-btn" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg><span id="blocked-count" class="count" hidden></span></button>
+          <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
+          <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
+          <button id="translate-btn" class="field-btn" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c1 4 4 7 7 8M11 5c-1 4-4 7-7 8M13 21l4-9 4 9M14.5 18h5"/></svg></button>
+          <button id="reader-btn" class="field-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
+          <button id="speech-btn" class="field-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+          <button id="reading-btn" class="field-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
+          <button id="bookmark-btn" class="field-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>
+        </div>
+      </div>
+      <!-- Download em andamento: anel de progresso; expande ao passar o mouse; clique abre a pasta. -->
+      <button id="dl-pill" hidden>
+        <span class="dl-text"><span id="dl-name"></span><span id="dl-detail"></span></span>
+        <svg viewBox="0 0 38 38" width="32" height="32" aria-hidden="true"><circle class="track" cx="19" cy="19" r="12"/><circle id="dl-ring" cx="19" cy="19" r="12" pathLength="100"/><path class="arrow" d="M19 14v8M15.5 19l3.5 3.5 3.5-3.5"/></svg>
+      </button>
+      <div id="window-controls">
+        <button id="win-min" class="win-dot" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 6h5"/></svg></button>
+        <button id="win-max" class="win-dot" title="Maximizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 8V4h4M8 4v4H4"/></svg></button>
+        <button id="win-close" class="win-dot" title="Fechar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 4l4 4M8 4l-4 4"/></svg></button>
+      </div>
+    </nav>
     <header id="toolbar">
       <div id="tabs"></div>
-      <button id="new-tab" class="icon-btn" title="Nova aba (Ctrl+T)">+</button>
+      <button id="new-tab" class="icon-btn" title="Nova aba (Ctrl+T)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </header>
-    <nav id="navbar">
-      <button id="back" class="icon-btn" title="Voltar (Alt+←)">←</button>
-      <button id="forward" class="icon-btn" title="Avançar (Alt+→)">→</button>
-      <button id="reload" class="icon-btn" title="Recarregar (Ctrl+R)">⟳</button>
-      <span id="ws-badge"></span>
-      <button id="site-btn" class="icon-btn" title="Permissões do site" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
-      <button id="key-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14.5 8.5l2 2"/></svg><span id="key-count" class="badge" hidden></span></button>
-      <button id="shield-btn" class="icon-btn" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg><span id="blocked-count" hidden></span></button>
-      <input id="address" type="text" spellcheck="false" placeholder="Pesquise ou digite um endereço">
-      <button id="translate-btn" class="icon-btn" hidden><span class="tr-icon" aria-hidden="true">A<small>文</small></span></button>
-      <button id="reader-btn" class="icon-btn" title="Modo leitura (F9)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg></button>
-      <button id="speech-btn" class="icon-btn" title="Ler em voz alta (Ctrl+Shift+U)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
-      <button id="pip-btn" class="icon-btn" title="Vídeo flutuante (picture-in-picture)" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></button>
-      <button id="zoom-btn" title="Zoom deste site — clique para voltar a 100% (Ctrl+0)" hidden></button>
-      <button id="reading-btn" class="icon-btn" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path class="plus" d="M12 7v6M9 10h6"/></svg></button>
-      <button id="bookmark-btn" class="icon-btn" title="Adicionar aos favoritos (Ctrl+D)" hidden>☆</button>
-    </nav>
-
-    <!-- Barra de favoritos do workspace (pastas abrem como menu nativo, por cima da página). -->
-    <div id="bookmark-bar" hidden>
-      <div id="bookmark-items"></div>
-      <button id="bookmark-more" class="bm" title="Mais favoritos" hidden>»</button>
-    </div>
 
     <div id="reader-bar" class="bar" hidden>
-      <span>Modo leitura</span>
-      <button id="reader-smaller" class="icon-btn" title="Texto menor">A−</button>
-      <button id="reader-bigger" class="icon-btn" title="Texto maior">A+</button>
+      <span class="bar-ic tone-neutral" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5zM12 6v13.5"/></svg></span>
+      <span class="bar-text"><strong>Modo leitura</strong> <span class="muted">· tamanho do texto, fonte e tema.</span></span>
+      <button id="reader-smaller" title="Texto menor">A−</button>
+      <button id="reader-bigger" title="Texto maior">A+</button>
       <select id="reader-font" aria-label="Fonte">
         <option value="serif">Com serifa</option>
         <option value="sans">Sem serifa</option>
@@ -59,71 +82,75 @@
         <option value="sepia">Sépia</option>
         <option value="dark">Escuro</option>
       </select>
-      <span class="spacer"></span>
-      <button id="reader-exit">Sair do modo leitura</button>
+      <button id="reader-exit">Sair (F9)</button>
     </div>
 
-    <div id="find-bar" class="bar" hidden>
-      <input id="find-input" type="search" spellcheck="false" placeholder="Localizar na página" aria-label="Localizar na página">
-      <span id="find-count" aria-live="polite"></span>
-      <button id="find-prev" class="icon-btn" title="Anterior (Shift+Enter)">↑</button>
-      <button id="find-next" class="icon-btn" title="Próximo (Enter)">↓</button>
-      <span class="spacer"></span>
-      <button id="find-close" class="icon-btn" title="Fechar (Esc)">✕</button>
+    <div id="find-bar" class="bar" role="search" hidden>
+      <label class="find-field">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg>
+        <input id="find-input" type="search" spellcheck="false" placeholder="Localizar na página" aria-label="Localizar na página">
+        <span id="find-count" aria-live="polite"></span>
+      </label>
+      <button id="find-prev" class="icon-btn" title="Anterior (Shift+Enter)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button id="find-next" class="icon-btn" title="Próximo (Enter)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <span class="bar-text muted">Localizar (Ctrl+F)</span>
+      <button id="find-close" class="icon-btn close" title="Fechar (Esc)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
 
     <div id="permission-bar" class="bar" hidden>
-      <span id="permission-text"></span>
+      <span class="bar-ic tone-blue" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M3 7h12v10H3zM15 10l6-3v10l-6-3"/></svg></span>
+      <span id="permission-text" class="bar-text"></span>
       <label class="remember"><input type="checkbox" id="permission-remember" checked> Lembrar</label>
-      <span class="spacer"></span>
-      <button id="permission-allow" class="primary">Permitir</button>
       <button id="permission-deny">Bloquear</button>
+      <button id="permission-allow" class="primary">Permitir</button>
     </div>
 
     <div id="save-bar" class="bar" hidden>
-      <span id="save-text"></span>
-      <span class="spacer"></span>
-      <button id="save-yes" class="primary"></button>
-      <button id="save-no">Agora não</button>
+      <span class="bar-ic tone-blue" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 13l9-9M17 6l3 3"/></svg></span>
+      <span id="save-text" class="bar-text"></span>
       <button id="save-never">Nunca neste site</button>
+      <button id="save-no">Agora não</button>
+      <button id="save-yes" class="primary"></button>
     </div>
 
-    <div id="speech-bar" class="bar" hidden>
-      <button id="speech-prev" class="icon-btn" title="Trecho anterior">⏮</button>
-      <button id="speech-play" class="icon-btn" title="Pausar">⏸</button>
-      <button id="speech-next" class="icon-btn" title="Próximo trecho">⏭</button>
-      <span id="speech-text" aria-live="polite"></span>
-      <span id="speech-pos"></span>
+    <div id="speech-bar" class="bar player" hidden>
+      <button id="speech-prev" class="round" title="Trecho anterior"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button id="speech-play" class="round main" title="Pausar"><svg class="i-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg><svg class="i-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+      <button id="speech-next" class="round" title="Próximo trecho"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <span class="bar-text speech-info">
+        <strong id="speech-title"></strong>
+        <span class="muted"><span id="speech-pos"></span> · <span id="speech-text" aria-live="polite"></span></span>
+      </span>
       <select id="speech-rate" aria-label="Velocidade da leitura">
         <option value="0.75">0,75×</option>
-        <option value="1">1×</option>
+        <option value="1">1,0×</option>
         <option value="1.25">1,25×</option>
         <option value="1.5">1,5×</option>
         <option value="1.75">1,75×</option>
-        <option value="2">2×</option>
+        <option value="2">2,0×</option>
       </select>
       <button id="speech-tab" hidden>Ir para a aba</button>
-      <button id="speech-stop" class="icon-btn" title="Parar a leitura">✕</button>
+      <button id="speech-stop" class="icon-btn close" title="Parar a leitura"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
 
     <div id="focus-bar" class="bar" hidden>
-      <span id="focus-text"></span>
-      <span class="spacer"></span>
+      <span class="bar-ic tone-violet" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></span>
+      <span id="focus-text" class="bar-text"></span>
       <button id="focus-allow">Liberar por 5 minutos</button>
       <button id="focus-stop">Desligar o modo foco</button>
     </div>
 
     <div id="offline-bar" class="bar" hidden>
-      <span id="offline-text"></span>
-      <span class="spacer"></span>
-      <button id="offline-retry">Tentar o site de novo</button>
+      <span class="bar-ic tone-amber" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M9 17a4 4 0 0 1 6 0M3 3l18 18"/></svg></span>
+      <span id="offline-text" class="bar-text"></span>
+      <button id="offline-retry">Tentar de novo</button>
     </div>
 
     <div id="update-bar" class="bar" hidden>
-      <span id="update-text"></span>
-      <span class="spacer"></span>
-      <button id="update-primary" class="primary"></button>
+      <span class="bar-ic tone-blue" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
+      <span id="update-text" class="bar-text"></span>
       <button id="update-later">Depois</button>
+      <button id="update-primary" class="primary"></button>
     </div>
 
     <div id="content">
@@ -131,6 +158,11 @@
       <section id="settings-page" hidden aria-label="Configurações">
         <nav id="settings-nav">
           <h2>Configurações</h2>
+          <label class="settings-search">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg>
+            <input id="settings-search" type="search" aria-label="Buscar nas configurações" placeholder="Buscar" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" data-section="appearance">Aparência</button>
           <button type="button" data-section="privacy">Privacidade</button>
           <button type="button" data-section="dns">DNS seguro</button>
           <button type="button" data-section="history">Histórico</button>
@@ -147,12 +179,31 @@
           <button type="button" data-section="about">Sobre o Apollo</button>
         </nav>
         <div id="settings-body">
-          <button type="button" id="settings-close" class="icon-btn" title="Fechar (Esc)">✕</button>
+          <button type="button" id="settings-close" class="icon-btn" title="Fechar (Esc)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+
+          <div class="settings-section" data-section="appearance" hidden>
+            <h2>Aparência</h2>
+            <p class="lead">O tema vale para o Apollo e para os sites que têm versão clara e escura.</p>
+            <div id="theme-modes" class="theme-modes" role="radiogroup" aria-label="Tema"></div>
+            <div id="theme-custom" hidden>
+              <h3>Personalizado</h3>
+              <div class="set-card">
+                <div class="set-row theme-row"><span class="txt"><span class="name">Base</span><span class="desc">Clara ou escura: o texto e os sites seguem esta.</span></span>
+                  <span class="seg" id="theme-base" role="radiogroup" aria-label="Base">
+                    <button type="button" data-base="light" role="radio">Clara</button><button type="button" data-base="dark" role="radio">Escura</button>
+                  </span></div>
+                <div class="set-row theme-row"><span class="txt"><span class="name">Cor de destaque</span><span class="desc">Botões principais, interruptores, seleção.</span></span>
+                  <span class="theme-swatches" id="theme-accent"></span></div>
+                <div class="set-row theme-row"><span class="txt"><span class="name">Tom do fundo</span><span class="desc">Barras, barra lateral e janelas ganham um pouco desta cor.</span></span>
+                  <span class="theme-swatches" id="theme-tint"></span></div>
+              </div>
+            </div>
+          </div>
 
           <div class="settings-section" data-section="privacy" hidden>
             <h2>Privacidade</h2>
-            <p class="hint">Padrão de todos os workspaces. Cada workspace e cada site podem mudar isso (escudo na barra de endereço).</p>
-            <div id="global-privacy"></div>
+            <p class="lead">Vale para todos os workspaces. Cada workspace e cada site podem ter exceções (escudo, no campo de endereço).</p>
+            <div id="global-privacy" class="set-card"></div>
             <h3>Compatibilidade</h3>
             <label class="remember"><input type="checkbox" id="google-compat"> Login do Google: usar a identificação original do Apollo na página de login</label>
             <p class="hint">O Google recusa o Apollo quando ele se apresenta igual ao Chrome ("This browser or app may not be secure") e aceita a identificação original (com "Electron"). Com isto ligado, só nas páginas de login do Google vai a original; nos outros sites, a identificação limpa.</p>
@@ -204,7 +255,7 @@
 
           <div class="settings-section" data-section="bookmarks" hidden>
             <h2>Favoritos</h2>
-            <label class="remember"><input type="checkbox" id="settings-bookmark-bar"> Mostrar a barra de favoritos (Ctrl+Shift+B)</label>
+            <label class="remember"><input type="checkbox" id="settings-bookmark-bar"> Mostrar os favoritos na barra lateral (Ctrl+Shift+B)</label>
             <p class="hint">Cada workspace tem os próprios favoritos, com pastas e subpastas.</p>
             <p><button type="button" id="settings-manage-bookmarks">Gerenciar favoritos…</button>
               <button type="button" id="settings-import-bookmarks">Importar de outro navegador…</button></p>
@@ -383,18 +434,6 @@
         </section>
       </div>
 
-      <aside id="memory-panel" hidden>
-        <header>
-          <strong>Memória</strong>
-          <span class="spacer"></span>
-          <button id="memory-close" class="icon-btn" title="Fechar (Shift+Esc)">×</button>
-        </header>
-        <div id="memory-total"></div>
-        <label class="memory-limit">Limite (hiberna as abas menos usadas)
-          <select id="memory-limit"></select>
-        </label>
-        <ul id="memory-tabs"></ul>
-      </aside>
 
       <!-- Painel lateral aberto: o processo principal desenha o site aqui. -->
       <div id="panel-resizer" hidden title="Arraste para mudar a largura · duplo clique: largura padrão"></div>
@@ -404,40 +443,42 @@
           <div id="ai-tabs" role="tablist" aria-label="Assistentes"></div>
           <div id="ai-row2">
             <div id="ai-actions">
-              <button id="ai-page" class="icon-btn" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></button>
-              <button id="ai-selection" class="icon-btn" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg></button>
-              <button id="ai-capture" class="icon-btn" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-              <button id="ai-send-to" class="icon-btn" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button>
-              <span class="spacer"></span>
-              <button id="ai-new" class="icon-btn" title="Nova conversa"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-              <button id="ai-reload" class="icon-btn" title="Recarregar o site"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button>
+              <button id="ai-page" class="ai-pill" title="Pôr o texto da página atual no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg><span class="t">Página</span></button>
+              <button id="ai-selection" class="ai-pill" title="Pôr o trecho selecionado na página"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span class="t">Trecho</span></button>
+              <button id="ai-capture" class="ai-pill" title="Capturar a página e colar no campo de mensagem"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/></svg><span class="t">Captura</span></button>
+              <button id="ai-send-to" class="ai-pill" title="Levar o que está escrito para outro assistente (comparar respostas)"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="t">Levar para…</span></button>
+              <button id="ai-new" class="ai-pill" title="Nova conversa"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="t">Nova conversa</span></button>
+              <button id="ai-reload" class="ai-pill" title="Recarregar o site"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg><span class="t">Recarregar</span></button>
             </div>
-            <div id="ai-notice" hidden><span id="ai-notice-text"></span><button id="ai-notice-close" class="icon-btn" title="Fechar o aviso">✕</button></div>
+            <div id="ai-notice" hidden><span id="ai-notice-text"></span><button id="ai-notice-close" class="icon-btn" title="Fechar o aviso"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
           </div>
         </div>
         <!-- Notas por site: desenhadas aqui mesmo (sem página nativa por cima). -->
         <section id="notes-pane" hidden>
-          <header><h2>Notas</h2><span id="notes-site"></span><span class="spacer"></span>
-            <button id="notes-close" class="icon-btn" title="Fechar">✕</button></header>
+          <header><h2>Notas</h2><span id="notes-site"></span>
+            <button id="notes-close" class="icon-btn" title="Fechar as notas"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
           <p id="notes-nosite" class="hint" hidden>Abra uma página de um site para anotar sobre ele.</p>
-          <textarea id="notes-text" placeholder="Escreva aqui: vale para todas as páginas deste site, neste workspace. Salva sozinho." spellcheck="true"></textarea>
-          <p id="notes-status" class="hint"></p>
+          <textarea id="notes-text" aria-label="Nota deste site" placeholder="Escreva aqui: vale para todas as páginas deste site, neste workspace." spellcheck="true"></textarea>
           <details id="notes-others-box" hidden><summary id="notes-others-title">Outras notas</summary><ul id="notes-others"></ul></details>
+          <footer id="notes-status"></footer>
         </section>
       </div>
       <nav id="panel-rail">
-        <button id="ai-btn" class="rail-btn ai" title="Painel de IA (Claude, ChatGPT, Gemini)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></button>
-        <button id="notes-btn" class="rail-btn notes" title="Notas deste site"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg><span class="dot" hidden></span></button>
-        <button id="focus-btn" class="rail-btn notes" title="Modo foco"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/></svg></button>
         <div id="panel-list"></div>
-        <button id="panel-add" class="rail-btn add" title="Adicionar painel lateral">+</button>
+        <button id="panel-add" class="rail-btn add" title="Fixar um site no menu lateral"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <span class="spacer"></span>
-        <!-- Ferramentas (rodapé da barra direita) -->
-        <button id="palette-btn" class="rail-btn tool" title="Buscar abas e comandos (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
-        <button id="reading-list-btn" class="rail-btn tool" title="Ler depois"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="reading-unread" class="badge" hidden></span></button>
-        <button id="history-btn" class="rail-btn tool" title="Histórico (Ctrl+H)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button>
-        <button id="downloads-btn" class="rail-btn tool" title="Downloads"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
-        <button id="memory-btn" class="rail-btn tool" title="Monitor de memória (Shift+Esc)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1.5"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg></button>
+        <!-- Funcionalidades fixadas (o "⋯" mostra todas e liga/desliga cada uma aqui). -->
+        <button id="ai-btn" class="rail-btn tool" data-feature="ai" title="Painel de IA (Claude, ChatGPT, Gemini)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg></button>
+        <button id="notes-btn" class="rail-btn tool" data-feature="notes" title="Notas deste site" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/></svg><span class="dot" hidden></span></button>
+        <button id="focus-btn" class="rail-btn tool" data-feature="focus" title="Modo foco" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
+        <button id="palette-btn" class="rail-btn tool" data-feature="palette" title="Buscar abas e comandos (Ctrl+K)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg></button>
+        <button id="reading-list-btn" class="rail-btn tool" data-feature="reading-list" title="Ler depois" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span id="reading-unread" class="badge" hidden></span></button>
+        <button id="history-btn" class="rail-btn tool" data-feature="history" title="Histórico (Ctrl+H)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2M21 3v5h-5"/></svg></button>
+        <button id="downloads-btn" class="rail-btn tool" data-feature="downloads" title="Downloads" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span id="downloads-active" class="badge" hidden></span></button>
+        <button id="memory-btn" class="rail-btn tool" data-feature="memory" title="Monitor de memória (Shift+Esc)" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 4h10v16H7zM4 8h3M4 12h3M4 16h3M17 8h3M17 12h3M17 16h3"/></svg></button>
+        <button id="capture-btn" class="rail-btn tool" data-feature="capture" title="Capturar a página" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M9 12h6"/></svg></button>
+        <button id="split-btn" class="rail-btn tool" data-feature="split" title="Tela dividida" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5h18v14H3zM12 5v14"/></svg></button>
+        <button id="more-btn" class="rail-btn tool" title="Todas as funcionalidades" aria-haspopup="menu"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
       </nav>
     </div>
   </main>
@@ -445,10 +486,15 @@
   <dialog id="ws-dialog">
     <form method="dialog" id="ws-form">
       <h2 id="ws-dialog-title">Novo workspace</h2>
-      <label>Nome <input id="ws-name" required maxlength="30" autocomplete="off"></label>
-      <label>Cor <input id="ws-color" type="color" value="#7c5cff"></label>
+      <label class="field">Nome <input id="ws-name" required maxlength="30" autocomplete="off"></label>
       <div class="ws-icon-field">
-        <span class="field-label">Ícone na barra lateral</span>
+        <span class="field-label">Ícone e cor</span>
+        <div class="ws-color-row">
+          <div id="ws-swatches" class="swatches"></div>
+          <input id="ws-color" type="color" value="#7c5cff" title="Outra cor" aria-label="Outra cor">
+          <span class="spacer"></span>
+          <span id="ws-preview" class="ws-preview" aria-hidden="true"></span>
+        </div>
         <div id="ws-icon-grid" role="radiogroup" aria-label="Ícone"></div>
         <div class="settings-row">
           <input id="ws-icon" maxlength="16" autocomplete="off" spellcheck="false" placeholder="ou cole um emoji" aria-label="Ícone (emoji)">
@@ -498,8 +544,16 @@
   <dialog id="group-dialog">
     <form method="dialog" id="group-form">
       <h2>Grupo de abas</h2>
-      <label>Nome <input id="group-name" maxlength="40" autocomplete="off" placeholder="Sem nome"></label>
+      <label class="field">Nome <input id="group-name" maxlength="40" autocomplete="off" placeholder="Sem nome"></label>
       <div id="group-colors" class="swatches"></div>
+      <div class="group-preview"><span id="group-chip"></span><span id="group-count"></span></div>
+      <label class="set-row group-save"><span class="txt"><span class="name">Salvar no workspace</span><span class="desc">Ao fechar, o grupo fica na barra lateral, e um clique reabre todas as abas.</span></span><input type="checkbox" id="group-saved" class="switch"></label>
+      <div class="group-actions">
+        <button type="button" id="group-new-tab">Nova aba no grupo</button>
+        <button type="button" id="group-collapse">Recolher</button>
+        <button type="button" id="group-ungroup">Desagrupar</button>
+        <button type="button" id="group-close" class="danger">Fechar o grupo</button>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="group-cancel">Cancelar</button>
@@ -523,15 +577,14 @@
     </form>
   </dialog>
 
-  <dialog id="downloads-dialog">
+  <dialog id="downloads-dialog" class="sheet">
     <form method="dialog">
-      <h2>Downloads</h2>
+      <header class="sheet-head">
+        <h2>Downloads</h2>
+        <button type="button" id="downloads-folder" class="soft">Abrir a pasta</button>
+        <button type="button" id="downloads-clear" class="soft">Limpar a lista</button>
+      </header>
       <ul id="downloads-list"></ul>
-      <div class="dialog-actions">
-        <button type="button" id="downloads-clear">Limpar a lista</button>
-        <span class="spacer"></span>
-        <button type="submit" class="primary">Fechar</button>
-      </div>
     </form>
   </dialog>
 
@@ -541,7 +594,7 @@
       <label>Nome <input id="bookmark-title" maxlength="300" required></label>
       <label id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
       <label id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
-      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra de favoritos, na página inicial e no Ctrl+K.</p>
+      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra lateral, na página inicial e no Ctrl+K.</p>
       <div class="dialog-actions">
         <button type="button" id="bookmark-remove" class="danger">Remover</button>
         <span class="spacer"></span>
@@ -582,11 +635,11 @@
   <dialog id="bookmarks-manager">
     <form method="dialog">
       <h2>Favoritos deste workspace</h2>
-      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona na barra de favoritos.</p>
+      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona nos favoritos da barra lateral.</p>
       <ul id="bm-tree" role="tree"></ul>
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
-        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar a barra (Ctrl+Shift+B)</label>
+        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar na barra lateral (Ctrl+Shift+B)</label>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>
@@ -625,40 +678,37 @@
 
   <dialog id="capture-dialog">
     <form method="dialog">
-      <div class="capture-bar">
-        <div class="seg" role="radiogroup" aria-label="O que capturar">
-          <button type="button" data-mode="visible">Área visível</button>
-          <button type="button" data-mode="full">Página inteira</button>
-        </div>
-        <span class="hint" id="capture-hint">Arraste na imagem para recortar uma parte.</span>
-        <span class="spacer"></span>
-        <button type="button" id="capture-close" class="icon-btn" title="Fechar (Esc)">✕</button>
-      </div>
       <div id="capture-stage">
-        <div id="capture-inner"><img id="capture-img" alt="Captura da página" draggable="false"><div id="capture-sel" hidden></div></div>
+        <div id="capture-inner"><img id="capture-img" alt="Captura da página" draggable="false"><div id="capture-sel" hidden><span class="h" style="left:0%;top:0%"></span><span class="h" style="left:50%;top:0%"></span><span class="h" style="left:100%;top:0%"></span><span class="h" style="left:0%;top:50%"></span><span class="h" style="left:100%;top:50%"></span><span class="h" style="left:0%;top:100%"></span><span class="h" style="left:50%;top:100%"></span><span class="h" style="left:100%;top:100%"></span><span id="capture-size"></span></div></div>
         <div id="capture-busy" hidden>Capturando…</div>
       </div>
-      <div class="dialog-actions">
-        <span id="capture-notice" class="hint"></span>
-        <button type="button" id="capture-show" hidden>Mostrar na pasta</button>
-        <span class="spacer"></span>
-        <button type="button" id="capture-copy">Copiar</button>
-        <button type="button" id="capture-save">Salvar…</button>
-        <button type="button" id="capture-ai" class="primary">Perguntar à IA</button>
+      <div class="capture-bar" role="toolbar" aria-label="Capturar página">
+        <div class="seg" role="radiogroup" aria-label="O que capturar">
+          <button type="button" role="radio" data-mode="area">Área</button>
+          <button type="button" role="radio" data-mode="visible">Parte visível</button>
+          <button type="button" role="radio" data-mode="full">Página inteira</button>
+        </div>
+        <span class="sep"></span>
+        <button type="button" id="capture-copy" class="act"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 8h11v11H8zM5 16V5h11"/></svg><span class="lbl">Copiar</span></button>
+        <button type="button" id="capture-save" class="act"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lbl">Salvar</span></button>
+        <button type="button" id="capture-ai" class="act primary"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg><span class="lbl">Perguntar à IA</span></button>
+        <button type="button" id="capture-close" class="icon-btn" title="Cancelar (Esc)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
+      <div class="capture-note"><span id="capture-notice"></span><button type="button" id="capture-show" hidden>Mostrar na pasta</button></div>
     </form>
   </dialog>
 
-  <dialog id="history-dialog">
+  <dialog id="history-dialog" class="sheet">
     <form method="dialog" id="history-form">
-      <h2>Histórico deste workspace</h2>
-      <input id="history-q" type="search" placeholder="Buscar no histórico" autocomplete="off" spellcheck="false">
+      <header class="sheet-head stack">
+        <h2>Histórico</h2>
+        <label class="search-field">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg>
+          <input id="history-q" type="search" aria-label="Buscar no histórico" placeholder="Buscar no histórico deste workspace" autocomplete="off" spellcheck="false">
+        </label>
+      </header>
       <ul id="history-list"></ul>
-      <div class="dialog-actions">
-        <button type="button" id="history-clear-all" class="danger">Apagar todo o histórico</button>
-        <span class="spacer"></span>
-        <button type="submit" class="primary">Fechar</button>
-      </div>
+      <footer class="sheet-foot"><button type="button" id="history-clear-all" class="soft danger">Apagar todo o histórico</button></footer>
     </form>
   </dialog>
 
@@ -727,13 +777,21 @@
   </dialog>
 
   <dialog id="palette">
-    <input id="palette-input" autocomplete="off" spellcheck="false" placeholder="Buscar abas, workspaces, ações — ou digitar um endereço">
+    <label class="palette-search">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg>
+      <input id="palette-input" autocomplete="off" spellcheck="false" aria-label="Buscar abas e comandos" placeholder="Buscar abas, workspaces, ações — ou digitar um endereço">
+      <kbd>Esc</kbd>
+    </label>
     <ul id="palette-list" role="listbox"></ul>
   </dialog>
 
   <dialog id="vault-dialog">
     <form method="dialog" id="vault-form" autocomplete="off">
-      <h2>Bitwarden</h2>
+      <header class="vault-head">
+        <span class="vault-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg></span>
+        <span class="vault-title"><h2>Bitwarden</h2><span id="vault-sub"></span></span>
+        <button type="button" id="vault-lock" class="soft" hidden>Bloquear</button>
+      </header>
 
       <!-- Desconectado -->
       <div id="vault-connect" class="vault-view">
@@ -769,6 +827,7 @@
       </div>
 
       <p id="vault-error" class="error" hidden></p>
+      <footer id="vault-foot" class="vault-foot" hidden><span id="vault-synced" class="spacer"></span><span id="vault-locks"></span></footer>
       <div class="dialog-actions">
         <button type="button" id="vault-disconnect" class="danger">Desconectar</button>
         <span class="spacer"></span>

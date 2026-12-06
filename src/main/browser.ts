@@ -1,10 +1,14 @@
 import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
-import type { Bookmark, Store, Tab, Workspace } from './store';
+import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, nativeTheme, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
+import type { Bookmark, SavedTab, Store, Tab, TabGroup, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
+import { Popover } from './popover';
+import { Sheet, type SheetPlace } from './sheet';
+import { memorySheet } from './memory-sheet';
+import { vaultSheet } from './vault/sheet';
 import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
@@ -36,8 +40,7 @@ function proxyErrorText(msg: string): string {
 }
 import { ALL_OFF, DEFAULT_TOGGLES, resolve as resolvePrivacy, siteOf, type Overrides, type Resolved } from './privacy/rules';
 import type { BlockKind } from './privacy/blocker';
-import { privacyMenu } from './privacy/menu';
-import { permissionsMenu } from './permissions-menu';
+import { permissionsSheet, privacySheet } from './site-sheets';
 import type { MenuModelItem } from './menu-model';
 import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
@@ -91,11 +94,13 @@ import { OFFLINE_ERRORS, OfflineCopies } from './reading-offline';
 import { GestureTracker } from './gestures';
 import { blockedSite, FOCUS_ALLOW_MIN, FOCUS_DURATIONS, focusStatus, parseFocusSettings, type FocusSettings, type FocusStatus } from './focus';
 import { newId } from './store';
+import { customCss, customPalette, parseAppearance, themeSource, type Appearance } from '../shared/appearance';
+import { setThemeCss } from './theme-css';
 import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
 import { applyUserAgent, setGoogleCompat } from './user-agent';
-import { clampRatio, parseSplits, partnerOf, splitBounds, type Split } from './split';
+import { clampRatio, joinSpread, parseSplits, partnerOf, splitBounds, SPLIT_JOIN_MS, type Split } from './split';
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
@@ -108,7 +113,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -169,7 +174,7 @@ export class Browser {
   private blockedPushTimer: NodeJS.Timeout | null = null;
 
   // Configurações (DNS): o index.ts aplica e informa aqui.
-  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech'> = {
+  private settings: Omit<SettingsInfo, 'privacy' | 'spellcheck' | 'downloadAsk' | 'historyOn' | 'searchSuggest' | 'bookmarkBar' | 'downloadKeepDays' | 'autoPip' | 'pipOnTop' | 'vaultMatch' | 'defaultBrowser' | 'googleCompat' | 'sync' | 'translateTo' | 'translateLanguages' | 'translateModelsMb' | 'ai' | 'readingOffline' | 'gestures' | 'focus' | 'speech' | 'appearance'> = {
     dns: { mode: 'secure', dohUrl: null, provider: null },
     dnsTest: { status: 'idle' },
   };
@@ -271,6 +276,7 @@ export class Browser {
     this.ensureHasTab(this.activeWorkspaceId);
 
     win.on('resize', () => this.layout());
+    this.applyAppearance(); // cores do tema personalizado nas folhas e menus por cima da página
     // Saiu da tela cheia pelo sistema (tecla do gerenciador de janelas): a interface volta.
     win.on('leave-full-screen', () => {
       if (!this.windowFullscreen) return;
@@ -930,15 +936,28 @@ export class Browser {
     });
   }
 
+  /** Escudo: proteção do site, na folha (como a janela da chave). Fica aberta ao virar um interruptor. */
   showPrivacyMenu(x: number, y: number): void {
     const info = this.sitePrivacy(this.activeTab());
-    if (info) this.popup(this.toTemplate(privacyMenu(info)), x, y);
+    if (!info) { this.siteSheetView?.hide(); return; }
+    this.showSiteSheet(privacySheet(info), () => this.showPrivacyMenu(x, y), x, y);
   }
 
+  /** Engrenagem: permissões do site, na folha. */
   showPermissionsMenu(x: number, y: number): void {
     const tab = this.activeTab();
     const info = tab && this.permissions.siteInfo(tab.workspaceId, tab.url);
-    if (info) this.popup(this.toTemplate(permissionsMenu(info)), x, y);
+    if (!info) { this.siteSheetView?.hide(); return; }
+    this.showSiteSheet(permissionsSheet(info), () => this.showPermissionsMenu(x, y), x, y);
+  }
+
+  /** Cada ação é feita e a folha se redesenha com o estado novo (o ajuste aparece na hora). */
+  private showSiteSheet({ model, commands }: { model: SheetModel; commands: Map<string, UiCommand> }, refresh: () => void,
+    x: number, y: number): void {
+    const sheet = this.siteSheet;
+    const actions = new Map([...commands].map(([k, c]) => [k, () => { this.handleCommand(c); if (sheet.isOpen) refresh(); }] as const));
+    const [, height] = this.win.getContentSize();
+    sheet.show(model, actions, { x: x - 8, y: y + 6, width: 400, align: 'top', maxHeight: Math.max(200, height - y - 16) }, true);
   }
 
   pauseTab(paused: boolean): void {
@@ -1055,6 +1074,12 @@ export class Browser {
       this.pipTabs.delete(tabId);
     }
     this.push();
+  }
+
+  /** Clique no botão "Vídeo flutuante" que fica em cima do vídeo (preload das abas). */
+  pipFromPage(wc: WebContents): void {
+    const tabId = this.tabIdOf(wc);
+    if (tabId) void this.togglePip(wc, tabId);
   }
 
   private checkVideo(wc: WebContents, tabId: string): void {
@@ -1281,7 +1306,7 @@ export class Browser {
       ...(b ? [{ label: b.folder ? 'Excluir a pasta (e o que tem dentro)' : 'Excluir', click: this.run({ type: 'bookmark:remove', bookmarkId: b.id }) },
         { type: 'separator' as const }] : []),
       { label: 'Gerenciar favoritos…', click: () => { this.focusUi(); this.emit({ type: 'manage-bookmarks' }); } },
-      { label: 'Mostrar a barra de favoritos', type: 'checkbox', checked: this.bookmarkBarOn(), accelerator: 'CmdOrCtrl+Shift+B',
+      { label: 'Mostrar os favoritos na barra lateral', type: 'checkbox', checked: this.bookmarkBarOn(), accelerator: 'CmdOrCtrl+Shift+B',
         click: this.run({ type: 'settings:bookmark-bar', show: !this.bookmarkBarOn() }) },
     );
     this.popup(items, x, y);
@@ -1291,6 +1316,25 @@ export class Browser {
   private addBookmarkTo(parentId: string | null): void {
     const b = this.addBookmark();
     if (b && b.parentId !== parentId) this.store.moveBookmark(b.id, parentId, Number.MAX_SAFE_INTEGER);
+    this.push();
+  }
+
+  // ------------------------------------------------------------ aparência (tema)
+
+  appearance(): Appearance {
+    return parseAppearance(this.store.getKv('appearance'));
+  }
+
+  /** Claro/escuro em tudo (interface, páginas internas e sites) e as cores do personalizado. */
+  private applyAppearance(a = this.appearance()): void {
+    nativeTheme.themeSource = themeSource(a);
+    setThemeCss(customCss(a));
+    if (!this.win.isDestroyed()) this.win.setBackgroundColor(customPalette(a)?.['--bg'] ?? (nativeTheme.shouldUseDarkColors ? '#1b1c1f' : '#f4f4f2'));
+  }
+
+  setAppearance(a: Appearance): void {
+    this.store.setKv('appearance', JSON.stringify(a));
+    this.applyAppearance(a);
     this.push();
   }
 
@@ -1912,6 +1956,21 @@ export class Browser {
     this.splits()[active.workspaceId] = { a: active.id, b: other.id, ratio: 0.5 };
     this.saveSplits();
     this.showActive();
+    this.animateJoin();
+  }
+
+  /** Início da animação das metades se juntando (null: parada). */
+  private joinStart: number | null = null;
+  private joinTimer: ReturnType<typeof setInterval> | null = null;
+  private animateJoin(): void {
+    if (this.joinTimer) clearInterval(this.joinTimer);
+    this.joinStart = Date.now();
+    this.layout();
+    this.joinTimer = setInterval(() => {
+      const done = this.joinStart === null || Date.now() - this.joinStart >= SPLIT_JOIN_MS;
+      if (done) { this.joinStart = null; clearInterval(this.joinTimer!); this.joinTimer = null; }
+      if (!this.win.isDestroyed()) this.layout();
+    }, 16);
   }
 
   private closeSplit(): void {
@@ -2029,7 +2088,7 @@ export class Browser {
     const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
     if (second && split) {
-      const b = splitBounds(this.bounds, split, this.attachedTabId);
+      const b = splitBounds(this.bounds, split, this.attachedTabId, this.joinStart === null ? 0 : joinSpread(Date.now() - this.joinStart));
       view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
       second.setVisible(!hide && this.bounds.width > 0);
       second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
@@ -2594,6 +2653,7 @@ export class Browser {
   ungroup(groupId: string): void {
     const g = this.groupInActiveWorkspace(groupId);
     if (!g) return;
+    this.detachSaved(g); // salvo: fica na barra lateral com as abas de agora
     this.reorder(g.workspaceId, (tabs) => tabs.map((t) => (t.groupId === groupId ? { ...t, groupId: null } : t)));
     this.store.deleteGroup(groupId);
   }
@@ -2601,7 +2661,98 @@ export class Browser {
   closeGroup(groupId: string): void {
     const g = this.groupInActiveWorkspace(groupId);
     if (!g) return;
+    // Salvo: guarda todas as abas antes de fechar (fechando uma a uma, a cópia iria encolhendo).
+    this.detachSaved(g);
     for (const t of this.store.listTabs(g.workspaceId)) if (t.groupId === groupId) this.closeTab(t.id);
+  }
+
+  // ------------------------------------------------------------ grupos salvos no workspace
+
+  /** Abas do grupo como ficam guardadas (só páginas de verdade; a página inicial não conta). */
+  private savedTabsOf(g: TabGroup): SavedTab[] {
+    return this.store.listTabs(g.workspaceId)
+      .filter((t) => t.groupId === g.id && /^https?:\/\//i.test(t.url))
+      .map((t) => ({ url: t.url, title: t.title || t.url, favicon: t.favicon }));
+  }
+
+  /** Salvar (ou deixar de salvar) o grupo no workspace. */
+  saveGroup(groupId: string, saved: boolean): void {
+    const g = this.groupInActiveWorkspace(groupId);
+    if (!g || saved === Boolean(g.savedId)) return;
+    if (saved) {
+      const id = newId();
+      this.store.createSavedGroup({ id, workspaceId: g.workspaceId, name: g.name, color: g.color, tabs: this.savedTabsOf(g) });
+      this.store.setGroupSaved(g.id, id);
+    } else if (g.savedId) {
+      this.store.deleteSavedGroup(g.savedId);
+    }
+    this.push();
+  }
+
+  /** Grava as abas de agora no grupo salvo e solta o grupo aberto dele (vai fechar ou desagrupar). */
+  private detachSaved(g: TabGroup): void {
+    if (!g.savedId) return;
+    const tabs = this.savedTabsOf(g);
+    if (tabs.length) this.store.updateSavedGroup(g.savedId, { name: g.name, color: g.color, tabs });
+    this.store.setGroupSaved(g.id, null);
+  }
+
+  /** Mantém os grupos salvos iguais aos abertos (nome, cor, abas). Roda a cada atualização da tela. */
+  private syncSavedGroups(workspaceId: string): void {
+    for (const g of this.store.listGroups(workspaceId)) {
+      if (!g.savedId) continue;
+      const tabs = this.savedTabsOf(g);
+      if (!tabs.length) continue; // só a página inicial no grupo: guarda o que tinha
+      const json = JSON.stringify([g.name, g.color, tabs]);
+      if (this.savedSync.get(g.savedId) === json) continue;
+      this.savedSync.set(g.savedId, json);
+      this.store.updateSavedGroup(g.savedId, { name: g.name, color: g.color, tabs });
+    }
+  }
+  private readonly savedSync = new Map<string, string>();
+
+  /** Reabre o grupo salvo com todas as abas (no fim da faixa); se já está aberto, só leva até ele. */
+  openSavedGroup(savedId: string): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    const open = this.store.listGroups(s.workspaceId).find((g) => g.savedId === savedId);
+    if (open) {
+      const first = this.store.listTabs(s.workspaceId).find((t) => t.groupId === open.id);
+      if (first) this.revealTab(first.id);
+      return;
+    }
+    if (!s.tabs.length) return;
+    const ids: string[] = [];
+    let after: string | null = null;
+    for (const t of s.tabs) {
+      const tab = this.store.insertTab({ id: newId(), workspaceId: s.workspaceId, url: t.url, title: t.title },
+        after ?? this.store.listTabs(s.workspaceId).at(-1)?.id ?? null);
+      if (t.favicon) this.store.updateTab(tab.id, { favicon: t.favicon });
+      ids.push(tab.id);
+      after = tab.id;
+    }
+    const group = this.store.createGroup({ id: newId(), workspaceId: s.workspaceId, name: s.name, color: s.color, savedId });
+    this.reorder(s.workspaceId, (tabs) => ids.reduce((acc, id) => setGroup(acc, id, group.id), tabs));
+    this.activateTab(ids[0]);
+  }
+
+  forgetSavedGroup(savedId: string): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    this.store.deleteSavedGroup(savedId);
+    this.savedSync.delete(savedId);
+    this.push();
+  }
+
+  showSavedGroupMenu(savedId: string, x: number, y: number): void {
+    const s = this.store.getSavedGroup(savedId);
+    if (!s || s.workspaceId !== this.activeWorkspaceId) return;
+    const open = this.store.listGroups(s.workspaceId).some((g) => g.savedId === savedId);
+    this.popup([
+      { label: open ? 'Ir para o grupo' : `Abrir ${s.tabs.length === 1 ? 'a aba' : `as ${s.tabs.length} abas`}`, click: this.run({ type: 'saved-group:open', savedId }) },
+      { type: 'separator' },
+      { label: 'Esquecer o grupo', click: this.run({ type: 'saved-group:forget', savedId }) },
+    ], x, y);
   }
 
   collapseGroup(groupId: string, collapsed: boolean): void {
@@ -2755,6 +2906,8 @@ export class Browser {
       { label: 'Nova aba no grupo', click: () => {
         this.handleCommand({ type: 'group:new-tab', groupId });
       } },
+      { type: 'separator' },
+      { label: 'Salvar no workspace', type: 'checkbox', checked: Boolean(g.savedId), click: this.run({ type: 'group:save', groupId, saved: !g.savedId }) },
       { type: 'separator' },
       { label: 'Desagrupar', click: this.run({ type: 'group:ungroup', groupId }) },
       { label: 'Fechar grupo', click: this.run({ type: 'group:close', groupId }) },
@@ -2962,6 +3115,7 @@ export class Browser {
       case 'import:scan': this.scanImportSources(); break;
       case 'import:bookmarks': this.importBookmarks(cmd.sourceId, cmd.workspaceId); break;
       case 'settings:bookmark-bar': this.store.setKv('bookmark-bar', cmd.show ? '1' : '0'); break;
+      case 'settings:appearance': this.setAppearance(cmd.appearance); break;
       case 'history:view': this.historyQuery = cmd.open ? cmd.query : null; break;
       case 'history:delete': this.store.deleteVisit(this.activeWorkspaceId, cmd.url); break;
       case 'bookmark:open': this.openBookmark(cmd.bookmarkId, cmd.newTab ?? false); break;
@@ -2991,6 +3145,10 @@ export class Browser {
       case 'group:collapse': this.collapseGroup(cmd.groupId, cmd.collapsed); break;
       case 'group:ungroup': this.ungroup(cmd.groupId); break;
       case 'group:close': this.closeGroup(cmd.groupId); break;
+      case 'group:save': this.saveGroup(cmd.groupId, cmd.saved); break;
+      case 'saved-group:open': this.openSavedGroup(cmd.savedId); break;
+      case 'saved-group:forget': this.forgetSavedGroup(cmd.savedId); break;
+      case 'saved-group:menu': this.showSavedGroupMenu(cmd.savedId, cmd.x, cmd.y); break;
       case 'group:menu': this.showGroupMenu(cmd.groupId, cmd.x, cmd.y); break;
       case 'group:new-tab': this.newTabInGroup(cmd.groupId); break;
       case 'group:move': {
@@ -3043,8 +3201,15 @@ export class Browser {
       case 'workspace:proxy-test': void this.testWorkspaceProxy(cmd.workspaceId); break;
       case 'workspace:update': this.updateWorkspace(cmd.workspaceId, cmd.name, cmd.color, cmd.home, cmd.hibernateAfterMin, cmd.hiddenHibernateMin, cmd.icon); break;
       case 'workspace:delete': void this.deleteWorkspace(cmd.workspaceId); break;
-      case 'layout:bounds': this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height }; this.layout(); break;
-      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) this.closeSuggestions(); this.layout(); break;
+      case 'layout:bounds':
+        this.bounds = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height };
+        this.layout();
+        // Regressão: a área da página mudava (janela, painel) e o monitor ficava no lugar antigo até reabrir.
+        if (this.memorySheetView?.isOpen) this.memorySheetView.relayout(this.memoryPlace());
+        break;
+      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); this.siteSheetView?.hide(); } this.layout(); this.syncMemorySheet(); break;
+      case 'popover:show': this.closeSuggestions(); this.popover.show(cmd.menuId, { x: cmd.x, y: cmd.y, side: cmd.side, align: cmd.align }, cmd.title, cmd.items); break;
+      case 'popover:hide': if (this.menuPopover) this.popover.hide(); break;
       case 'permission:answer': this.permissions.answer(cmd.promptId, cmd.decision, cmd.remember); break;
       case 'permission:set': this.permissions.set(this.activeWorkspaceId, cmd.origin, cmd.kind, cmd.decision); break;
       case 'update:download':
@@ -3070,6 +3235,72 @@ export class Browser {
   private suggestPopup: AddressPopup | null = null;
   get addressPopup(): AddressPopup {
     return (this.suggestPopup ??= new AddressPopup(this.win));
+  }
+  /** Menus da UI por cima da página (pastas de favoritos, "⋯"). */
+  private menuPopover: Popover | null = null;
+  // ------------------------------------------------------------ folhas por cima da página
+
+  private vaultSheetView: Sheet | null = null;
+  private memorySheetView: Sheet | null = null;
+  private siteSheetView: Sheet | null = null;
+  /** Proteção e permissões do site (escudo e engrenagem): uma folha só, fecha ao clicar fora. */
+  get siteSheet(): Sheet {
+    return (this.siteSheetView ??= new Sheet(this.win, 'site', true, () => {}));
+  }
+  /** Janela da chave (Bitwarden): fecha ao clicar fora. */
+  get vaultSheet(): Sheet {
+    return (this.vaultSheetView ??= new Sheet(this.win, 'vault', true, () => {}));
+  }
+  /** Monitor de memória: flutua no canto inferior direito da página até ser fechado. */
+  get memorySheet(): Sheet {
+    return (this.memorySheetView ??= new Sheet(this.win, 'memory', false, () => {}));
+  }
+  /** Qual folha mandou a mensagem (null = nenhuma: a mensagem é ignorada). */
+  sheetOf(event: Electron.IpcMainEvent): Sheet | null {
+    if (this.vaultSheetView?.isSender(event)) return this.vaultSheetView;
+    if (this.memorySheetView?.isSender(event)) return this.memorySheetView;
+    if (this.siteSheetView?.isSender(event)) return this.siteSheetView;
+    return null;
+  }
+  /** Clique numa folha; null = Esc / fechar. */
+  pickSheet(sheet: Sheet, key: string | null): void {
+    if (key === null) {
+      if (sheet === this.memorySheetView) this.toggleMemoryMonitor(false);
+      else sheet.hide();
+      return;
+    }
+    sheet.pick(key);
+  }
+
+  private memoryPlace(): SheetPlace {
+    const b = this.bounds;
+    return { x: Math.max(b.x, b.x + b.width - 12 - 360), y: b.y + b.height - 12, width: 360, align: 'bottom', maxHeight: Math.max(160, b.height - 24) };
+  }
+
+  private syncMemorySheet(): void {
+    const r = this.memoryReport;
+    if (!r) { this.memorySheetView?.hide(); return; }
+    const wsColor = new Map(this.store.listWorkspaces().map((w) => [w.id, w.color]));
+    const { model, commands } = memorySheet(r, wsColor);
+    const actions = new Map([...commands].map(([k, c]) => [k, () => this.handleCommand(c)] as const));
+    this.memorySheet.setHidden(this.overlayOpen || this.pageFullscreenTabId !== null || this.bounds.width === 0);
+    this.memorySheet.show(model, actions, this.memoryPlace(), false);
+  }
+
+  get popover(): Popover {
+    return (this.menuPopover ??= new Popover(this.win, (menuId) => this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false })));
+  }
+  /** Clique num menu por cima da página: a UI decide o que fazer. */
+  pickPopover(pick: { itemId: string; action: 'open' | 'toggle'; newTab: boolean } | null): void {
+    const menuId = this.popover.openMenu;
+    if (!menuId) return;
+    if (!pick) return this.popover.hide();
+    if (pick.action === 'open') {
+      this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'open', newTab: pick.newTab });
+      this.popover.hide();
+    } else {
+      this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'toggle', newTab: false });
+    }
   }
 
   private addressAt = { x: 0, y: 0, width: 0 };
@@ -3406,12 +3637,25 @@ export class Browser {
     return { status: status as 'locked' | 'unlocked', count: v ? loginsFor(v.logins, url, this.vaultMatch()).length : 0 };
   }
 
+  /** Janela da chave: os logins do site (Preencher), cartões, endereços, códigos e gerar senha. */
   showVaultMenu(x: number, y: number): void {
     const url = this.liveUrl() ?? this.activeTab()?.url ?? '';
     const v = this.vaultProvider?.vault();
     const site = siteOf(url) ?? url;
-    this.popup(this.toTemplate(vaultMenu(this.vaultProvider?.status() ?? 'disconnected', v ? loginsFor(v.logins, url, this.vaultMatch()) : [], site,
-      this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url))), x, y);
+    const status = this.vaultProvider?.status() ?? 'disconnected';
+    const matches = v ? loginsFor(v.logins, url, this.vaultMatch()) : [];
+    const items = vaultMenu(status, matches, site, this.passkeys.conditionalOptions(this.activeTab()?.id ?? null), v ?? undefined, securePage(url));
+    this.lastMenu = this.toTemplate(items); // os mesmos itens, para os testes clicarem direto
+    const ids = new Set(matches.map((l) => l.id));
+    const info = this.vaultInfo;
+    const { model, commands } = vaultSheet({
+      status, email: info.email, lastSync: info.lastSync, lockAfterMin: info.lockAfterMin, items,
+      others: v ? v.logins.filter((l) => !ids.has(l.id)) : [], now: Date.now(),
+    });
+    const sheet = this.vaultSheet;
+    const actions = new Map([...commands].map(([k, c]) => [k, () => { sheet.hide(); this.handleCommand(c); }] as const));
+    const [, height] = this.win.getContentSize();
+    sheet.show(model, actions, { x: x - 8, y: y + 6, width: 400, align: 'top', maxHeight: Math.max(200, height - y - 16) }, true);
   }
 
   /** Botão direito num campo: só os cartões e endereços. */
@@ -3671,7 +3915,9 @@ export class Browser {
     this.pushScheduled = true;
     queueMicrotask(() => {
       this.pushScheduled = false;
+      this.syncSavedGroups(this.activeWorkspaceId);
       if (!this.win.isDestroyed()) this.win.webContents.send('ui:state', this.snapshot());
+      this.syncMemorySheet();
       const t = this.activeTab();
       const key = t ? `${t.id}|${this.views.has(t.id) ? this.views.get(t.id)!.webContents.getURL() : ''}` : '';
       if (key !== this.aiPageKey) { this.aiPageKey = key; this.ai.activeChanged(); }
@@ -3709,7 +3955,11 @@ export class Browser {
       }),
       activeWorkspaceId: ws.id,
       tabs,
-      groups: this.store.listGroups(ws.id).map(({ id, name, color, collapsed }) => ({ id, name, color, collapsed })),
+      groups: this.store.listGroups(ws.id).map(({ id, name, color, collapsed, savedId }) => ({ id, name, color, collapsed, saved: savedId !== null })),
+      savedGroups: (() => {
+        const open = new Set(this.store.listGroups(ws.id).map((g) => g.savedId));
+        return this.store.listSavedGroups(ws.id).map(({ id, name, color, tabs }) => ({ id, name, color, count: tabs.length, open: open.has(id) }));
+      })(),
       activeTabId: ws.activeTabId,
       permissionPrompt: this.permissions.promptFor(ws.activeTabId, this.activePanelId),
       sitePermissions: this.permissions.siteInfo(ws.id, active?.url ?? null),
@@ -3734,7 +3984,7 @@ export class Browser {
         translateLanguages: Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })),
         spellcheck: parseSpellcheck(this.store.getKv('spellcheck')), downloadAsk: this.store.getKv('download-ask') === '1', downloadKeepDays: this.downloadKeepDays(), autoPip: this.autoPipOn(), pipOnTop: this.pipOnTop(), vaultMatch: this.vaultMatch() === MATCH.Domain ? 'domain' : 'host', defaultBrowser: this.defaultBrowser, googleCompat: this.store.getKv('google-compat') !== '0',
         sync: this.syncService?.info() ?? { status: 'off', provider: null, lastSync: null, error: null, remembered: false },
-        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(),
+        historyOn: this.store.getKv('history-off') !== '1', searchSuggest: this.store.getKv('search-suggest') !== '0', bookmarkBar: this.bookmarkBarOn(), appearance: this.appearance(),
         ai: this.ai.settingsInfo(this.cipher !== null),
         gestures: this.gesturesOn(),
         focus: this.focusSettings(),

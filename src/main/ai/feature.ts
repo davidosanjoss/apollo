@@ -12,7 +12,7 @@ import { AiService, pageTextForAi, type AiStorage } from './service';
 import { shorten } from '../context-menu';
 import { AI_ASSISTANT_NAMES, focusComposerScript, isAssistant, pageForSite, parseAssistants, readComposerScript, selectionForSite, siteInfo,
   type AiAssistant, type AiSite } from './sites';
-import { AI_BAR_ROW } from '../../shared/types';
+import { AI_BAR_ROW, AI_CARD_PAD, AI_CARD_RADIUS } from '../../shared/types';
 
 /** Mundo isolado para ler o texto da página (não vê nem altera os scripts dela). */
 const TEXT_WORLD = 1004;
@@ -180,11 +180,13 @@ export class AiFeature {
     const b = this.host.panelBounds();
     const site = this.site();
     const bar = (site ? 2 : 1) * AI_BAR_ROW;
-    const bounds = { x: b.x, y: b.y + bar, width: b.width, height: Math.max(0, b.height - bar) };
+    // Dentro do cartão desenhado pela UI: margem + borda de 1px; os cantos da página acompanham o cartão.
+    const inset = AI_CARD_PAD + 1;
+    const bounds = { x: b.x + inset, y: b.y + inset + bar, width: Math.max(0, b.width - 2 * inset), height: Math.max(0, b.height - 2 * inset - bar) };
     const visible = !this.host.overlayOpen() && bounds.width > 0;
     if (!site) {
       this.hideSite();
-      this.panel.show(bounds, visible);
+      this.panel.show(bounds, visible, AI_CARD_RADIUS - 1);
       return;
     }
     this.panel.hide();
@@ -195,6 +197,7 @@ export class AiFeature {
       this.shownSite = view;
     }
     view.setBounds(bounds);
+    view.setBorderRadius(AI_CARD_RADIUS - 1);
     view.setVisible(visible);
   }
 

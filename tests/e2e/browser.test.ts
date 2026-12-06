@@ -192,10 +192,20 @@ describe('engrenagem (permissões do site)', () => {
     await app.send({ type: 'tab:close', tabId: (await app.state()).activeTabId! });
   });
 
-  it('clicar abre o menu sem travar o navegador', async () => {
+  // Ler o estado (app.state/until) devolve o foco à página e fecha a janela: confere tudo nela antes.
+  it('clicar abre a janela das permissões; "Bloquear" grava e fica marcado', async () => {
     await app.until((s) => s.sitePermissions !== null, 'site ativo');
     await app.ui.mouseClick('#site-btn');
-    await sleep(300);
+    const sh = await app.page('apollo://sheet/index.html?site');
+    const cam = '.row[data-key="media-video"]';
+    const marked = () => sh.eval<string>(`document.querySelector('${cam} .seg button.on')?.textContent ?? ''`);
+    await waitFor(async () => (await marked()) === 'Padrão', 'janela das permissões');
+    await sh.mouseClick(`${cam} .seg button:nth-child(3)`);
+    await waitFor(async () => (await marked()) === 'Bloquear', 'marcado (a janela continua aberta)');
+    expect(await sh.eval<string>(`document.querySelector('${cam} .s').textContent`)).toBe('Bloqueado neste site');
+    await sh.mouseClick(`${cam} .seg button:nth-child(1)`);
+    await waitFor(async () => (await marked()) === 'Padrão', 'de volta ao padrão');
+    expect((await app.state()).sitePermissions!.entries.find((e) => e.kind === 'media-video')!.decision).toBeNull();
     await app.send({ type: 'tab:reload' });
     await app.until((s) => !app.activeTab(s).loading, 'responde');
   });

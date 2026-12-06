@@ -177,7 +177,7 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     if (s.zoom !== 100) a('zoom-reset', `Voltar o zoom a 100% (está em ${s.zoom}%)`, cmd({ type: 'zoom:set', dir: 'reset' }), 'Ctrl+0');
   }
   a('bookmarks-manager', 'Gerenciar favoritos (pastas)', { kind: 'ui', action: 'bookmarks-manager' });
-  a('bookmark-bar', s.settings?.bookmarkBar === false ? 'Mostrar a barra de favoritos' : 'Esconder a barra de favoritos',
+  a('bookmark-bar', s.settings?.bookmarkBar === false ? 'Mostrar os favoritos na barra lateral' : 'Esconder os favoritos da barra lateral',
     cmd({ type: 'settings:bookmark-bar', show: s.settings?.bookmarkBar === false }), 'Ctrl+Shift+B');
   a('history', 'Histórico', { kind: 'ui', action: 'history' }, 'Ctrl+H');
   a('memory', s.memory ? 'Fechar o monitor de memória' : 'Monitor de memória', cmd({ type: 'memory:toggle', open: !s.memory }), 'Shift+Esc');

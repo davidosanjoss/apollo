@@ -28,12 +28,12 @@ async function open(title: string) {
 describe('favoritos', () => {
   it('estrela marca a página e abre o diálogo para editar o nome', async () => {
     await open('Moodle');
-    expect(await ui<string>(`document.getElementById('bookmark-btn').textContent`)).toBe('☆');
+    expect(await ui<boolean>(`document.getElementById('bookmark-btn').classList.contains('on')`)).toBe(false);
     await app.ui.mouseClick('#bookmark-btn');
     await waitFor(dialogOpen, 'diálogo do favorito');
     const s = await app.until((x) => x.activeBookmarkId !== null, 'favoritado');
     expect(s.bookmarks.map((b) => b.title)).toEqual(['Moodle']);
-    expect(await ui<string>(`document.getElementById('bookmark-btn').textContent`)).toBe('★');
+    expect(await ui<boolean>(`document.getElementById('bookmark-btn').classList.contains('on')`)).toBe(true);
     await ui(`document.getElementById('bookmark-title').value = 'Moodle UFMG'; document.getElementById('bookmark-form').requestSubmit(); true`);
     await app.until((x) => x.bookmarks[0]?.title === 'Moodle UFMG', 'renomeado');
     expect(await dialogOpen()).toBe(false);

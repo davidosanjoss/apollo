@@ -42,6 +42,8 @@ describe('tela cheia', () => {
     await waitFor(async () => { const z = await sizes(); return z.page[0] === z.win[0] && z.page[1] === z.win[1]; }, 'página cobre a janela');
     await page.eval('document.exitFullscreen().then(() => true)');
     await app.until((s) => s.fullscreen === null, 'saiu');
+    // Regressão (visual novo): coberta pela página, a interface não avisava o espaço de volta e a
+    // página ficava na janela inteira depois de sair da tela cheia.
     await waitFor(async () => (await sizes()).page[0] === normal.page[0], 'voltou ao espaço da aba');
   });
 

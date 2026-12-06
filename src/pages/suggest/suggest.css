@@ -1,16 +1,19 @@
 /* Linhas de 34px e margem de 6px: iguais a ROW_HEIGHT e LIST_PADDING (src/main/address-popup.ts). */
-:root { --panel: #1f1f25; --panel-2: #2a2a32; --text: #e6e6ea; --muted: #9a9aa5; --accent: #7c5cff; }
+:root { --panel: #ffffff; --panel-2: #ececea; --line: #e2e2df; --text: #1f2023; --muted: #6b6c72; --accent: #2f6feb; --sel: #e8effd; }
+@media (prefers-color-scheme: dark) {
+  :root { --panel: #2a2b30; --panel-2: #34353a; --line: #3a3b41; --text: #ececee; --muted: #9c9da3; --accent: #4c86f5; --sel: #24314d; }
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font: 13px system-ui, sans-serif; color: var(--text); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font: 13px Inter, "Segoe UI", system-ui, sans-serif; color: var(--text); }
 #list {
   list-style: none; margin: 0; padding: 6px; height: 100%;
-  background: var(--panel); border: 1px solid var(--panel-2); border-radius: 0 0 10px 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
 }
-li { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 6px; cursor: pointer; user-select: none; }
+li { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px; cursor: pointer; user-select: none; }
 li:hover { background: var(--panel-2); }
-li.selected { background: var(--accent); color: #fff; }
+li.selected { background: var(--sel); color: var(--text); }
 .icon { width: 16px; flex-shrink: 0; text-align: center; color: var(--muted); }
-li.selected .icon, li.selected .url, li.selected .badge { color: #ffffffcc; }
+li.selected .icon, li.selected .url, li.selected .badge { color: var(--muted); }
 .title { flex-shrink: 1; min-width: 0; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .url { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .badge { color: var(--muted); font-size: 11px; flex-shrink: 0; }

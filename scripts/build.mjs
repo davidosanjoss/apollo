@@ -79,6 +79,26 @@ await Promise.all([
     target: 'node24',
     external: ['electron'],
   }),
+  // Preload dos menus por cima da página (pastas de favoritos, "⋯")
+  build({
+    ...common,
+    entryPoints: ['src/preload/popover.ts'],
+    outfile: 'build/popover-preload.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    external: ['electron'],
+  }),
+  // Preload das folhas por cima da página (chave do Bitwarden, monitor de memória)
+  build({
+    ...common,
+    entryPoints: ['src/preload/sheet.ts'],
+    outfile: 'build/sheet-preload.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    external: ['electron'],
+  }),
   // Painel de IA: ponte da página (sandbox) e a página em si.
   build({
     ...common,

@@ -107,6 +107,18 @@ export interface GroupInfo {
   name: string;
   color: string;
   collapsed: boolean;
+  /** Salvo no workspace: ao fechar, fica na barra lateral para reabrir. */
+  saved: boolean;
+}
+
+/** Grupo salvo no workspace (barra lateral): aberto ou fechado, com quantas abas guarda. */
+export interface SavedGroupInfo {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+  /** Já está aberto como grupo na faixa de abas (o clique só leva até ele). */
+  open: boolean;
 }
 
 /** Cores de grupo (as mesmas ideias de Chrome/Opera). */
@@ -200,6 +212,48 @@ export interface MemoryReport {
   tabs: MemoryTab[];
 }
 
+// ------------------------------------------------------------ folhas por cima da página
+// Janela da chave (Bitwarden), proteção e permissões do site, monitor de memória: views próprias, por cima da página, desenhadas
+// por src/pages/sheet a partir deste modelo. Cada clique volta como uma `key`; quem sabe o que fazer
+// com ela é o processo principal (a página da folha nunca manda comandos).
+
+export interface SheetAction { key: string; label: string; enabled?: boolean; primary?: boolean; danger?: boolean }
+export interface SheetRow {
+  key: string;
+  name: string;
+  sub?: string;
+  /** Quadradinho com letra e cor (logins) ou bolinha de cor (workspace da aba). */
+  mark?: { text: string; color: string };
+  dot?: string;
+  tag?: string;
+  value?: string;
+  dim?: boolean;
+  /** Clique na linha. */
+  open?: string;
+  button?: SheetAction;
+  /** Outras ações, num "⋯" que abre embaixo da linha. */
+  more?: SheetAction[];
+  /** Só aparece ao buscar (ex.: logins de outros sites). */
+  searchOnly?: boolean;
+  /** Interruptor no fim da linha (proteções do site); a key é o que acontece ao virar. */
+  toggle?: { key: string; on: boolean; enabled: boolean };
+  /** Botões lado a lado, um marcado (permissões: padrão / permitir / bloquear). */
+  choice?: { key: string; label: string; on: boolean; tone?: 'ok' | 'no' }[];
+}
+export interface SheetModel {
+  title: string;
+  sub?: string;
+  badge?: 'shield' | 'sliders';
+  head?: SheetAction;
+  close?: string;
+  select?: { label: string; title?: string; value: string; options: { value: string; label: string }[] };
+  total?: { big: string; rest: string; over: boolean; meter: number | null };
+  search?: string;
+  sections: { title?: string; rows: SheetRow[] }[];
+  empty?: string;
+  footer?: [string, string];
+}
+
 /** Opções do limite de memória do Apollo (MB; 0 = sem limite). */
 export const MEMORY_LIMIT_OPTIONS_MB = [0, 1024, 2048, 3072, 4096, 6144, 8192] as const;
 
@@ -277,6 +331,8 @@ export interface SettingsInfo {
   searchSuggest: boolean;
   /** Mostrar a barra de favoritos (Ctrl+Shift+B). */
   bookmarkBar: boolean;
+  /** Tema do Apollo (Configurações → Aparência). */
+  appearance: import('./appearance').Appearance;
   /** Tradução local: idioma para o qual as páginas são traduzidas e espaço dos modelos baixados. */
   translateTo: string;
   translateLanguages: { code: string; name: string }[];
@@ -298,6 +354,7 @@ export interface UiState {
   activeWorkspaceId: string;
   tabs: TabInfo[];
   groups: GroupInfo[];
+  savedGroups: SavedGroupInfo[];
   activeTabId: string | null;
   permissionPrompt: PermissionPrompt | null;
   /** Permissões do site da aba ativa (para o painel ao lado da barra de endereço). */
@@ -407,7 +464,10 @@ export interface SpeechInfo {
 }
 
 /** Altura de cada linha da barra no topo do painel de IA (px): assistentes; e, nos sites, as ações. */
-export const AI_BAR_ROW = 34;
+export const AI_BAR_ROW = 44;
+/** Painel de IA como cartão (como no protótipo): margem em volta e borda de 1px; a página fica dentro. */
+export const AI_CARD_PAD = 8;
+export const AI_CARD_RADIUS = 12;
 
 /** Velocidades oferecidas na leitura em voz alta. */
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -441,7 +501,8 @@ export interface DownloadInfo {
 export const DOWNLOAD_KEEP_DAYS = [0, 1, 7, 30, 90] as const;
 export const DEFAULT_DOWNLOAD_KEEP_DAYS = 7;
 
-export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove';
+/** `folder`: abre a pasta onde o arquivo está sendo salvo (botão de progresso da barra de cima). */
+export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'folder' | 'remove';
 
 export interface BookmarkInfo {
   id: string;
@@ -536,9 +597,21 @@ export const PANEL_SUGGESTIONS: { name: string; url: string; mobile?: boolean }[
 /** Tamanhos oferecidos pelo gerador de senhas. */
 export const GENERATOR_LENGTHS = [12, 16, 20, 24, 32, 48, 64] as const;
 
+/** Linha de um menu por cima da página (src/main/popover.ts). `toggle`: tem interruptor (ligado ou não). */
+export interface PopoverItem {
+  id: string;
+  label: string;
+  hint?: string;
+  tooltip?: string;
+  icon?: { kind: 'svg'; d: string } | { kind: 'img'; src: string } | { kind: 'mark'; text: string; color: string };
+  toggle?: boolean;
+}
+
 export type UiCommand =
   /** `end`: no fim da barra e fora de qualquer grupo (botão +). */
   | { type: 'tab:new'; url?: string; end?: boolean }
+  /** Bolinhas da janela (sem a barra de título do sistema). */
+  | { type: 'window:minimize' } | { type: 'window:maximize' } | { type: 'window:close' }
   | { type: 'tab:reopen' }
   | { type: 'tab:close'; tabId: string }
   | { type: 'tab:activate'; tabId: string }
@@ -655,6 +728,7 @@ export type UiCommand =
   /** Botão direito num favorito/pasta da barra (null = na barra vazia). */
   | { type: 'bookmark:context'; bookmarkId: string | null; x: number; y: number }
   | { type: 'settings:bookmark-bar'; show: boolean }
+  | { type: 'settings:appearance'; appearance: import('./appearance').Appearance }
   /** Procurar navegadores instalados com favoritos / importar de um deles para um workspace. */
   | { type: 'import:scan' }
   | { type: 'import:bookmarks'; sourceId: string; workspaceId: string }
@@ -692,6 +766,10 @@ export type UiCommand =
   | { type: 'group:collapse'; groupId: string; collapsed: boolean }
   | { type: 'group:ungroup'; groupId: string }
   | { type: 'group:close'; groupId: string }
+  | { type: 'group:save'; groupId: string; saved: boolean }
+  | { type: 'saved-group:open'; savedId: string }
+  | { type: 'saved-group:forget'; savedId: string }
+  | { type: 'saved-group:menu'; savedId: string; x: number; y: number }
   | { type: 'group:new-tab'; groupId: string }
   /** Arrastar o grupo: `index` na lista de abas sem as do grupo. */
   | { type: 'group:move'; groupId: string; index: number }
@@ -762,6 +840,9 @@ export type UiCommand =
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }
   | { type: 'layout:overlay'; open: boolean }
+  /** Menu por cima da página; o clique volta como evento `popover-pick`. */
+  | { type: 'popover:show'; menuId: string; x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom'; title: string; items: PopoverItem[] }
+  | { type: 'popover:hide' }
   | { type: 'permission:answer'; promptId: string; decision: PermissionDecision; remember: boolean }
   | { type: 'permission:set'; origin: string; kind: PermissionKind; decision: PermissionDecision | null }
   /** Menu nativo da engrenagem (permissões do site da aba ativa) em (x, y). */
@@ -794,6 +875,8 @@ export type UiEvent =
   | { type: 'capture-image'; dataUrl: string }
   /** Abrir as Configurações numa seção (ex.: "IA" pelo painel). */
   | { type: 'open-settings'; section: string }
+  /** Clique num menu por cima da página (`itemId` null: fechou sem escolher). */
+  | { type: 'popover-pick'; menuId: string; itemId: string | null; action: 'open' | 'toggle'; newTab: boolean }
   /** Áudio de um trecho da leitura em voz alta (substitui o que estiver tocando). */
   | { type: 'speech-audio'; id: number; index: number; samples: Float32Array; sampleRate: number };
 

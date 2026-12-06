@@ -203,6 +203,17 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (workspace_id, site)
   );
   `,
+  /* v18: grupos salvos no workspace (fechar o grupo guarda as abas para reabrir de uma vez) */ `
+  CREATE TABLE saved_groups (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    color        TEXT NOT NULL,
+    tabs         TEXT NOT NULL,
+    position     INTEGER NOT NULL
+  );
+  ALTER TABLE tab_groups ADD COLUMN saved_id TEXT;
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
