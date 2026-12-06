@@ -114,6 +114,35 @@ describe('organização das abas', () => {
     await app.until((x) => x.tabs.length === 3, 'fechada');
   });
 
+  it('o botão + abre a aba no fim, fora do grupo (mesmo com uma aba do grupo ativa)', async () => {
+    let s = await app.state();
+    await app.send({ type: 'tab:activate', tabId: byTitle(s, 'C').id });
+    await app.until((x) => app.activeTab(x).title === 'C', 'C ativa');
+    await app.ui.mouseClick('#new-tab');
+    s = await app.until((x) => x.tabs.length === 4, 'nova aba');
+    expect(s.tabs.at(-1)!.id).toBe(s.activeTabId);
+    expect(app.activeTab(s).groupId).toBeNull();
+    await app.send({ type: 'tab:close', tabId: s.activeTabId! });
+    await app.until((x) => x.tabs.length === 3, 'fechada');
+  });
+
+  it('arrastar o chip leva o grupo inteiro para outro lugar', async () => {
+    const dragChip = (title: string, after: boolean) => app.ui.eval(`(() => {
+      const chip = document.querySelector('.group-chip');
+      const target = [...document.querySelectorAll('#tabs .tab')].find((t) => t.querySelector('.title').textContent === ${JSON.stringify(title)});
+      const r = target.getBoundingClientRect();
+      const x = ${after} ? r.right - 2 : r.left + 2;
+      const dt = new DataTransfer();
+      const ev = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: r.top + r.height / 2 }));
+      ev('dragstart', chip); ev('dragover', target); ev('drop', target); ev('dragend', chip); return true; })()`);
+    await dragChip('B', true);
+    let s = await app.until((x) => titles(x).join() === 'B,C,A', 'grupo depois de B');
+    expect(byTitle(s, 'C').groupId).toBe(s.groups[0].id);
+    expect(byTitle(s, 'B').groupId).toBeNull();
+    await dragChip('B', false);
+    s = await app.until((x) => titles(x).join() === 'C,A,B', 'grupo de volta antes de B');
+  });
+
   it('fechar a aba e reabrir: volta para o grupo', async () => {
     let s = await app.state();
     await app.send({ type: 'tab:close', tabId: byTitle(s, 'A').id });

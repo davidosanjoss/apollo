@@ -537,7 +537,8 @@ export const PANEL_SUGGESTIONS: { name: string; url: string; mobile?: boolean }[
 export const GENERATOR_LENGTHS = [12, 16, 20, 24, 32, 48, 64] as const;
 
 export type UiCommand =
-  | { type: 'tab:new'; url?: string }
+  /** `end`: no fim da barra e fora de qualquer grupo (botão +). */
+  | { type: 'tab:new'; url?: string; end?: boolean }
   | { type: 'tab:reopen' }
   | { type: 'tab:close'; tabId: string }
   | { type: 'tab:activate'; tabId: string }
@@ -692,6 +693,8 @@ export type UiCommand =
   | { type: 'group:ungroup'; groupId: string }
   | { type: 'group:close'; groupId: string }
   | { type: 'group:new-tab'; groupId: string }
+  /** Arrastar o grupo: `index` na lista de abas sem as do grupo. */
+  | { type: 'group:move'; groupId: string; index: number }
   | { type: 'group:menu'; groupId: string; x: number; y: number }
   | { type: 'workspace:switch'; workspaceId: string }
   | { type: 'workspace:create'; name: string; color: string; home: string; hibernateAfterMin?: number; hiddenHibernateMin?: number | null; temporary?: boolean; icon?: string | null }

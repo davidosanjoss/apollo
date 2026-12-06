@@ -74,6 +74,24 @@ export function setPinned<T extends OrderTab>(tabs: T[], id: string, pinned: boo
 }
 
 /**
+ * Arrastar um grupo: o bloco inteiro vai para `toIndex` (contado na lista SEM as abas do
+ * grupo). Nunca entre as fixadas nem no meio de outro grupo (aí vai para depois dele).
+ */
+export function moveGroup<T extends OrderTab>(tabs: T[], groupId: string, toIndex: number): T[] {
+  const block = tabs.filter((t) => t.groupId === groupId && !t.pinned);
+  if (block.length === 0) return tabs;
+  const rest = tabs.filter((t) => !block.includes(t));
+  let index = Math.min(Math.max(pinnedCount(rest), toIndex), rest.length);
+  const before = rest[index - 1];
+  const after = rest[index];
+  if (before?.groupId && before.groupId === after?.groupId) {
+    while (rest[index]?.groupId === before.groupId) index++;
+  }
+  rest.splice(index, 0, ...block);
+  return normalize(rest);
+}
+
+/**
  * Coloca a aba num grupo (no fim do bloco dele) ou tira do grupo (logo depois do
  * bloco de onde saiu). Fixada que entra num grupo deixa de ser fixada.
  */

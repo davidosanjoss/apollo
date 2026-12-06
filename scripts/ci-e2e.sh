@@ -11,7 +11,8 @@ sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends gnome-keyring >/dev/null
 
 export XDG_CURRENT_DESKTOP=GNOME
+# Argumentos vão para o vitest (ex.: --shard=1/3 no CI).
 xvfb-run -a dbus-run-session -- bash -c '
   echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-  npm run test:e2e
-'
+  npm run test:e2e -- "$@"
+' _ "$@"

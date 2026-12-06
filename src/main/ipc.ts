@@ -51,7 +51,7 @@ export function parseCommand(raw: unknown): UiCommand | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   switch (c.type) {
-    case 'tab:new': return c.url === undefined || url(c.url) ? (c as UiCommand) : null;
+    case 'tab:new': return (c.url === undefined || url(c.url)) && (c.end === undefined || typeof c.end === 'boolean') ? (c as UiCommand) : null;
     case 'tab:close':
     case 'tab:activate': return str(c.tabId, 64) ? (c as UiCommand) : null;
     case 'tab:navigate': return url(c.url) ? (c as UiCommand) : null;
@@ -171,6 +171,7 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'group:ungroup':
     case 'group:new-tab':
     case 'group:close': return id(c.groupId) ? (c as UiCommand) : null;
+    case 'group:move': return id(c.groupId) && num(c.index) && Number.isInteger(c.index) ? (c as UiCommand) : null;
     case 'group:menu': return id(c.groupId) && num(c.x) && num(c.y) ? (c as UiCommand) : null;
     case 'privacy:set':
       return ['global', 'workspace', 'site'].includes(c.scope as string) && typeof c.feature === 'string'

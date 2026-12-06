@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GroupInfo, TabInfo } from '../../src/shared/types';
-import { buildStrip, computeDrop } from '../../src/renderer/tab-strip';
+import { buildStrip, computeDrop, computeGroupDrop } from '../../src/renderer/tab-strip';
 
 const tab = (id: string, over: Partial<TabInfo> = {}): TabInfo => ({
   id, title: id, url: `https://${id}.com/`, favicon: null, loading: false, canGoBack: false, canGoForward: false,
@@ -52,5 +52,27 @@ describe('computeDrop', () => {
     expect(computeDrop(tabs, 'p', { kind: 'tab', id: 'x', after: false })).toEqual({ index: 1, groupId: undefined });
     expect(computeDrop(tabs, 'a', { kind: 'tab', id: 'a', after: true })).toBeNull();
     expect(computeDrop(tabs, 'nao-existe', { kind: 'end' })).toBeNull();
+  });
+});
+
+describe('computeGroupDrop', () => {
+  const list = [tab('*p', { pinned: true }), tab('a'), tab('x', { groupId: 'g' }), tab('y', { groupId: 'g' }), tab('b'), tab('z', { groupId: 'h' }), tab('w', { groupId: 'h' })];
+  // Sem as abas de g: *p a b z w (índices 0..4).
+  it('antes/depois de uma aba sem grupo, ou no fim', () => {
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: 'b', after: true })).toBe(3);
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: 'a', after: false })).toBe(1);
+    expect(computeGroupDrop(list, 'g', { kind: 'end' })).toBe(5);
+  });
+
+  it('sobre outro grupo: antes ou depois dele inteiro; sobre fixada: logo depois delas', () => {
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: 'z', after: true })).toBe(5);
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: 'w', after: false })).toBe(3);
+    expect(computeGroupDrop(list, 'g', { kind: 'group', id: 'h' })).toBe(3);
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: '*p', after: false })).toBe(1);
+  });
+
+  it('sobre ele mesmo: nada', () => {
+    expect(computeGroupDrop(list, 'g', { kind: 'tab', id: 'x', after: true })).toBeNull();
+    expect(computeGroupDrop(list, 'g', { kind: 'group', id: 'g' })).toBeNull();
   });
 });

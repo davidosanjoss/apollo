@@ -26,6 +26,32 @@ export type DropTarget =
   | { kind: 'group'; id: string }
   | { kind: 'end' };
 
+/**
+ * Converte onde um GRUPO foi solto no comando group:move (índice na lista sem as abas dele).
+ * Sobre uma aba de outro grupo, ou o chip dele, vai antes ou depois do grupo inteiro.
+ */
+export function computeGroupDrop(tabs: TabInfo[], groupId: string, target: DropTarget): number | null {
+  const rest = tabs.filter((t) => t.groupId !== groupId || t.pinned);
+  if (rest.length === tabs.length) return null;
+  switch (target.kind) {
+    case 'end': return rest.length;
+    case 'group': {
+      if (target.id === groupId) return null;
+      const first = rest.findIndex((t) => t.groupId === target.id);
+      return first < 0 ? null : first;
+    }
+    case 'tab': {
+      const i = rest.findIndex((t) => t.id === target.id);
+      if (i < 0) return null; // sobre uma aba do próprio grupo
+      const over = rest[i];
+      if (over.pinned) return rest.filter((t) => t.pinned).length;
+      if (!over.groupId) return i + (target.after ? 1 : 0);
+      const members = rest.map((t, k) => (t.groupId === over.groupId ? k : -1)).filter((k) => k >= 0);
+      return target.after ? members[members.length - 1] + 1 : members[0];
+    }
+  }
+}
+
 /** Converte onde a aba foi solta no comando tab:move (índice final + grupo). */
 export function computeDrop(tabs: TabInfo[], draggedId: string, target: DropTarget): { index: number; groupId: string | null | undefined } | null {
   const dragged = tabs.find((t) => t.id === draggedId);

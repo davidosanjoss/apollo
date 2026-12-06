@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinGroupInPlace, moveTab, normalize, setGroup, setPinned, type OrderTab } from '../../src/main/tab-order';
+import { joinGroupInPlace, moveGroup, moveTab, normalize, setGroup, setPinned, type OrderTab } from '../../src/main/tab-order';
 
 // Notação compacta: "a" normal, "*a" fixada, "a:g" no grupo g.
 const tabs = (spec: string): OrderTab[] => spec.split(' ').map((s) => {
@@ -96,5 +96,23 @@ describe('joinGroupInPlace', () => {
 
   it('fora do bloco: é puxada para junto do grupo', () => {
     expect(show(joinGroupInPlace(tabs('c:g b n'), 'n', 'g'))).toBe('c:g n:g b');
+  });
+});
+
+describe('moveGroup (arrastar o grupo)', () => {
+  it('o bloco inteiro muda de lugar, entre abas e outros grupos', () => {
+    expect(show(moveGroup(tabs('a x:g y:g b c'), 'g', 3))).toBe('a b c x:g y:g');
+    expect(show(moveGroup(tabs('a b x:g y:g'), 'g', 0))).toBe('x:g y:g a b');
+    expect(show(moveGroup(tabs('x:g y:g z:h w:h'), 'g', 2))).toBe('z:h w:h x:g y:g');
+  });
+
+  it('nunca entre as fixadas nem no meio de outro grupo', () => {
+    expect(show(moveGroup(tabs('*p a x:g'), 'g', 0))).toBe('*p x:g a');
+    expect(show(moveGroup(tabs('x:g z:h w:h'), 'g', 1))).toBe('z:h w:h x:g');
+  });
+
+  it('grupo sem abas: nada muda', () => {
+    const t = tabs('a b');
+    expect(moveGroup(t, 'g', 0)).toBe(t);
   });
 });

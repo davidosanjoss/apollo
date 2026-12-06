@@ -13,7 +13,7 @@
 | `main` | Só versões **estáveis**. Cada commit na `main` corresponde a uma versão com tag. |
 | `dev` | Desenvolvimento. Todo trabalho entra aqui (direto ou via branches `feat/*`, `fix/*`). |
 
-O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `main` (Linux e Windows). PRs de quem contribui pela primeira vez esperam a aprovação de um mantenedor para rodar.
+O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `main` (Linux e Windows). Os testes de integração rodam em 3 partes paralelas e a compatibilidade com o Bitwarden num trabalho próprio; as checagens `build (ubuntu-latest)` e `build (windows-latest)` (tipos, unitários e build) só passam se esses também passaram. PRs de quem contribui pela primeira vez esperam a aprovação de um mantenedor para rodar.
 
 ## Versionamento
 

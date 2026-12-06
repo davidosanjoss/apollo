@@ -2,7 +2,11 @@ name: CI
 
 # Repositório público (minutos gratuitos): Linux e Windows em todo push na dev e em PRs
 # para a dev (contribuições) e para a main (versões). Os nomes "build (ubuntu-latest)" e
-# "build (windows-latest)" são checagens obrigatórias na proteção da main.
+# "build (windows-latest)" são checagens obrigatórias na proteção da main: elas só passam
+# se a integração e o Bitwarden também passaram.
+#
+# Integração (~5 min seguidos) e Bitwarden (~2,5 min) rodam em paralelo, em trabalhos
+# separados: a integração dividida em 3 partes, cada uma com o seu Apollo e a sua tela.
 on:
   push:
     branches: [dev]
@@ -13,13 +17,51 @@ permissions:
   contents: read
 
 jobs:
+  e2e:
+    name: integração (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Testes de integração (app real, tela virtual)
+        run: scripts/ci-e2e.sh --shard=${{ matrix.shard }}/3
+
+  interop:
+    name: Bitwarden (Vaultwarden + CLI oficial)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compatibilidade com o Bitwarden
+        run: npm run test:interop
+
   build:
+    needs: [e2e, interop]
+    # Roda mesmo se algum falhou, para a checagem obrigatória falhar (pulada contaria como ok).
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Integração e Bitwarden passaram
+        if: needs.e2e.result != 'success' || needs.interop.result != 'success'
+        run: |
+          echo "integração: ${{ needs.e2e.result }} · Bitwarden: ${{ needs.interop.result }}"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -30,12 +72,6 @@ jobs:
         run: npm run typecheck
       - name: Testes unitários
         run: npm test
-      - name: Testes de integração (app real, tela virtual)
-        if: runner.os == 'Linux'
-        run: scripts/ci-e2e.sh
-      - name: Compatibilidade com o Bitwarden (Vaultwarden + CLI oficial)
-        if: runner.os == 'Linux'
-        run: npm run test:interop
       - name: Build (sem instalador)
         run: |
           node scripts/build.mjs --prod

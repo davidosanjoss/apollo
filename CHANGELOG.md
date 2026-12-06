@@ -4,7 +4,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
-## [0.14.0] - 2026-12-02
+## [0.14.0] - 2026-12-05
 
 ### Adicionado
 - Painel de IA (botão ✦ na barra da direita, ou Ctrl+K): converse com o Claude, o ChatGPT ou o Gemini ao lado da página, com a sua chave de API (Configurações → IA: "Salvar e testar" confere a chave e lista os modelos da sua conta). A chave fica cifrada pelo chaveiro do sistema e só vai ao próprio provedor. Escolha o modelo no topo do painel; as respostas chegam aos poucos e dá para parar no meio. O botão de página inclui o texto da aba atual na pergunta; no botão direito, "Perguntar à IA sobre esta página" ou "…sobre o trecho" (com texto selecionado). A conversa não é guardada: some em "Nova conversa" ou ao fechar o Apollo.
@@ -17,8 +17,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - "Ler depois" offline: ao guardar uma página, o Apollo salva uma cópia dela (texto, imagens e estilo, num arquivo só). Sem internet ou com o site fora do ar, a página abre pela cópia, com um aviso e o botão "Tentar o site de novo"; na lista, o botão ⤓ abre a cópia direto. Tirar da lista apaga a cópia. Liga por padrão; em Configurações → Favoritos dá para desligar e apagar as cópias.
 
 - Leitura em voz alta com voz natural gerada no seu computador (Piper): o botão de alto-falante na barra de endereço (ou Ctrl+Shift+U, Ctrl+K, botão direito na página) lê o artigo da página; com texto selecionado, lê só o trecho (também por "Ler o trecho em voz alta" no botão direito). A barra mostra o trecho atual, com pausar, voltar, avançar, velocidade (0,75× a 2×) e parar; trocar de aba não interrompe. A voz segue o idioma da página (português do Brasil, inglês ou espanhol) ou a escolhida em Configurações → Idiomas. O texto não sai do computador; na primeira leitura de cada idioma a voz (~63 MB, mais 18 MB de dados de pronúncia uma vez só) é baixada e conferida pelo hash, e depois funciona sem internet.
+- Grupos de abas: arraste o nome (chip) do grupo para levá-lo inteiro para outra posição, entre as abas ou antes/depois de outro grupo.
 
 ### Alterado
+- O botão + da barra de abas abre a aba nova sempre no fim, fora de qualquer grupo (antes ela nascia ao lado da aba atual e entrava no grupo dela).
 - Dependências atualizadas (tldts, vitest, electron-builder e outras), sem nenhum alerta de segurança do npm.
 
 ### Corrigido
