@@ -31,6 +31,8 @@ const submit = () => app.ui.eval(`document.getElementById('vault-form').requestS
 describe('cofre do Bitwarden', () => {
   it('conectar pela interface: chave de API + senha mestra', async () => {
     expect((await app.state()).vault.status).toBe('disconnected');
+    // Na barra lateral o botão se chama "Segurança" (abre o Bitwarden).
+    expect(await app.ui.eval<string>(`document.querySelector('#vault-btn .label').textContent`)).toBe('Segurança');
     await app.ui.mouseClick('#vault-btn');
     await waitFor(() => app.ui.eval<boolean>(`document.getElementById('vault-dialog').open`), 'diálogo');
     await field('#vault-server', 'custom');
