@@ -65,6 +65,16 @@ describe('janela de editar o workspace', () => {
     await app.ui.mouseClick('#add-workspace');
     await waitFor(() => ui<boolean>(`document.getElementById('ws-dialog').open`), 'diálogo');
     expect(await ui<string>(`document.getElementById('ws-save').textContent`)).toBe('Criar');
+    // Criar e editar do mesmo tamanho (a de editar tem mais opções e rola por dentro).
+    const size = () => ui<string>(`(() => { const r = document.getElementById('ws-dialog').getBoundingClientRect(); return r.width + 'x' + r.height; })()`);
+    const novo = await size();
+    await ui(`document.getElementById('ws-dialog').close(); true`);
+    await app.ui.eval(`document.querySelector('#workspace-list button').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); true`);
+    await waitFor(() => ui<boolean>(`document.getElementById('ws-dialog').open`), 'editar');
+    expect(await size()).toBe(novo);
+    await ui(`document.getElementById('ws-dialog').close(); true`);
+    await app.ui.mouseClick('#add-workspace');
+    await waitFor(() => ui<boolean>(`document.getElementById('ws-dialog').open`), 'novo de novo');
     expect(await ui<boolean[]>(`['ws-privacy', 'ws-privacy-title', 'ws-proxy', 'ws-proxy-title', 'ws-temporary-row'].map((id) => document.getElementById(id).hidden)`))
       .toEqual([true, true, true, true, false]);
     await ui(`document.getElementById('ws-dialog').close(); true`);
