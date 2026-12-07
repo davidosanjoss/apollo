@@ -14,7 +14,9 @@ Navegador pessoal, leve e focado em privacidade, construído sobre Chromium (Ele
 
 ## Download
 
-Versões estáveis: [Releases](https://github.com/davidosanjoss/apollo/releases) (AppImage e tar.gz para Linux; instalador `.exe` e zip para Windows). O app avisa quando há versão nova e mostra o que mudou; AppImage e instalador do Windows se atualizam sozinhos.
+Versões estáveis: [Releases](https://github.com/davidosanjoss/apollo/releases) (AppImage e tar.gz para Linux; instalador `.exe` e zip para Windows; `.dmg` e zip para macOS, Apple Silicon e Intel). O app avisa quando há versão nova e mostra o que mudou; AppImage e instalador do Windows se atualizam sozinhos.
+
+macOS: o Apollo ainda não é assinado pela Apple, então o Mac recusa a primeira abertura ("não pode ser aberto" ou "está danificado"). Depois de arrastar para Aplicativos, rode uma vez `xattr -cr /Applications/Apollo.app` no Terminal (ou, nas versões antigas do macOS, botão direito no app → Abrir). No Mac, atualizar é baixar a versão nova pela página que o aviso abre.
 
 Arch, CachyOS, Manjaro e derivados: pelo AUR, `paru -S apollo-browser-bin` (ou `yay`); as atualizações vêm com o resto do sistema.
 
@@ -40,6 +42,7 @@ Builds:
 ```bash
 npm run dist:linux   # AppImage + tar.gz
 npm run dist:win     # instalador NSIS + zip (funciona a partir do Linux)
+npm run dist:mac     # dmg + zip, Apple Silicon e Intel (só num Mac)
 ```
 
 ## Configuração local

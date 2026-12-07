@@ -19,6 +19,9 @@ function canAutoUpdate(): boolean {
   if (!app.isPackaged) return false;
   // No Linux só o AppImage se atualiza; tar.gz/pacotes atualizam manualmente.
   if (process.platform === 'linux') return Boolean(process.env.APPIMAGE);
+  // macOS: o Squirrel.Mac só instala apps assinados com certificado da Apple; o Apollo ainda não
+  // é. A janela de versão nova leva à página de download.
+  if (process.platform === 'darwin') return false;
   return true;
 }
 

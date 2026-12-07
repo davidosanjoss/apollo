@@ -4,7 +4,7 @@ import { ACCENT_PRESETS, customPalette, TINT_PRESETS, type Appearance, type Them
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, PageShot, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -18,6 +18,7 @@ import { AI_PROVIDERS } from '../shared/ai';
 import { fold } from '../shared/text';
 import { buildStrip, computeDrop, computeGroupDrop, type DropTarget, type StripItem } from './tab-strip';
 import { buildItems, readableUrl, type PaletteItem } from './palette';
+import { useMacKeys } from './mac-keys';
 
 declare global {
   interface Window { apollo: ApolloApi }
@@ -25,6 +26,12 @@ declare global {
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const send = (cmd: UiCommand) => window.apollo.send(cmd);
+
+// macOS: semáforo nativo no lugar das bolinhas (CSS body.mac) e ⌘ nas dicas de atalho.
+if (window.apollo.platform === 'darwin') {
+  document.body.classList.add('mac');
+  useMacKeys(document.body);
+}
 
 let state: UiState | null = null;
 /** Aba cuja URL está na barra de endereço, e se o usuário editou o texto. */
@@ -1053,15 +1060,6 @@ function renderPermissionPrompt(s: UiState): void {
 }
 
 /** Select de 3 estados: herdar (mostrando o valor herdado) / bloquear / permitir. */
-function triSelect(value: boolean | null, inherited: string, onChange: (v: boolean | null) => void): HTMLSelectElement {
-  const select = el('select');
-  for (const [v, label] of [['', `Padrão (${inherited})`], ['1', 'Bloquear'], ['0', 'Permitir']]) {
-    select.appendChild(el('option', { value: v, textContent: label, selected: (value === null ? '' : value ? '1' : '0') === v }));
-  }
-  select.onchange = () => onChange(select.value === '' ? null : select.value === '1');
-  return select;
-}
-
 function renderSiteBar(s: UiState): void {
   const info = s.sitePermissions;
   const p = s.sitePrivacy;
@@ -1256,9 +1254,36 @@ const firstGrapheme = (s: string) => {
   return first && !/[<>&"'\s]/.test(first) ? first : '';
 };
 
+/** Padrão (o geral) / Bloquear / Permitir lado a lado; a escolha vale na hora. */
+function triSeg(name: string, value: boolean | null, onChange: (v: boolean | null) => void): HTMLElement {
+  const seg = el('span', { className: 'seg tri' });
+  seg.setAttribute('role', 'radiogroup');
+  seg.setAttribute('aria-label', name);
+  const opts: [boolean | null, string][] = [[null, 'Padrão'], [true, 'Bloquear'], [false, 'Permitir']];
+  const paint = (v: boolean | null) => {
+    for (const [i, b] of [...seg.children].entries()) {
+      const on = opts[i][0] === v;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    }
+  };
+  for (const [v, label] of opts) {
+    const b = el('button', { type: 'button', textContent: label, title: v === null ? 'Segue a configuração geral' : label });
+    b.setAttribute('role', 'radio');
+    b.dataset.value = v === null ? '' : v ? '1' : '0';
+    b.onclick = () => { paint(v); onChange(v); };
+    seg.append(b);
+  }
+  paint(value);
+  return seg;
+}
+
 function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   editing = ws;
   $('#ws-dialog-title').textContent = ws ? 'Editar workspace' : 'Novo workspace';
+  $('#ws-dialog-sub').textContent = ws ? (ws.temporary ? 'Temporário: apagado ao fechar o Apollo' : 'Abas, logins e favoritos separados dos outros')
+    : 'Abas, logins e favoritos separados dos outros';
+  $('#ws-save').textContent = ws ? 'Salvar' : 'Criar';
   $<HTMLInputElement>('#ws-name').value = ws?.name ?? '';
   $<HTMLInputElement>('#ws-color').value = ws?.color ?? WS_COLORS[Math.floor(Math.random() * WS_COLORS.length)][1];
   $<HTMLInputElement>('#ws-home').value = ws && !isHomeUrl(ws.home) ? ws.home : '';
@@ -1272,11 +1297,14 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   $<HTMLInputElement>('#ws-temporary').checked = false;
   // Padrões de privacidade do workspace (só ao editar: o novo herda o global).
   $('#ws-privacy').replaceChildren(...(ws ? (Object.keys(PRIVACY_LABELS) as PrivacyFeature[]).map((feature) => {
-    const label = el('label', { textContent: PRIVACY_LABELS[feature] });
-    label.appendChild(triSelect(ws.privacy[feature], 'global', (enabled) =>
+    const row = el('div', { className: 'set-row' });
+    const txt = el('span', { className: 'txt' });
+    txt.append(el('span', { className: 'name', textContent: PRIVACY_LABELS[feature] }));
+    row.append(txt, triSeg(PRIVACY_LABELS[feature], ws.privacy[feature], (enabled) =>
       send({ type: 'privacy:set', scope: 'workspace', workspaceId: ws.id, feature, enabled })));
-    return label;
+    return row;
   }) : []));
+  $('#ws-privacy').hidden = $('#ws-privacy-title').hidden = !ws;
   fillProxy(ws);
   $('#ws-delete').hidden = !ws || (state?.workspaces.length ?? 0) <= 1;
   dialog.showModal();
@@ -1554,7 +1582,7 @@ const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
 const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
 
 function fillProxy(ws: WorkspaceInfo | null): void {
-  $('#ws-proxy').hidden = !ws;
+  $('#ws-proxy').hidden = $('#ws-proxy-title').hidden = !ws;
   const p = ws?.proxy ?? null;
   proxyScheme.value = p?.scheme ?? '';
   proxyField('host').value = p?.host ?? '';
@@ -3086,7 +3114,23 @@ const syncOverlay = () => {
   if (open === overlayShown) return;
   overlayShown = open;
   send({ type: 'layout:overlay', open });
+  // Fechou: a página nativa volta por cima; a foto sai logo depois (sem piscar o vazio).
+  if (!open) setTimeout(() => { if (!overlayShown) $('#page-shots').replaceChildren(); }, 200);
 };
+
+/** Fotos das páginas no lugar delas, desfocadas atrás da janela aberta (o desfoque é do ::backdrop). */
+async function showPageShots(token: number, shots: PageShot[]): Promise<void> {
+  const imgs = shots.map((s) => {
+    const img = el('img', { src: s.url, alt: '' });
+    Object.assign(img.style, { left: `${s.x}px`, top: `${s.y}px`, width: `${s.width}px`, height: `${s.height}px` });
+    return img;
+  });
+  await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+  if (!overlayShown) return; // a janela já fechou
+  $('#page-shots').replaceChildren(...imgs);
+  // Dois quadros: a foto já está pintada quando a página nativa sumir.
+  requestAnimationFrame(() => requestAnimationFrame(() => send({ type: 'layout:shot-shown', token })));
+}
 const dialogObserver = new MutationObserver(syncOverlay);
 for (const d of document.querySelectorAll('dialog')) dialogObserver.observe(d, { attributes: true, attributeFilter: ['open'] });
 
@@ -3099,7 +3143,9 @@ window.apollo.onState((next) => {
 });
 
 window.apollo.onEvent((event) => {
-  if (event.type === 'open-palette') {
+  if (event.type === 'page-shot') {
+    void showPageShots(event.token, event.shots);
+  } else if (event.type === 'open-palette') {
     openPalette();
   } else if (event.type === 'open-totp-list') {
     openTotpList();

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, components, ipcMain, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, components, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
 import { customPalette, parseAppearance, themeSource } from '../shared/appearance';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -28,6 +28,7 @@ import { clientHintsModule } from './client-hints';
 import { runDiagnose } from './diagnose';
 import type { SecretBox } from './secret-box';
 import { resolveWindowState } from './window-state';
+import { macMenuTemplate, OpenUrlQueue, windowFrame } from './mac';
 import { BitwardenApi, serverUrls } from './vault/api';
 import { VaultService } from './vault/service';
 import { parseSpellcheck, spellcheckLanguages } from './spellcheck';
@@ -47,6 +48,13 @@ const diagnoseArg = process.argv.find((a) => a.startsWith('--diagnose='));
 if (!diagnoseArg && !app.requestSingleInstanceLock()) {
   app.exit(0);
 }
+
+// macOS: links abertos por outros apps chegam por aqui (também antes de a janela existir).
+const openUrls = new OpenUrlQueue();
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  openUrls.push(url);
+});
 
 // ------------------------------------------------------------ Chromium
 
@@ -133,7 +141,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     // Sem a barra de título do sistema: minimizar/maximizar/fechar são bolinhas da própria UI
     // na linha das abas, e o espaço livre ao lado das abas arrasta a janela.
     // (O titleBarOverlay do Electron 45 cai no modo sem tela dos testes e não deixa mudar o formato.)
-    frame: false,
+    // No Mac, o semáforo nativo fica sobre a barra lateral (src/main/mac.ts).
+    ...windowFrame(process.platform),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -300,6 +309,7 @@ app.whenReady().then(async () => {
   const dnsInfo = applyDns(loadSettings());
 
   if (diagnoseArg) return runDiagnose(diagnoseArg.split('=')[1], dnsInfo);
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(app.name)));
 
   // Widevine (DRM: Netflix, Prime, Spotify…). Não bloqueia a abertura da janela.
   components.whenReady()
@@ -520,6 +530,12 @@ app.whenReady().then(async () => {
   // Aberto já com um link.
   const startUrl = urlFromArgv(process.argv);
   if (startUrl) win.webContents.once('did-finish-load', () => browser.openExternalUrl(startUrl));
+  // macOS: links de outros apps (os que chegaram antes vêm agora, com a interface pronta).
+  win.webContents.once('did-finish-load', () => openUrls.attach((url) => {
+    browser.openExternalUrl(url);
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }));
 
   // AppImage que mudou de lugar ou de nome: a entrada do menu volta a apontar para ele.
   if (process.platform === 'linux' && process.env.APPIMAGE) {

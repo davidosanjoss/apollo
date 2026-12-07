@@ -113,7 +113,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, PageShot, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { FaviconCache } from './favicon-image';
@@ -188,6 +188,9 @@ export class Browser {
   private attachedTabId: string | null = null;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private overlayOpen = false;
+  /** Janela abrindo: a página fica à mostra até a foto dela estar na UI (desfocada atrás da janela). */
+  private shotToken = 0;
+  private shotWait: (() => void) | null = null;
   /** Captura em andamento: a página aparece mesmo com o diálogo da captura aberto. */
   private capturing = false;
   readonly ai: AiFeature;
@@ -3207,7 +3210,8 @@ export class Browser {
         // Regressão: a área da página mudava (janela, painel) e o monitor ficava no lugar antigo até reabrir.
         if (this.memorySheetView?.isOpen) this.memorySheetView.relayout(this.memoryPlace());
         break;
-      case 'layout:overlay': this.overlayOpen = cmd.open; if (cmd.open) { this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); this.siteSheetView?.hide(); } this.layout(); this.syncMemorySheet(); break;
+      case 'layout:overlay': void this.setOverlay(cmd.open); break;
+      case 'layout:shot-shown': if (cmd.token === this.shotToken) this.shotWait?.(); break;
       case 'popover:show': this.closeSuggestions(); this.popover.show(cmd.menuId, { x: cmd.x, y: cmd.y, side: cmd.side, align: cmd.align }, cmd.title, cmd.items); break;
       case 'popover:hide': if (this.menuPopover) this.popover.hide(); break;
       case 'permission:answer': this.permissions.answer(cmd.promptId, cmd.decision, cmd.remember); break;
@@ -3275,6 +3279,52 @@ export class Browser {
   private memoryPlace(): SheetPlace {
     const b = this.bounds;
     return { x: Math.max(b.x, b.x + b.width - 12 - 360), y: b.y + b.height - 12, width: 360, align: 'bottom', maxHeight: Math.max(160, b.height - 24) };
+  }
+
+  /**
+   * Janela no meio (diálogo, configurações). A página é nativa e fica por cima da UI, então some
+   * enquanto a janela está aberta. Antes de sumir, a foto dela vai para a UI, que a mostra no
+   * mesmo lugar, desfocada atrás da janela (em vez de um vazio escurecido).
+   */
+  private async setOverlay(open: boolean): Promise<void> {
+    const token = ++this.shotToken;
+    this.shotWait?.();
+    if (open) {
+      this.closeSuggestions(); this.popover.hide(); this.vaultSheetView?.hide(); this.siteSheetView?.hide();
+      this.memorySheet.setHidden(true);
+      if (!this.capturing && !this.overlayOpen) {
+        const shots = await this.shootPages();
+        if (token !== this.shotToken) return; // fechou (ou abriu outra) enquanto fotografava
+        if (shots.length) {
+          // Espera a UI pintar a foto (com limite: sem resposta, segue igual).
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => resolve(), 400);
+            this.shotWait = () => { clearTimeout(timer); this.shotWait = null; resolve(); };
+            this.emit({ type: 'page-shot', token, shots });
+          });
+          if (token !== this.shotToken) return;
+        }
+      }
+    }
+    this.overlayOpen = open;
+    this.layout();
+    this.syncMemorySheet();
+  }
+
+  /** Fotos das páginas à mostra (abas, painéis), reduzidas: vão ficar desfocadas mesmo. */
+  private async shootPages(): Promise<PageShot[]> {
+    const views = this.win.contentView.children.filter((v): v is WebContentsView => v instanceof WebContentsView && v.getVisible());
+    const shots = await Promise.all(views.map(async (v) => {
+      const b = v.getBounds();
+      if (b.width < 2 || b.height < 2 || v.webContents.isDestroyed()) return null;
+      try {
+        const img = await Promise.race([v.webContents.capturePage(), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+        if (!img || img.isEmpty()) return null;
+        const small = img.resize({ width: Math.max(1, Math.round(b.width / 2)), quality: 'good' });
+        return { url: `data:image/jpeg;base64,${small.toJPEG(70).toString('base64')}`, ...b };
+      } catch { return null; }
+    }));
+    return shots.filter((s): s is PageShot => s !== null);
   }
 
   private syncMemorySheet(): void {

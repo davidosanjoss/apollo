@@ -344,6 +344,7 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'settings:memory-limit': return (MEMORY_LIMIT_OPTIONS_MB as readonly unknown[]).includes(c.mb) ? (c as UiCommand) : null;
     case 'layout:bounds': return num(c.x) && num(c.y) && num(c.width) && num(c.height) ? (c as UiCommand) : null;
     case 'layout:overlay': return typeof c.open === 'boolean' ? (c as UiCommand) : null;
+    case 'layout:shot-shown': return Number.isSafeInteger(c.token) ? (c as UiCommand) : null;
     case 'popover:hide': return c as UiCommand;
     case 'popover:show': return parsePopover(c);
     case 'permission:answer':

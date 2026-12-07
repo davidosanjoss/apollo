@@ -24,7 +24,7 @@
       <div id="bookmark-items"></div>
     </div>
     <span class="spacer"></span>
-    <button id="vault-btn" class="side-item" title="Bitwarden"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zM12 7v9"/></svg><span class="label">Bitwarden</span></button>
+    <button id="vault-btn" class="side-item" title="Segurança: senhas e códigos do Bitwarden"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zM12 7v9"/></svg><span class="label">Segurança</span></button>
     <button id="settings-btn" class="side-item" title="Configurações"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span class="label">Configurações</span></button>
   </aside>
 
@@ -485,53 +485,70 @@
 
   <dialog id="ws-dialog">
     <form method="dialog" id="ws-form">
-      <h2 id="ws-dialog-title">Novo workspace</h2>
-      <label class="field">Nome <input id="ws-name" required maxlength="30" autocomplete="off"></label>
-      <div class="ws-icon-field">
-        <span class="field-label">Ícone e cor</span>
-        <div class="ws-color-row">
-          <div id="ws-swatches" class="swatches"></div>
-          <input id="ws-color" type="color" value="#7c5cff" title="Outra cor" aria-label="Outra cor">
-          <span class="spacer"></span>
-          <span id="ws-preview" class="ws-preview" aria-hidden="true"></span>
+      <header class="ws-head">
+        <span id="ws-preview" class="ws-preview" aria-hidden="true"></span>
+        <span class="ws-head-txt"><h2 id="ws-dialog-title">Novo workspace</h2><span id="ws-dialog-sub">Abas, logins e favoritos separados dos outros</span></span>
+      </header>
+      <div class="ws-body">
+        <label class="field">Nome <input id="ws-name" required maxlength="30" autocomplete="off" placeholder="Ex.: Faculdade"></label>
+        <div class="ws-icon-field">
+          <span class="field-label">Ícone e cor</span>
+          <div class="ws-color-row">
+            <div id="ws-swatches" class="swatches"></div>
+            <input id="ws-color" type="color" value="#7c5cff" title="Outra cor" aria-label="Outra cor">
+          </div>
+          <div id="ws-icon-grid" role="radiogroup" aria-label="Ícone"></div>
+          <div class="ws-icon-extra">
+            <input id="ws-icon" maxlength="16" autocomplete="off" spellcheck="false" placeholder="ou cole um emoji" aria-label="Ícone (emoji)">
+            <button type="button" id="ws-icon-none" class="soft">Usar a letra</button>
+          </div>
         </div>
-        <div id="ws-icon-grid" role="radiogroup" aria-label="Ícone"></div>
-        <div class="settings-row">
-          <input id="ws-icon" maxlength="16" autocomplete="off" spellcheck="false" placeholder="ou cole um emoji" aria-label="Ícone (emoji)">
-          <button type="button" id="ws-icon-none">Sem ícone (usar a letra)</button>
+
+        <h3 class="ws-sec">Abas</h3>
+        <div class="set-card">
+          <label class="set-row"><span class="txt"><span class="name">Página inicial</span><span class="desc">Vazio = a página inicial do Apollo</span></span>
+            <input id="ws-home" placeholder="https://…" autocomplete="off" spellcheck="false"></label>
+          <label class="set-row"><span class="txt"><span class="name">Hibernar abas paradas</span><span class="desc">Libera memória das abas sem uso</span></span>
+            <select id="ws-hibernate"></select></label>
+          <label class="set-row"><span class="txt"><span class="name">Fora da tela</span><span class="desc">Quando este workspace não está na tela</span></span>
+            <select id="ws-hidden-hibernate"></select></label>
+        </div>
+
+        <h3 class="ws-sec" id="ws-privacy-title">Privacidade</h3>
+        <div id="ws-privacy" class="set-card"></div>
+
+        <h3 class="ws-sec" id="ws-proxy-title">Rede (proxy)</h3>
+        <div id="ws-proxy" class="set-card ws-proxy">
+          <label class="set-row"><span class="txt"><span class="name">Conexão</span></span>
+            <select id="ws-proxy-scheme">
+              <option value="">Proxy do sistema (padrão)</option>
+              <option value="direct">Direta, sem proxy</option>
+              <option value="http">Proxy HTTP</option>
+              <option value="https">Proxy HTTPS</option>
+              <option value="socks5">Proxy SOCKS5</option>
+            </select></label>
+          <div id="ws-proxy-fields" class="ws-proxy-fields">
+            <div class="settings-row">
+              <input id="ws-proxy-host" placeholder="Servidor (ex.: proxy.empresa.com)" autocomplete="off" spellcheck="false" aria-label="Servidor do proxy">
+              <input id="ws-proxy-port" type="number" min="1" max="65535" placeholder="Porta" aria-label="Porta do proxy">
+            </div>
+            <div class="settings-row">
+              <input id="ws-proxy-user" placeholder="Usuário (opcional)" autocomplete="off" spellcheck="false" aria-label="Usuário do proxy">
+              <input id="ws-proxy-pass" type="password" placeholder="Senha" autocomplete="new-password" aria-label="Senha do proxy">
+            </div>
+            <input id="ws-proxy-bypass" placeholder="Não usar para (ex.: *.empresa.com, 10.0.0.0/8)" autocomplete="off" spellcheck="false" aria-label="Não usar o proxy para">
+          </div>
+          <div class="settings-row ws-proxy-test">
+            <button type="button" id="ws-proxy-test" class="soft">Salvar e testar</button>
+            <span id="ws-proxy-result" class="hint" role="status"></span>
+          </div>
+        </div>
+
+        <div class="set-card" id="ws-temporary-row">
+          <label class="set-row"><span class="txt"><span class="name">Temporário</span><span class="desc">Logins e dados só na memória; tudo é apagado ao fechar o Apollo</span></span>
+            <input type="checkbox" id="ws-temporary" class="switch"></label>
         </div>
       </div>
-      <label>Página inicial <input id="ws-home" placeholder="Vazio = página inicial do Apollo" autocomplete="off"></label>
-      <label>Hibernar abas paradas após <select id="ws-hibernate"></select></label>
-      <label>Quando este workspace não está na tela, hibernar as abas dele <select id="ws-hidden-hibernate"></select></label>
-      <div id="ws-privacy"></div>
-      <fieldset id="ws-proxy" class="ws-proxy">
-        <legend>Rede (proxy)</legend>
-        <label>Conexão <select id="ws-proxy-scheme">
-          <option value="">Proxy do sistema (padrão)</option>
-          <option value="direct">Direta, sem proxy</option>
-          <option value="http">Proxy HTTP</option>
-          <option value="https">Proxy HTTPS</option>
-          <option value="socks5">Proxy SOCKS5</option>
-        </select></label>
-        <div id="ws-proxy-fields">
-          <div class="settings-row">
-            <input id="ws-proxy-host" placeholder="Servidor (ex.: proxy.empresa.com)" autocomplete="off" spellcheck="false" aria-label="Servidor do proxy">
-            <input id="ws-proxy-port" type="number" min="1" max="65535" placeholder="Porta" aria-label="Porta do proxy">
-          </div>
-          <div class="settings-row">
-            <input id="ws-proxy-user" placeholder="Usuário (opcional)" autocomplete="off" spellcheck="false" aria-label="Usuário do proxy">
-            <input id="ws-proxy-pass" type="password" placeholder="Senha" autocomplete="new-password" aria-label="Senha do proxy">
-          </div>
-          <label>Não usar o proxy para <input id="ws-proxy-bypass" placeholder="ex.: *.empresa.com, 10.0.0.0/8" autocomplete="off" spellcheck="false"></label>
-        </div>
-        <div class="settings-row">
-          <button type="button" id="ws-proxy-test">Salvar e testar</button>
-          <span id="ws-proxy-result" class="hint" role="status"></span>
-        </div>
-      </fieldset>
-      <label class="remember" id="ws-temporary-row"><input type="checkbox" id="ws-temporary">
-        Temporário: logins e dados só na memória; apagado ao fechar o Apollo</label>
       <div class="dialog-actions">
         <button type="button" id="ws-delete" class="danger">Excluir workspace</button>
         <span class="spacer"></span>
@@ -562,13 +579,18 @@
     </form>
   </dialog>
 
-  <dialog id="panel-dialog">
+  <dialog id="panel-dialog" class="card">
     <form method="dialog" id="panel-form">
-      <h2>Novo painel lateral</h2>
-      <div id="panel-suggestions" class="suggestions"></div>
-      <label>Endereço <input id="panel-url" placeholder="https://web.whatsapp.com" spellcheck="false" autocomplete="off"></label>
-      <label>Usar os logins do workspace <select id="panel-ws"></select></label>
-      <label class="remember"><input type="checkbox" id="panel-mobile"> Versão para celular (sites que ficam melhores estreitos)</label>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM15 4v16"/></svg></span><span class="mhead-txt"><h2>Novo painel lateral</h2><span class="msub">Um site fixo na barra da direita, sempre à mão</span></span></header>
+      <div class="mbody">
+        <div id="panel-suggestions" class="suggestions"></div>
+        <label class="field">Endereço <input id="panel-url" placeholder="https://web.whatsapp.com" spellcheck="false" autocomplete="off"></label>
+        <label class="field">Usar os logins do workspace <select id="panel-ws"></select></label>
+        <div class="set-card">
+          <label class="set-row"><span class="txt"><span class="name">Versão para celular</span><span class="desc">Para sites que ficam melhores estreitos</span></span>
+            <input type="checkbox" id="panel-mobile" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="panel-cancel">Cancelar</button>
@@ -588,13 +610,14 @@
     </form>
   </dialog>
 
-  <dialog id="bookmark-dialog">
+  <dialog id="bookmark-dialog" class="card">
     <form method="dialog" id="bookmark-form">
-      <h2 id="bookmark-dialog-title">Favorito</h2>
-      <label>Nome <input id="bookmark-title" maxlength="300" required></label>
-      <label id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
-      <label id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
-      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra lateral, na página inicial e no Ctrl+K.</p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span><span class="mhead-txt"><h2 id="bookmark-dialog-title">Favorito</h2><span class="msub" id="bookmark-hint">Deste workspace: na barra lateral, na página inicial e no Ctrl+K</span></span></header>
+      <div class="mbody">
+        <label class="field">Nome <input id="bookmark-title" maxlength="300" required></label>
+        <label class="field" id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
+        <label class="field" id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="bookmark-remove" class="danger">Remover</button>
         <span class="spacer"></span>
@@ -604,13 +627,15 @@
     </form>
   </dialog>
 
-  <dialog id="import-dialog">
+  <dialog id="import-dialog" class="card">
     <form method="dialog">
-      <h2>Importar favoritos</h2>
-      <p class="hint">De navegadores instalados neste computador (Opera, Chrome, Edge, Brave, Chromium, Firefox). Os favoritos entram numa pasta nova na barra do workspace escolhido, com as pastas de lá.</p>
-      <label>Para o workspace <select id="import-ws"></select></label>
-      <ul id="import-list"></ul>
-      <p id="import-result" class="hint"></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><span class="mhead-txt"><h2>Importar favoritos</h2><span class="msub">De navegadores instalados neste computador</span></span></header>
+      <div class="mbody">
+        <p class="hint">Opera, Chrome, Edge, Brave, Chromium e Firefox. Os favoritos entram numa pasta nova na barra do workspace escolhido, com as pastas de lá.</p>
+        <label class="field">Para o workspace <select id="import-ws"></select></label>
+        <ul id="import-list" class="list-card"></ul>
+        <p id="import-result" class="hint"></p>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
@@ -618,11 +643,12 @@
     </form>
   </dialog>
 
-  <dialog id="update-dialog">
+  <dialog id="update-dialog" class="card">
     <form method="dialog">
-      <h2 id="update-dialog-title"></h2>
-      <p class="hint" id="update-dialog-sub"></p>
-      <div id="update-notes"></div>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></span><span class="mhead-txt"><h2 id="update-dialog-title"></h2><span class="msub" id="update-dialog-sub"></span></span></header>
+      <div class="mbody">
+        <div id="update-notes"></div>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="update-skip">Pular esta versão</button>
         <span class="spacer"></span>
@@ -632,29 +658,34 @@
     </form>
   </dialog>
 
-  <dialog id="bookmarks-manager">
+  <dialog id="bookmarks-manager" class="card">
     <form method="dialog">
-      <h2>Favoritos deste workspace</h2>
-      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona nos favoritos da barra lateral.</p>
-      <ul id="bm-tree" role="tree"></ul>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg></span><span class="mhead-txt"><h2>Favoritos deste workspace</h2><span class="msub">Arraste para reordenar ou para dentro de uma pasta</span></span></header>
+      <div class="mbody">
+        <ul id="bm-tree" class="list-card" role="tree"></ul>
+        <div class="set-card">
+          <label class="set-row"><span class="txt"><span class="name">Mostrar na barra lateral</span><span class="desc">Ctrl+Shift+B. O botão direito também funciona nos favoritos de lá</span></span>
+            <input type="checkbox" id="bm-show-bar" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
-        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar na barra lateral (Ctrl+Shift+B)</label>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="reading-dialog">
+  <dialog id="reading-dialog" class="card">
     <form method="dialog">
-      <h2>Ler depois</h2>
-      <p class="hint">Páginas guardadas para ler depois neste workspace (separadas dos favoritos). Abrir pela lista marca como lida.</p>
-      <ul id="reading-list"></ul>
-      <details id="reading-read-box" hidden>
-        <summary id="reading-read-title">Lidos</summary>
-        <ul id="reading-read"></ul>
-      </details>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4zM20 5h-5a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h6z"/></svg></span><span class="mhead-txt"><h2>Ler depois</h2><span class="msub">Páginas guardadas neste workspace; abrir pela lista marca como lida</span></span></header>
+      <div class="mbody">
+        <ul id="reading-list" class="list-card"></ul>
+        <details id="reading-read-box" hidden>
+          <summary id="reading-read-title">Lidos</summary>
+          <ul id="reading-read" class="list-card"></ul>
+        </details>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
@@ -662,12 +693,13 @@
     </form>
   </dialog>
 
-  <dialog id="qr-dialog">
+  <dialog id="qr-dialog" class="card">
     <form method="dialog">
-      <h2>Abrir no celular</h2>
-      <p class="hint">Aponte a câmera do celular para o código.</p>
-      <img id="qr-img" alt="QR code do endereço">
-      <p id="qr-url"></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 2h10v20H7zM11 18h2"/></svg></span><span class="mhead-txt"><h2>Abrir no celular</h2><span class="msub">Aponte a câmera do celular para o código</span></span></header>
+      <div class="mbody qr-body">
+        <img id="qr-img" alt="QR code do endereço">
+        <p id="qr-url"></p>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
@@ -712,12 +744,16 @@
     </form>
   </dialog>
 
-  <dialog id="screen-dialog">
+  <dialog id="screen-dialog" class="card">
     <form method="dialog" id="screen-form">
-      <h2>Compartilhar a tela</h2>
-      <p class="hint" id="screen-origin"></p>
-      <div id="screen-sources"></div>
-      <label class="remember" id="screen-audio-row"><input type="checkbox" id="screen-audio"> <span id="screen-audio-label">Compartilhar o áudio</span></label>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4"/></svg></span><span class="mhead-txt"><h2>Compartilhar a tela</h2><span class="msub" id="screen-origin"></span></span></header>
+      <div class="mbody">
+        <div id="screen-sources"></div>
+        <div class="set-card" id="screen-audio-row">
+          <label class="set-row"><span class="txt"><span class="name" id="screen-audio-label">Compartilhar o áudio</span></span>
+            <input type="checkbox" id="screen-audio" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="screen-cancel">Cancelar</button>
@@ -726,13 +762,14 @@
     </form>
   </dialog>
 
-  <dialog id="passkey-dialog">
+  <dialog id="passkey-dialog" class="card">
     <form method="dialog" id="passkey-form">
-      <h2 id="passkey-title">Passkey</h2>
-      <p class="hint" id="passkey-hint"></p>
-      <p class="passkey-message" id="passkey-message" hidden></p>
-      <ul id="passkey-options" role="listbox"></ul>
-      <p class="passkey-error" id="passkey-error" hidden></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.8 12.2 20 3M17 6l3 3M14.5 8.5l2 2M7.5 20a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z"/></svg></span><span class="mhead-txt"><h2 id="passkey-title">Passkey</h2><span class="msub" id="passkey-hint"></span></span></header>
+      <div class="mbody">
+        <p class="passkey-message" id="passkey-message" hidden></p>
+        <ul id="passkey-options" role="listbox"></ul>
+        <p class="passkey-error" id="passkey-error" hidden></p>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="passkey-fallback" hidden>Usar outro método</button>
         <span class="spacer"></span>
@@ -743,12 +780,14 @@
     </form>
   </dialog>
 
-  <dialog id="totp-dialog">
+  <dialog id="totp-dialog" class="card">
     <form method="dialog" id="totp-form">
-      <h2>Códigos de verificação</h2>
-      <input id="totp-q" type="search" placeholder="Buscar" autocomplete="off" spellcheck="false">
-      <ul id="totp-list"></ul>
-      <p class="hint" id="totp-empty" hidden>Nenhum login do Bitwarden tem app autenticador. Para cadastrar, abra a página do site que mostra o QR code e use "Configurar app autenticador desta página…" no menu da chave.</p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/></svg></span><span class="mhead-txt"><h2>Códigos de verificação</h2><span class="msub">Do app autenticador dos logins do Bitwarden</span></span></header>
+      <div class="mbody">
+        <input id="totp-q" type="search" placeholder="Buscar" autocomplete="off" spellcheck="false">
+        <ul id="totp-list"></ul>
+        <p class="hint" id="totp-empty" hidden>Nenhum login do Bitwarden tem app autenticador. Para cadastrar, abra a página do site que mostra o QR code e use "Configurar app autenticador desta página…" no menu da chave.</p>
+      </div>
       <div class="dialog-actions">
         <span class="hint" id="totp-copied" hidden>Copiado (some da área de transferência em 30 s)</span>
         <span class="spacer"></span>
@@ -757,17 +796,18 @@
     </form>
   </dialog>
 
-  <dialog id="totp-setup-dialog">
+  <dialog id="totp-setup-dialog" class="card">
     <form method="dialog" id="totp-setup-form" autocomplete="off">
-      <h2>Configurar app autenticador</h2>
-      <p class="hint" id="totp-setup-hint"></p>
-      <label id="totp-setup-secret-row">Chave do autenticador
-        <input id="totp-setup-secret" type="text" spellcheck="false" placeholder="ex.: JBSW Y3DP EHPK 3PXP">
-      </label>
-      <label>Salvar no login
-        <select id="totp-setup-target"></select>
-      </label>
-      <p class="passkey-error" id="totp-setup-error" hidden></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/></svg></span><span class="mhead-txt"><h2>Configurar app autenticador</h2><span class="msub" id="totp-setup-hint"></span></span></header>
+      <div class="mbody">
+        <label class="field" id="totp-setup-secret-row">Chave do autenticador
+          <input id="totp-setup-secret" type="text" spellcheck="false" placeholder="ex.: JBSW Y3DP EHPK 3PXP">
+        </label>
+        <label class="field">Salvar no login
+          <select id="totp-setup-target"></select>
+        </label>
+        <p class="passkey-error" id="totp-setup-error" hidden></p>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="totp-setup-cancel">Cancelar</button>
@@ -838,6 +878,8 @@
     </form>
   </dialog>
 
+  <!-- Fotos das páginas atrás das janelas abertas (desfocadas pelo ::backdrop). -->
+  <div id="page-shots" aria-hidden="true"></div>
   <script src="app.js"></script>
 </body>
 </html>

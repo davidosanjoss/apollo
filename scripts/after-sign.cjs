@@ -5,5 +5,7 @@
 const { vmpSign } = require('./after-pack.cjs');
 
 exports.default = async function afterSign(context) {
+  // macOS: o VMP já veio antes da assinatura (after-pack); refazer agora quebraria a assinatura.
+  if (context.electronPlatformName === 'darwin') return;
   vmpSign(context);
 };

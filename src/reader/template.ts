@@ -68,14 +68,19 @@ export function readerHtml(a: Article, s: ReaderStyle): string {
   html { background: var(--bg); color: var(--fg); }
   body { margin: 0; padding: 48px 20px 96px; font: var(--size)/1.65 var(--font); }
   main { max-width: 38em; margin: 0 auto; }
-  h1 { font-size: 1.8em; line-height: 1.2; margin: 0 0 .4em; }
-  .meta { color: var(--muted); font-size: .8em; margin-bottom: 2em; font-family: system-ui, sans-serif; }
+  h1 { font-size: 1.8em; line-height: 1.2; margin: 0 0 .5em; letter-spacing: -.01em; }
+  .meta { color: var(--muted); font: 13px/1.4 system-ui, "Noto Sans", sans-serif; margin: 0 0 2.2em; padding-bottom: 1.4em;
+    border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); }
+  img, video { border-radius: 10px; }
+  a { text-decoration-color: color-mix(in srgb, var(--fg) 35%, transparent); text-underline-offset: 2px; }
+  a:hover { text-decoration-color: currentColor; }
+  ::selection { background: color-mix(in srgb, #2f6feb 28%, transparent); }
   img, video, figure { max-width: 100%; height: auto; }
   figure { margin: 1.5em 0; } figcaption { color: var(--muted); font-size: .8em; }
   a { color: inherit; text-decoration-thickness: 1px; }
   pre, code { font-family: ui-monospace, monospace; font-size: .85em; }
-  pre { overflow-x: auto; padding: 1em; background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 6px; }
-  blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--muted); color: var(--muted); }
+  pre { overflow-x: auto; padding: 1em; background: color-mix(in srgb, var(--fg) 6%, transparent); border-radius: 10px; }
+  blockquote { margin: 1.2em 0; padding-left: 1em; border-left: 3px solid color-mix(in srgb, var(--fg) 20%, transparent); color: var(--muted); }
   table { border-collapse: collapse; } td, th { border: 1px solid var(--muted); padding: 4px 8px; }
 </style>
 </head>
