@@ -927,3 +927,39 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #ws-dialog > form > .dialog-actions { padding: 14px 20px; border-top: 1px solid var(--line); flex-shrink: 0; }
 #ws-dialog :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 #ws-dialog input.switch:focus-visible { outline-offset: 2px; }
+
+/* ---------- janelas no visual novo (class="card"): cabeçalho com ícone, corpo que rola, rodapé fixo ---------- */
+dialog.card { padding: 0; overflow: hidden; }
+dialog.card > form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.mhead { display: flex; align-items: center; gap: 12px; padding: 20px 20px 14px; flex-shrink: 0; }
+.mbadge { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
+  background: color-mix(in srgb, var(--accent) 12%, var(--pop)); color: var(--accent); }
+.mbadge svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mhead-txt { flex: 1; min-width: 0; }
+dialog.card .mhead h2 { margin: 0 !important; }
+.msub { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.msub:empty { display: none; }
+.mbody { padding: 4px 20px 16px; overflow-y: auto; min-height: 0; flex: 1; }
+.mbody > :last-child { margin-bottom: 0; }
+dialog.card > form > .dialog-actions { padding: 14px 20px; border-top: 1px solid var(--line); flex-shrink: 0; }
+dialog.card .hint { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0 0 12px; }
+dialog.card label.field { margin-bottom: 14px; }
+dialog.card label.field select { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--page);
+  color: var(--text); font: inherit; font-weight: 400; }
+dialog.card :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+dialog.card input.switch:focus-visible { outline-offset: 2px; }
+dialog.card .set-card { border: 1px solid var(--line); border-radius: 12px; background: var(--page); overflow: hidden; margin-bottom: 12px; }
+dialog.card .set-row { display: flex; flex-direction: row; align-items: center; gap: 14px; margin: 0; padding: 10px 14px; color: var(--text); cursor: pointer; }
+dialog.card .set-row .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+dialog.card .set-row .desc { font-size: 12px; color: var(--muted); }
+/* Listas em cartão (favoritos, ler depois, importar). */
+dialog.card .list-card { border: 1px solid var(--line); border-radius: 12px; background: var(--page); padding: 4px; margin: 0 0 12px; max-height: none; }
+dialog.card .list-card:empty { display: none; }
+#import-list.list-card li { padding: 8px 10px; }
+#import-list.list-card li:last-child { border-bottom: 0; }
+#reading-dialog summary { margin: 4px 0 8px; }
+.qr-body { text-align: center; }
+#qr-dialog .mhead { text-align: left; }
+#qr-url { margin: 10px 0 0; }
+#totp-q { height: 36px; }
+#bm-tree.list-card { max-height: none; }

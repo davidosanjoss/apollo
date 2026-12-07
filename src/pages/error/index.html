@@ -9,11 +9,14 @@
 </head>
 <body>
   <main>
+    <span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path id="badge-icon" d="M2 8.8a15 15 0 0 1 20 0M5.5 12.4a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg></span>
     <h1>Não foi possível abrir esta página</h1>
     <p id="host"></p>
     <p id="detail"></p>
-    <button id="retry">Tentar novamente</button>
-    <button id="continue" class="secondary" hidden>Continuar no site sem segurança</button>
+    <div class="actions">
+      <button id="retry">Tentar novamente</button>
+      <button id="continue" class="secondary" hidden>Continuar no site sem segurança</button>
+    </div>
   </main>
   <script src="error.js"></script>
 </body>

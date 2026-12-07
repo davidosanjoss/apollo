@@ -1,15 +1,24 @@
-:root { --bg: #ffffff; --text: #1f2023; --muted: #6b6c72; --accent: #2f6feb; color-scheme: light; }
+:root { --bg: #f4f4f2; --page: #ffffff; --line: #e2e2df; --text: #1f2023; --muted: #6b6c72; --accent: #2f6feb; --warn: #c9453a; color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #1e1f22; --text: #ececee; --muted: #9c9da3; --accent: #4c86f5; color-scheme: dark; }
+  :root { --bg: #1b1c1f; --page: #26272b; --line: #3a3b41; --text: #ececee; --muted: #9c9da3; --accent: #4c86f5; --warn: #ff6b6b; color-scheme: dark; }
 }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, "Segoe UI", system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
 body { display: grid; place-items: center; padding: 0 16px; }
-main { max-width: 520px; }
-h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
-#host { margin: 0 0 4px; font-weight: 600; word-break: break-all; }
-#detail { margin: 0 0 24px; color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
-button { border: 0; border-radius: 8px; padding: 9px 16px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
-#detail.text { font-family: inherit; font-size: 14px; line-height: 1.5; }
-button.secondary { background: transparent; color: var(--muted); margin-left: 8px; }
-button.secondary:hover { color: var(--text); text-decoration: underline; }
+/* Como as janelas do Apollo: cartão com o ícone em cima, texto e botões. */
+main { width: 100%; max-width: 460px; box-sizing: border-box; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--page);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .08); }
+.badge { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 16px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--page)); color: var(--accent); }
+body.https .badge { background: color-mix(in srgb, var(--warn) 12%, var(--page)); color: var(--warn); }
+.badge svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+h1 { font-size: 19px; line-height: 1.3; font-weight: 600; margin: 0 0 10px; }
+#host { display: inline-block; max-width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 2px 10px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--line); font-size: 12px; font-weight: 600; word-break: break-all; }
+#detail { margin: 0 0 22px; color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; }
+#detail.text { font-family: inherit; font-size: 13px; line-height: 1.55; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button { height: 34px; border: 1px solid var(--accent); border-radius: 8px; padding: 0 16px; background: var(--accent); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+button.secondary { background: var(--page); border-color: var(--line); color: var(--text); font-weight: 400; }
+button.secondary:hover { border-color: var(--warn); color: var(--warn); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }

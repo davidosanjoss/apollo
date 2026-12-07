@@ -579,13 +579,18 @@
     </form>
   </dialog>
 
-  <dialog id="panel-dialog">
+  <dialog id="panel-dialog" class="card">
     <form method="dialog" id="panel-form">
-      <h2>Novo painel lateral</h2>
-      <div id="panel-suggestions" class="suggestions"></div>
-      <label>Endereço <input id="panel-url" placeholder="https://web.whatsapp.com" spellcheck="false" autocomplete="off"></label>
-      <label>Usar os logins do workspace <select id="panel-ws"></select></label>
-      <label class="remember"><input type="checkbox" id="panel-mobile"> Versão para celular (sites que ficam melhores estreitos)</label>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM15 4v16"/></svg></span><span class="mhead-txt"><h2>Novo painel lateral</h2><span class="msub">Um site fixo na barra da direita, sempre à mão</span></span></header>
+      <div class="mbody">
+        <div id="panel-suggestions" class="suggestions"></div>
+        <label class="field">Endereço <input id="panel-url" placeholder="https://web.whatsapp.com" spellcheck="false" autocomplete="off"></label>
+        <label class="field">Usar os logins do workspace <select id="panel-ws"></select></label>
+        <div class="set-card">
+          <label class="set-row"><span class="txt"><span class="name">Versão para celular</span><span class="desc">Para sites que ficam melhores estreitos</span></span>
+            <input type="checkbox" id="panel-mobile" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="panel-cancel">Cancelar</button>
@@ -605,13 +610,14 @@
     </form>
   </dialog>
 
-  <dialog id="bookmark-dialog">
+  <dialog id="bookmark-dialog" class="card">
     <form method="dialog" id="bookmark-form">
-      <h2 id="bookmark-dialog-title">Favorito</h2>
-      <label>Nome <input id="bookmark-title" maxlength="300" required></label>
-      <label id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
-      <label id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
-      <p class="hint" id="bookmark-hint">Favoritos são de cada workspace: aparecem na barra lateral, na página inicial e no Ctrl+K.</p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span><span class="mhead-txt"><h2 id="bookmark-dialog-title">Favorito</h2><span class="msub" id="bookmark-hint">Deste workspace: na barra lateral, na página inicial e no Ctrl+K</span></span></header>
+      <div class="mbody">
+        <label class="field">Nome <input id="bookmark-title" maxlength="300" required></label>
+        <label class="field" id="bookmark-url-row">Endereço <input id="bookmark-url" maxlength="8192" required spellcheck="false"></label>
+        <label class="field" id="bookmark-folder-row">Pasta <select id="bookmark-folder"></select></label>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="bookmark-remove" class="danger">Remover</button>
         <span class="spacer"></span>
@@ -621,13 +627,15 @@
     </form>
   </dialog>
 
-  <dialog id="import-dialog">
+  <dialog id="import-dialog" class="card">
     <form method="dialog">
-      <h2>Importar favoritos</h2>
-      <p class="hint">De navegadores instalados neste computador (Opera, Chrome, Edge, Brave, Chromium, Firefox). Os favoritos entram numa pasta nova na barra do workspace escolhido, com as pastas de lá.</p>
-      <label>Para o workspace <select id="import-ws"></select></label>
-      <ul id="import-list"></ul>
-      <p id="import-result" class="hint"></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><span class="mhead-txt"><h2>Importar favoritos</h2><span class="msub">De navegadores instalados neste computador</span></span></header>
+      <div class="mbody">
+        <p class="hint">Opera, Chrome, Edge, Brave, Chromium e Firefox. Os favoritos entram numa pasta nova na barra do workspace escolhido, com as pastas de lá.</p>
+        <label class="field">Para o workspace <select id="import-ws"></select></label>
+        <ul id="import-list" class="list-card"></ul>
+        <p id="import-result" class="hint"></p>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
@@ -635,11 +643,12 @@
     </form>
   </dialog>
 
-  <dialog id="update-dialog">
+  <dialog id="update-dialog" class="card">
     <form method="dialog">
-      <h2 id="update-dialog-title"></h2>
-      <p class="hint" id="update-dialog-sub"></p>
-      <div id="update-notes"></div>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></span><span class="mhead-txt"><h2 id="update-dialog-title"></h2><span class="msub" id="update-dialog-sub"></span></span></header>
+      <div class="mbody">
+        <div id="update-notes"></div>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="update-skip">Pular esta versão</button>
         <span class="spacer"></span>
@@ -649,29 +658,34 @@
     </form>
   </dialog>
 
-  <dialog id="bookmarks-manager">
+  <dialog id="bookmarks-manager" class="card">
     <form method="dialog">
-      <h2>Favoritos deste workspace</h2>
-      <p class="hint">Arraste para reordenar ou para dentro de uma pasta. Botão direito também funciona nos favoritos da barra lateral.</p>
-      <ul id="bm-tree" role="tree"></ul>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg></span><span class="mhead-txt"><h2>Favoritos deste workspace</h2><span class="msub">Arraste para reordenar ou para dentro de uma pasta</span></span></header>
+      <div class="mbody">
+        <ul id="bm-tree" class="list-card" role="tree"></ul>
+        <div class="set-card">
+          <label class="set-row"><span class="txt"><span class="name">Mostrar na barra lateral</span><span class="desc">Ctrl+Shift+B. O botão direito também funciona nos favoritos de lá</span></span>
+            <input type="checkbox" id="bm-show-bar" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="bm-new-folder">Nova pasta</button>
-        <label class="remember"><input type="checkbox" id="bm-show-bar"> Mostrar na barra lateral (Ctrl+Shift+B)</label>
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="reading-dialog">
+  <dialog id="reading-dialog" class="card">
     <form method="dialog">
-      <h2>Ler depois</h2>
-      <p class="hint">Páginas guardadas para ler depois neste workspace (separadas dos favoritos). Abrir pela lista marca como lida.</p>
-      <ul id="reading-list"></ul>
-      <details id="reading-read-box" hidden>
-        <summary id="reading-read-title">Lidos</summary>
-        <ul id="reading-read"></ul>
-      </details>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4zM20 5h-5a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h6z"/></svg></span><span class="mhead-txt"><h2>Ler depois</h2><span class="msub">Páginas guardadas neste workspace; abrir pela lista marca como lida</span></span></header>
+      <div class="mbody">
+        <ul id="reading-list" class="list-card"></ul>
+        <details id="reading-read-box" hidden>
+          <summary id="reading-read-title">Lidos</summary>
+          <ul id="reading-read" class="list-card"></ul>
+        </details>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="submit" class="primary">Fechar</button>
@@ -679,12 +693,13 @@
     </form>
   </dialog>
 
-  <dialog id="qr-dialog">
+  <dialog id="qr-dialog" class="card">
     <form method="dialog">
-      <h2>Abrir no celular</h2>
-      <p class="hint">Aponte a câmera do celular para o código.</p>
-      <img id="qr-img" alt="QR code do endereço">
-      <p id="qr-url"></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 2h10v20H7zM11 18h2"/></svg></span><span class="mhead-txt"><h2>Abrir no celular</h2><span class="msub">Aponte a câmera do celular para o código</span></span></header>
+      <div class="mbody qr-body">
+        <img id="qr-img" alt="QR code do endereço">
+        <p id="qr-url"></p>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="qr-copy">Copiar endereço</button>
         <span class="spacer"></span>
@@ -729,12 +744,16 @@
     </form>
   </dialog>
 
-  <dialog id="screen-dialog">
+  <dialog id="screen-dialog" class="card">
     <form method="dialog" id="screen-form">
-      <h2>Compartilhar a tela</h2>
-      <p class="hint" id="screen-origin"></p>
-      <div id="screen-sources"></div>
-      <label class="remember" id="screen-audio-row"><input type="checkbox" id="screen-audio"> <span id="screen-audio-label">Compartilhar o áudio</span></label>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4"/></svg></span><span class="mhead-txt"><h2>Compartilhar a tela</h2><span class="msub" id="screen-origin"></span></span></header>
+      <div class="mbody">
+        <div id="screen-sources"></div>
+        <div class="set-card" id="screen-audio-row">
+          <label class="set-row"><span class="txt"><span class="name" id="screen-audio-label">Compartilhar o áudio</span></span>
+            <input type="checkbox" id="screen-audio" class="switch"></label>
+        </div>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="screen-cancel">Cancelar</button>
@@ -743,13 +762,14 @@
     </form>
   </dialog>
 
-  <dialog id="passkey-dialog">
+  <dialog id="passkey-dialog" class="card">
     <form method="dialog" id="passkey-form">
-      <h2 id="passkey-title">Passkey</h2>
-      <p class="hint" id="passkey-hint"></p>
-      <p class="passkey-message" id="passkey-message" hidden></p>
-      <ul id="passkey-options" role="listbox"></ul>
-      <p class="passkey-error" id="passkey-error" hidden></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.8 12.2 20 3M17 6l3 3M14.5 8.5l2 2M7.5 20a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z"/></svg></span><span class="mhead-txt"><h2 id="passkey-title">Passkey</h2><span class="msub" id="passkey-hint"></span></span></header>
+      <div class="mbody">
+        <p class="passkey-message" id="passkey-message" hidden></p>
+        <ul id="passkey-options" role="listbox"></ul>
+        <p class="passkey-error" id="passkey-error" hidden></p>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="passkey-fallback" hidden>Usar outro método</button>
         <span class="spacer"></span>
@@ -760,12 +780,14 @@
     </form>
   </dialog>
 
-  <dialog id="totp-dialog">
+  <dialog id="totp-dialog" class="card">
     <form method="dialog" id="totp-form">
-      <h2>Códigos de verificação</h2>
-      <input id="totp-q" type="search" placeholder="Buscar" autocomplete="off" spellcheck="false">
-      <ul id="totp-list"></ul>
-      <p class="hint" id="totp-empty" hidden>Nenhum login do Bitwarden tem app autenticador. Para cadastrar, abra a página do site que mostra o QR code e use "Configurar app autenticador desta página…" no menu da chave.</p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/></svg></span><span class="mhead-txt"><h2>Códigos de verificação</h2><span class="msub">Do app autenticador dos logins do Bitwarden</span></span></header>
+      <div class="mbody">
+        <input id="totp-q" type="search" placeholder="Buscar" autocomplete="off" spellcheck="false">
+        <ul id="totp-list"></ul>
+        <p class="hint" id="totp-empty" hidden>Nenhum login do Bitwarden tem app autenticador. Para cadastrar, abra a página do site que mostra o QR code e use "Configurar app autenticador desta página…" no menu da chave.</p>
+      </div>
       <div class="dialog-actions">
         <span class="hint" id="totp-copied" hidden>Copiado (some da área de transferência em 30 s)</span>
         <span class="spacer"></span>
@@ -774,17 +796,18 @@
     </form>
   </dialog>
 
-  <dialog id="totp-setup-dialog">
+  <dialog id="totp-setup-dialog" class="card">
     <form method="dialog" id="totp-setup-form" autocomplete="off">
-      <h2>Configurar app autenticador</h2>
-      <p class="hint" id="totp-setup-hint"></p>
-      <label id="totp-setup-secret-row">Chave do autenticador
-        <input id="totp-setup-secret" type="text" spellcheck="false" placeholder="ex.: JBSW Y3DP EHPK 3PXP">
-      </label>
-      <label>Salvar no login
-        <select id="totp-setup-target"></select>
-      </label>
-      <p class="passkey-error" id="totp-setup-error" hidden></p>
+      <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/></svg></span><span class="mhead-txt"><h2>Configurar app autenticador</h2><span class="msub" id="totp-setup-hint"></span></span></header>
+      <div class="mbody">
+        <label class="field" id="totp-setup-secret-row">Chave do autenticador
+          <input id="totp-setup-secret" type="text" spellcheck="false" placeholder="ex.: JBSW Y3DP EHPK 3PXP">
+        </label>
+        <label class="field">Salvar no login
+          <select id="totp-setup-target"></select>
+        </label>
+        <p class="passkey-error" id="totp-setup-error" hidden></p>
+      </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" id="totp-setup-cancel">Cancelar</button>

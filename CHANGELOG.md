@@ -6,6 +6,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ### Alterado
 - Janela de criar e editar workspace no visual novo: cabeçalho com o ícone, ícone e cor em cima e as opções em cartões (abas, privacidade, rede, temporário), com o rodapé fixo. Na privacidade, Padrão, Bloquear e Permitir ficam lado a lado em cada proteção. A janela é um pouco mais larga e tem o mesmo tamanho ao criar e ao editar.
+- As outras janelas também no visual novo, com cabeçalho e ícone, corpo que rola e rodapé fixo: novo painel lateral, favorito, gerenciar favoritos, importar, ler depois, novidades da versão, abrir no celular, compartilhar a tela, passkey e códigos de verificação. As opções de ligar e desligar viraram interruptores.
+- Página de erro como cartão, com um ícone para cada aviso (sem conexão, sem HTTPS, modo foco). O modo leitura ganhou um acabamento mais limpo.
 
 ## [1.0.0] - 2026-12-06
 
