@@ -20,6 +20,8 @@
   --danger: #c9453a;
   --ok: #2e9e5b;
   --shadow: 0 12px 32px rgba(0, 0, 0, .14);
+  /* Largura única das janelas (modais): todas do mesmo tamanho. */
+  --modal-w: 576px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -96,7 +98,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #dns-status.ok { color: #3fb950; }
 #dns-status.fail { color: #e5534b; }
 #global-privacy { display: flex; flex-direction: column; gap: 8px; }
-#vault-dialog { width: 460px; max-width: calc(100vw - 32px); }
+#vault-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 
 /* ---------- painéis laterais ---------- */
 #panel-area { flex-shrink: 0; background: var(--page); border-left: 1px solid var(--line); }
@@ -125,7 +127,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 .bm.drop-into, #bm-tree .row.drop-into { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .bm.dragging, #bm-tree li.dragging { opacity: .4; }
 
-#bookmarks-manager { width: 620px; max-width: calc(100vw - 32px); }
+#bookmarks-manager { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #bm-tree, #bm-tree ul { list-style: none; margin: 0; padding: 0; }
 #bm-tree { max-height: 60vh; overflow-y: auto; margin-bottom: 12px; }
 #bm-tree ul { padding-left: 20px; }
@@ -142,7 +144,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #bm-tree li.collapsed > ul { display: none; }
 #bm-tree .empty { color: var(--muted); padding: 6px; }
 
-#import-dialog { width: 520px; max-width: calc(100vw - 32px); }
+#import-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #import-list { list-style: none; margin: 0 0 10px; padding: 0; }
 #import-list li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--panel-2); }
 #import-list li .t { flex: 1; }
@@ -151,7 +153,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #import-result.ok { color: #3fb950; }
 #import-result.fail { color: #e5534b; }
 
-#history-dialog { width: 640px; max-width: calc(100vw - 32px); }
+#history-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #history-list { list-style: none; margin: 0; padding: 0 8px 8px; max-height: 60vh; overflow-y: auto; }
 #history-list .day { color: var(--muted); font-size: 11px; font-weight: 600; padding: 10px 10px 4px; }
 #history-list .entry { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 6px 0 10px; border-radius: 8px; cursor: pointer; }
@@ -176,7 +178,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 .suggestions button { border: 0; border-radius: 14px; padding: 4px 10px; background: var(--panel-2); color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
 
 /* ---------- módulos e personalizações ---------- */
-#modules-dialog { width: 560px; max-width: calc(100vw - 32px); }
+#modules-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #modules-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
 .module-row { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 10px; margin: 0 !important; }
 .module-row b { color: var(--text); font-weight: 600; }
@@ -189,9 +191,9 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
   font: 12px ui-monospace, monospace; resize: vertical; }
 
 /* ---------- compartilhar tela ---------- */
-#screen-dialog { width: 720px; max-width: calc(100vw - 32px); }
-#passkey-dialog { width: 440px; max-width: calc(100vw - 32px); }
-#totp-dialog { width: 460px; max-width: calc(100vw - 32px); }
+#screen-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
+#passkey-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
+#totp-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #totp-q { width: 100%; margin-bottom: 10px; }
 #totp-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .totp-item { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; align-items: center; width: 100%; text-align: left;
@@ -201,7 +203,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 .totp-item .c { grid-row: 1 / 3; grid-column: 2; font: 600 20px/1 ui-monospace, monospace; letter-spacing: 1px; }
 .totp-item .s { grid-row: 1 / 3; grid-column: 3; color: var(--muted); font-size: 12px; min-width: 2.5em; text-align: right; }
 .totp-item .s.low { color: #ff6b6b; }
-#totp-setup-dialog { width: 460px; max-width: calc(100vw - 32px); }
+#totp-setup-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #totp-setup-dialog label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 #passkey-options { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; }
 #passkey-options:empty { display: none; }
@@ -463,7 +465,7 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #downloads-btn.running { background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), transparent 0); border-radius: 50%; }
 #downloads-btn.pulse { animation: pulse .8s ease-out 2; }
 @keyframes pulse { 50% { transform: scale(1.25); } }
-#downloads-dialog { width: 560px; max-width: calc(100vw - 32px); }
+#downloads-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #downloads-list { list-style: none; margin: 0; padding: 0 8px 8px; max-height: 60vh; overflow-y: auto; }
 #downloads-list li { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; }
 #downloads-list li:hover { background: var(--panel); }
@@ -535,7 +537,8 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 20px;
-  width: 380px;
+  width: var(--modal-w);
+  max-width: calc(100vw - 32px);
   box-shadow: 0 20px 48px rgba(0, 0, 0, .18);
 }
 dialog::backdrop { background: rgba(20, 21, 24, .35); }
@@ -587,8 +590,8 @@ dialog label.field input { height: 36px; box-sizing: border-box; font-weight: 40
 .group-actions button { height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
 .group-actions button:hover { background: var(--panel-2); }
 .group-actions button.danger { color: var(--danger); }
-#group-dialog { width: 360px; }
-#vault-dialog { width: 440px; }
+#group-dialog { width: var(--modal-w); }
+#vault-dialog { width: var(--modal-w); }
 .vault-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .vault-badge { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0;
   background: color-mix(in srgb, var(--accent) 12%, var(--pop)); color: var(--accent); }
@@ -601,7 +604,7 @@ dialog label.field input { height: 36px; box-sizing: border-box; font-weight: 40
 .vault-foot .spacer { flex: 1; }
 
 /* Listas em folha (downloads, histórico), como no visual: cabeçalho, lista e rodapé, sem botão "Fechar". */
-dialog.sheet { width: 560px; padding: 0; overflow: hidden; }
+dialog.sheet { width: var(--modal-w); padding: 0; overflow: hidden; }
 dialog.sheet > form { display: flex; flex-direction: column; max-height: 80vh; }
 .sheet-head { display: flex; align-items: center; gap: 8px; padding: 16px; flex-shrink: 0; }
 .sheet-head.stack { flex-direction: column; align-items: stretch; padding-bottom: 8px; }
@@ -636,7 +639,7 @@ button.soft.danger { color: var(--danger); }
   cursor: pointer;
 }
 .settings-row button.primary { background: var(--accent); color: #fff; }
-#settings-dialog { width: 480px; max-width: calc(100vw - 32px); }
+#settings-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #settings-page label.remember, #ws-dialog label.remember { flex-direction: row; align-items: center; gap: 8px; }
 #settings-page label.remember input[type=checkbox] { width: auto; flex: none; }
 
@@ -693,7 +696,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 input.switch:disabled { opacity: .5; cursor: default; }
 
 /* ---------- janela de versão nova / novidades ---------- */
-#update-dialog { width: 600px; max-width: calc(100vw - 32px); }
+#update-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #update-notes:focus { outline: none; }
 #update-notes { max-height: 55vh; overflow-y: auto; margin-bottom: 14px; padding-right: 6px; }
 #update-notes h4 { margin: 12px 0 6px; font-size: 13px; color: var(--muted); }
@@ -707,7 +710,7 @@ input.switch:disabled { opacity: .5; cursor: default; }
 
 /* Ler depois */
 #reading-list-btn { position: relative; }
-#reading-dialog { width: 560px; max-width: calc(100vw - 32px); }
+#reading-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); }
 #reading-list, #reading-read { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
 #reading-dialog li.item { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; }
 #reading-dialog li.item:hover { background: var(--panel-2); }
@@ -718,7 +721,7 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #reading-dialog summary { cursor: pointer; color: var(--muted); margin-top: 8px; }
 
 /* QR code do endereço */
-#qr-dialog { width: 340px; max-width: calc(100vw - 32px); text-align: center; }
+#qr-dialog { width: var(--modal-w); max-width: calc(100vw - 32px); text-align: center; }
 #qr-img { width: 240px; height: 240px; background: #fff; border-radius: 8px; padding: 8px; }
 #qr-url { word-break: break-all; color: var(--muted); font-size: 12px; }
 
@@ -882,7 +885,7 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #settings-page #theme-base button.on { background: var(--page); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
 
 /* ---------- novo / editar workspace (como no visual): cabeçalho com o ícone, opções em cartões ---------- */
-#ws-dialog { width: 500px; padding: 0; overflow: hidden; }
+#ws-dialog { width: var(--modal-w); padding: 0; overflow: hidden; }
 #ws-dialog > form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
 .ws-head { display: flex; align-items: center; gap: 12px; padding: 20px 20px 14px; flex-shrink: 0; }
 .ws-head .ws-preview { width: 40px; height: 40px; border-radius: 11px; font-size: 18px; flex-shrink: 0; }
@@ -923,5 +926,5 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #ws-dialog .ws-proxy #ws-proxy-port { flex: 0 0 90px; }
 .ws-proxy-test { padding: 10px 14px 12px; }
 #ws-dialog > form > .dialog-actions { padding: 14px 20px; border-top: 1px solid var(--line); flex-shrink: 0; }
-#ws-dialog :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-#ws-dialog input.switch:focus-visible { outline-offset: 2px; }
+dialog :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+dialog input:is(.switch, [type=checkbox], [type=radio], [type=color]):focus-visible { outline-offset: 2px; }
