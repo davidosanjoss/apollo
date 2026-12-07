@@ -1053,15 +1053,6 @@ function renderPermissionPrompt(s: UiState): void {
 }
 
 /** Select de 3 estados: herdar (mostrando o valor herdado) / bloquear / permitir. */
-function triSelect(value: boolean | null, inherited: string, onChange: (v: boolean | null) => void): HTMLSelectElement {
-  const select = el('select');
-  for (const [v, label] of [['', `Padrão (${inherited})`], ['1', 'Bloquear'], ['0', 'Permitir']]) {
-    select.appendChild(el('option', { value: v, textContent: label, selected: (value === null ? '' : value ? '1' : '0') === v }));
-  }
-  select.onchange = () => onChange(select.value === '' ? null : select.value === '1');
-  return select;
-}
-
 function renderSiteBar(s: UiState): void {
   const info = s.sitePermissions;
   const p = s.sitePrivacy;
@@ -1256,9 +1247,36 @@ const firstGrapheme = (s: string) => {
   return first && !/[<>&"'\s]/.test(first) ? first : '';
 };
 
+/** Padrão (o geral) / Bloquear / Permitir lado a lado; a escolha vale na hora. */
+function triSeg(name: string, value: boolean | null, onChange: (v: boolean | null) => void): HTMLElement {
+  const seg = el('span', { className: 'seg tri' });
+  seg.setAttribute('role', 'radiogroup');
+  seg.setAttribute('aria-label', name);
+  const opts: [boolean | null, string][] = [[null, 'Padrão'], [true, 'Bloquear'], [false, 'Permitir']];
+  const paint = (v: boolean | null) => {
+    for (const [i, b] of [...seg.children].entries()) {
+      const on = opts[i][0] === v;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    }
+  };
+  for (const [v, label] of opts) {
+    const b = el('button', { type: 'button', textContent: label, title: v === null ? 'Segue a configuração geral' : label });
+    b.setAttribute('role', 'radio');
+    b.dataset.value = v === null ? '' : v ? '1' : '0';
+    b.onclick = () => { paint(v); onChange(v); };
+    seg.append(b);
+  }
+  paint(value);
+  return seg;
+}
+
 function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   editing = ws;
   $('#ws-dialog-title').textContent = ws ? 'Editar workspace' : 'Novo workspace';
+  $('#ws-dialog-sub').textContent = ws ? (ws.temporary ? 'Temporário: apagado ao fechar o Apollo' : 'Abas, logins e favoritos separados dos outros')
+    : 'Abas, logins e favoritos separados dos outros';
+  $('#ws-save').textContent = ws ? 'Salvar' : 'Criar';
   $<HTMLInputElement>('#ws-name').value = ws?.name ?? '';
   $<HTMLInputElement>('#ws-color').value = ws?.color ?? WS_COLORS[Math.floor(Math.random() * WS_COLORS.length)][1];
   $<HTMLInputElement>('#ws-home').value = ws && !isHomeUrl(ws.home) ? ws.home : '';
@@ -1272,11 +1290,14 @@ function openWorkspaceDialog(ws: WorkspaceInfo | null = null): void {
   $<HTMLInputElement>('#ws-temporary').checked = false;
   // Padrões de privacidade do workspace (só ao editar: o novo herda o global).
   $('#ws-privacy').replaceChildren(...(ws ? (Object.keys(PRIVACY_LABELS) as PrivacyFeature[]).map((feature) => {
-    const label = el('label', { textContent: PRIVACY_LABELS[feature] });
-    label.appendChild(triSelect(ws.privacy[feature], 'global', (enabled) =>
+    const row = el('div', { className: 'set-row' });
+    const txt = el('span', { className: 'txt' });
+    txt.append(el('span', { className: 'name', textContent: PRIVACY_LABELS[feature] }));
+    row.append(txt, triSeg(PRIVACY_LABELS[feature], ws.privacy[feature], (enabled) =>
       send({ type: 'privacy:set', scope: 'workspace', workspaceId: ws.id, feature, enabled })));
-    return label;
+    return row;
   }) : []));
+  $('#ws-privacy').hidden = $('#ws-privacy-title').hidden = !ws;
   fillProxy(ws);
   $('#ws-delete').hidden = !ws || (state?.workspaces.length ?? 0) <= 1;
   dialog.showModal();
@@ -1554,7 +1575,7 @@ const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
 const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
 
 function fillProxy(ws: WorkspaceInfo | null): void {
-  $('#ws-proxy').hidden = !ws;
+  $('#ws-proxy').hidden = $('#ws-proxy-title').hidden = !ws;
   const p = ws?.proxy ?? null;
   proxyScheme.value = p?.scheme ?? '';
   proxyField('host').value = p?.host ?? '';

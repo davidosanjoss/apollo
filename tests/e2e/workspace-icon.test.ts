@@ -42,3 +42,31 @@ describe('ícone do workspace', () => {
     expect((await buttons())[1]).toBe('F');
   });
 });
+
+describe('janela de editar o workspace', () => {
+  it('botão direito abre "Editar"; privacidade com Padrão/Bloquear/Permitir lado a lado (clique real)', async () => {
+    await app.ui.eval(`document.querySelector('#workspace-list button').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); true`);
+    await waitFor(() => ui<boolean>(`document.getElementById('ws-dialog').open`), 'diálogo');
+    expect(await ui<string>(`document.getElementById('ws-dialog-title').textContent`)).toBe('Editar workspace');
+    expect(await ui<string>(`document.getElementById('ws-save').textContent`)).toBe('Salvar');
+    expect(await ui<boolean>(`document.getElementById('ws-privacy').hidden`)).toBe(false);
+    const ws = (await app.state()).workspaces[0].id; // o primeiro da barra lateral (o que abriu)
+    const first = '#ws-privacy .set-row:first-child .seg';
+    expect(await ui<string>(`document.querySelector('${first} button.on').textContent`)).toBe('Padrão');
+    await app.ui.mouseClick(`${first} button[data-value="0"]`);
+    await app.until((s) => s.workspaces.find((w) => w.id === ws)!.privacy.ads === false, 'permitir anúncios neste workspace');
+    expect(await ui<string>(`document.querySelector('${first} button.on').textContent`)).toBe('Permitir');
+    await app.ui.mouseClick(`${first} button[data-value=""]`);
+    await app.until((s) => s.workspaces.find((w) => w.id === ws)!.privacy.ads === null, 'de volta ao padrão');
+    await ui(`document.getElementById('ws-dialog').close(); true`);
+  });
+
+  it('novo workspace: "Criar", sem privacidade nem proxy (vêm do geral)', async () => {
+    await app.ui.mouseClick('#add-workspace');
+    await waitFor(() => ui<boolean>(`document.getElementById('ws-dialog').open`), 'diálogo');
+    expect(await ui<string>(`document.getElementById('ws-save').textContent`)).toBe('Criar');
+    expect(await ui<boolean[]>(`['ws-privacy', 'ws-privacy-title', 'ws-proxy', 'ws-proxy-title', 'ws-temporary-row'].map((id) => document.getElementById(id).hidden)`))
+      .toEqual([true, true, true, true, false]);
+    await ui(`document.getElementById('ws-dialog').close(); true`);
+  });
+});

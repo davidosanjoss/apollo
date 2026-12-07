@@ -454,7 +454,6 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #shield-btn.off .count { display: none; }
 #translate-btn.busy svg { animation: pulse 1s ease-in-out infinite alternate; }
 #translate-btn.error { color: var(--danger); }
-#ws-privacy { display: flex; flex-direction: column; gap: 8px; }
 
 /* A página real é desenhada pelo processo principal por cima desta área. */
 #content { flex: 1; display: flex; min-height: 0; }
@@ -589,7 +588,6 @@ dialog label.field input { height: 36px; box-sizing: border-box; font-weight: 40
 .group-actions button:hover { background: var(--panel-2); }
 .group-actions button.danger { color: var(--danger); }
 #group-dialog { width: 360px; }
-#ws-dialog { width: 440px; }
 #vault-dialog { width: 440px; }
 .vault-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .vault-badge { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0;
@@ -704,11 +702,6 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #update-notes p { margin: 0 0 8px; line-height: 1.45; }
 
 /* Proxy do workspace */
-.ws-proxy { border: 1px solid var(--panel-2); border-radius: 8px; padding: 8px 12px 12px; margin: 4px 0; }
-.ws-proxy legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
-.ws-proxy .settings-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.ws-proxy .settings-row input { flex: 1; min-width: 0; }
-.ws-proxy #ws-proxy-port { flex: 0 0 90px; }
 #ws-proxy-result.ok { color: #3ecf8e; }
 #ws-proxy-result.error { color: #ff6b6b; }
 
@@ -887,3 +880,48 @@ input.switch:disabled { opacity: .5; cursor: default; }
 #theme-base { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--panel-2); flex-shrink: 0; }
 #settings-page #theme-base button { height: 28px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: var(--muted); box-shadow: none; }
 #settings-page #theme-base button.on { background: var(--page); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+
+/* ---------- novo / editar workspace (como no visual): cabeçalho com o ícone, opções em cartões ---------- */
+#ws-dialog { width: 500px; padding: 0; overflow: hidden; }
+#ws-dialog > form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.ws-head { display: flex; align-items: center; gap: 12px; padding: 20px 20px 14px; flex-shrink: 0; }
+.ws-head .ws-preview { width: 40px; height: 40px; border-radius: 11px; font-size: 18px; flex-shrink: 0; }
+.ws-head-txt { min-width: 0; }
+#ws-dialog .ws-head h2 { margin: 0 !important; }
+#ws-dialog-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.ws-body { padding: 4px 20px 16px; overflow-y: auto; min-height: 0; }
+#ws-dialog .ws-icon-field { margin-bottom: 4px; }
+#ws-dialog .ws-color-row { margin-bottom: 10px; }
+#ws-dialog .swatch { box-shadow: inset 0 0 0 2px var(--pop); border: 2px solid transparent; }
+#ws-dialog .swatch.selected { border-color: var(--text); }
+#ws-dialog #ws-icon-grid { grid-template-columns: repeat(10, 1fr); gap: 4px; }
+#ws-dialog #ws-icon-grid button { height: 34px; padding: 0; font-size: 17px; border: 0; border-radius: 8px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+#ws-dialog #ws-icon-grid button:hover { background: var(--panel-2); }
+#ws-dialog #ws-icon-grid button.selected { box-shadow: inset 0 0 0 2px var(--accent); background: var(--page); }
+.ws-icon-extra { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#ws-dialog .ws-icon-extra input { flex: 1; min-width: 0; height: 32px; padding: 0 10px !important; }
+.ws-sec { margin: 18px 0 8px !important; font-size: 12px !important; font-weight: 600; color: var(--muted); }
+#ws-dialog .set-card { border: 1px solid var(--line); border-radius: 12px; background: var(--page); overflow: hidden; }
+#ws-dialog .set-card[hidden] { display: none; }
+#ws-dialog .set-card + .set-card { margin-top: 12px; }
+#ws-dialog .set-row { display: flex; flex-direction: row; align-items: center; gap: 14px; margin: 0; padding: 10px 14px; color: var(--text); }
+#ws-dialog .set-card > .set-row + .set-row { border-top: 1px solid var(--line); }
+#ws-dialog .set-row select { height: 30px; max-width: 190px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--page);
+  color: var(--text); font: inherit; flex-shrink: 0; }
+#ws-dialog .set-row #ws-home { width: 190px; height: 30px; padding: 0 10px !important; flex-shrink: 0; }
+#ws-dialog .seg.tri { flex-shrink: 0; }
+#ws-dialog .seg.tri button { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; color: var(--muted); }
+#ws-dialog .seg.tri button.on { color: var(--text); background: var(--page); }
+#ws-dialog .seg.tri button.on[data-value="1"] { color: var(--accent); }
+#ws-dialog .seg.tri button.on[data-value="0"] { color: var(--danger); }
+#ws-dialog .ws-proxy { padding: 0; margin: 0; }
+.ws-proxy-fields { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 4px; }
+.ws-proxy-fields[hidden] { display: none; }
+#ws-dialog .ws-proxy .settings-row { display: flex; gap: 8px; align-items: center; margin: 0; }
+#ws-dialog .ws-proxy input { height: 32px; padding: 0 10px !important; min-width: 0; }
+#ws-dialog .ws-proxy .settings-row input { flex: 1; }
+#ws-dialog .ws-proxy #ws-proxy-port { flex: 0 0 90px; }
+.ws-proxy-test { padding: 10px 14px 12px; }
+#ws-dialog > form > .dialog-actions { padding: 14px 20px; border-top: 1px solid var(--line); flex-shrink: 0; }
+#ws-dialog :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+#ws-dialog input.switch:focus-visible { outline-offset: 2px; }
