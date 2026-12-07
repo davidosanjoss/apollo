@@ -4,7 +4,7 @@ import { ACCENT_PRESETS, customPalette, TINT_PRESETS, type Appearance, type Them
 import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
-import type { BookmarkInfo, CaptureRect, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
+import type { BookmarkInfo, CaptureRect, PageShot, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -3114,7 +3114,23 @@ const syncOverlay = () => {
   if (open === overlayShown) return;
   overlayShown = open;
   send({ type: 'layout:overlay', open });
+  // Fechou: a página nativa volta por cima; a foto sai logo depois (sem piscar o vazio).
+  if (!open) setTimeout(() => { if (!overlayShown) $('#page-shots').replaceChildren(); }, 200);
 };
+
+/** Fotos das páginas no lugar delas, desfocadas atrás da janela aberta (o desfoque é do ::backdrop). */
+async function showPageShots(token: number, shots: PageShot[]): Promise<void> {
+  const imgs = shots.map((s) => {
+    const img = el('img', { src: s.url, alt: '' });
+    Object.assign(img.style, { left: `${s.x}px`, top: `${s.y}px`, width: `${s.width}px`, height: `${s.height}px` });
+    return img;
+  });
+  await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+  if (!overlayShown) return; // a janela já fechou
+  $('#page-shots').replaceChildren(...imgs);
+  // Dois quadros: a foto já está pintada quando a página nativa sumir.
+  requestAnimationFrame(() => requestAnimationFrame(() => send({ type: 'layout:shot-shown', token })));
+}
 const dialogObserver = new MutationObserver(syncOverlay);
 for (const d of document.querySelectorAll('dialog')) dialogObserver.observe(d, { attributes: true, attributeFilter: ['open'] });
 
@@ -3127,7 +3143,9 @@ window.apollo.onState((next) => {
 });
 
 window.apollo.onEvent((event) => {
-  if (event.type === 'open-palette') {
+  if (event.type === 'page-shot') {
+    void showPageShots(event.token, event.shots);
+  } else if (event.type === 'open-palette') {
     openPalette();
   } else if (event.type === 'open-totp-list') {
     openTotpList();

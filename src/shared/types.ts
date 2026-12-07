@@ -840,6 +840,8 @@ export type UiCommand =
   | { type: 'workspace:delete'; workspaceId: string }
   | { type: 'layout:bounds'; x: number; y: number; width: number; height: number }
   | { type: 'layout:overlay'; open: boolean }
+  /** A foto da página já está na tela (atrás do desfoque): a página nativa pode sumir. */
+  | { type: 'layout:shot-shown'; token: number }
   /** Menu por cima da página; o clique volta como evento `popover-pick`. */
   | { type: 'popover:show'; menuId: string; x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom'; title: string; items: PopoverItem[] }
   | { type: 'popover:hide' }
@@ -851,7 +853,12 @@ export type UiCommand =
   | { type: 'update:install' };
 
 /** Eventos pontuais do main para a UI (além do snapshot de estado). */
+/** Foto de uma página nativa (aba, painel), no lugar onde ela estava. */
+export interface PageShot { url: string; x: number; y: number; width: number; height: number }
+
 export type UiEvent =
+  /** Janela aberta no meio: fotos das páginas para ficarem desfocadas atrás dela. */
+  | { type: 'page-shot'; token: number; shots: PageShot[] }
   | { type: 'focus-address' }
   /** Abrir a paleta de comandos (Ctrl+K com o foco na página). */
   | { type: 'open-palette' }

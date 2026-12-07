@@ -538,7 +538,12 @@ dialog {
   width: 380px;
   box-shadow: 0 20px 48px rgba(0, 0, 0, .18);
 }
-dialog::backdrop { background: rgba(20, 21, 24, .35); }
+/* Atrás das janelas: só desfoque, sem escurecer nem clarear. A página do site (nativa) vira
+   uma foto em #page-shots enquanto a janela está aberta, e também fica desfocada. */
+dialog::backdrop { background: transparent; backdrop-filter: blur(12px) saturate(1.05); }
+#page-shots { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+#page-shots:empty, body:has(#settings-page:not([hidden])) #page-shots { display: none; }
+#page-shots img { position: absolute; display: block; object-fit: fill; }
 :is(dialog, #settings-page) h2 { margin: 0 0 14px; font-size: 16px; }
 :is(dialog, #settings-page) label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; color: var(--muted); }
 :is(dialog, #settings-page) input:not([type=color]):not([type=checkbox]):not([type=radio]) {
@@ -736,7 +741,7 @@ input.switch:disabled { opacity: .5; cursor: default; }
 /* ---------- captura de página: a imagem ocupa a janela, com a barra flutuando em cima ---------- */
 #capture-dialog { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0;
   background: transparent; box-shadow: none; overflow: hidden; }
-#capture-dialog::backdrop { background: transparent; }
+#capture-dialog::backdrop { background: transparent; backdrop-filter: none; }
 #capture-dialog form { position: relative; width: 100%; height: 100%; }
 #capture-stage { position: absolute; inset: 0; overflow: auto; background: var(--page); }
 #capture-inner { position: relative; width: fit-content; cursor: crosshair; user-select: none; }
