@@ -1,6 +1,6 @@
 name: Release
 
-# Tag vX.Y.Z na main → builds Linux/Windows publicados nas Releases deste repositório.
+# Tag vX.Y.Z na main → builds Linux/Windows/macOS publicados nas Releases deste repositório.
 on:
   push:
     tags: ['v*.*.*']
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +60,9 @@ jobs:
             args: --linux AppImage tar.gz
           - os: windows-latest
             args: --win nsis zip
+          # Apple Silicon e Intel (dmg e zip); assinatura ad-hoc, sem notarização (ver docs/RELEASING.md).
+          - os: macos-latest
+            args: --mac
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +71,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Assinatura VMP (DRM no Windows). Opcional: só roda se os secrets existirem.
+      # Assinatura VMP (DRM no Windows e no macOS). Opcional: só roda se os secrets existirem.
       - name: castLabs EVS (VMP)
         if: runner.os == 'Windows' && env.HAS_EVS == 'true'
         env:
@@ -77,6 +80,14 @@ jobs:
         run: |
           pip install --upgrade castlabs-evs
           python -m castlabs_evs.account reauth -A "$env:EVS_ACCOUNT_NAME" -P "$env:EVS_PASSWD"
+      - name: castLabs EVS (VMP, macOS)
+        if: runner.os == 'macOS' && env.HAS_EVS == 'true'
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          python3 -m pip install --break-system-packages --upgrade castlabs-evs
+          python3 -m castlabs_evs.account reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
       # Publica como RASCUNHO; só vira pública no job seguinte, com tudo pronto.
       - name: Build e upload (rascunho)
         env:

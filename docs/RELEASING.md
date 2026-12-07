@@ -35,7 +35,7 @@ O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `m
    git checkout main && git pull
    git tag v0.2.0 && git push origin v0.2.0
    ```
-4. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux e Windows, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe` e zip, sobe tudo como **rascunho** nas Releases deste repositório e só publica quando Linux e Windows terminaram, com as notas do CHANGELOG.
+4. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux, Windows e macOS, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe`, zip, `.dmg` e zip do Mac (arm64 e x64), sobe tudo como **rascunho** nas Releases deste repositório e só publica quando Linux, Windows e macOS terminaram, com as notas do CHANGELOG.
 5. Sincronizar: `git checkout dev && git merge main`.
 
 ## Atualização automática
@@ -44,6 +44,7 @@ O app consulta as Releases deste repositório (API pública do GitHub, sem dados
 
 - Atualiza sozinho: instalador `.exe` (Windows) e **AppImage** (Linux).
 - `zip` e `tar.gz`: atualização manual.
+- macOS: atualização manual (o aviso abre a página de download). O Squirrel.Mac só instala apps assinados com certificado da Apple; com a assinatura, `canAutoUpdate` em `src/main/updater.ts` pode passar a valer também no Mac.
 - Em desenvolvimento (`npm start`) o atualizador e o aviso ficam desligados (os testes usam `APOLLO_UPDATES_API` com uma API falsa).
 
 ## Token de publicação
@@ -63,9 +64,9 @@ O job `aur` do workflow `Release` atualiza o pacote a cada versão (versão, has
 
 O primeiro envio cria o pacote no AUR (o workflow faz isso na próxima versão). Para publicar a versão atual na hora, à mão: clonar `ssh://aur@aur.archlinux.org/apollo-browser-bin.git` e rodar `packaging/aur/publish.sh <versão> <pasta do clone>` (com a chave em `~/.ssh/config` para `aur.archlinux.org`).
 
-## DRM no Windows (opcional)
+## DRM no Windows e no macOS (opcional)
 
-Para Netflix/Prime funcionarem no Windows, o build precisa de assinatura VMP do castLabs:
+Para Netflix/Prime funcionarem no Windows e no macOS, o build precisa de assinatura VMP do castLabs (os mesmos secrets servem aos dois):
 
 1. Criar conta gratuita: `pip install castlabs-evs && python -m castlabs_evs.account signup`
 2. Adicionar os secrets `EVS_ACCOUNT_NAME` e `EVS_PASSWD` no repositório do GitHub.
@@ -84,6 +85,20 @@ A ordem das assinaturas já está pronta: fuses (`after-pack`) → assinatura de
 código altera o .exe e invalidaria a VMP). O `afterSign` só roda quando houve assinatura de
 código; sem certificado, a VMP do `after-pack` vale. Falta só configurar o certificado no
 workflow de release.
+
+## macOS: assinatura e notarização (opcional)
+
+Hoje o app do Mac sai com assinatura **ad-hoc** (`"identity": "-"`): roda em Apple Silicon, mas
+o Gatekeeper recusa a primeira abertura até o usuário rodar `xattr -cr /Applications/Apollo.app`.
+Para abrir sem aviso é preciso a conta Apple Developer (US$ 99/ano): certificado *Developer ID
+Application* e notarização. No workflow, isso é trocar `identity` pelo certificado (secrets
+`CSC_LINK`/`CSC_KEY_PASSWORD`), ligar `hardenedRuntime` com as entitlements do Electron e
+passar `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` para o electron-builder notarizar.
+
+No Mac a ordem é outra: fuses e VMP no `after-pack`, **depois** a assinatura de código (o
+castLabs pede a VMP antes do `codesign`); o `after-sign` não refaz a VMP no Mac.
+
+A checagem `build (macos-latest)` do CI ainda não é obrigatória na proteção da `main`.
 
 ## Proteções
 

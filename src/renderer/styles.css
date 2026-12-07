@@ -963,3 +963,8 @@ dialog.card .list-card:empty { display: none; }
 #qr-url { margin: 10px 0 0; }
 #totp-q { height: 36px; }
 #bm-tree.list-card { max-height: none; }
+
+/* ---------- macOS: o semáforo nativo fica na área de arrastar da barra lateral ---------- */
+body.mac #window-controls { display: none; }
+/* Recolhida, a barra ainda precisa caber os três botões do semáforo. */
+body.mac.side-collapsed #sidebar { width: 84px; }

@@ -11,6 +11,7 @@
     "diagnose": "node scripts/build.mjs && node scripts/diagnose.mjs",
     "dist:linux": "node scripts/build.mjs --prod && electron-builder --linux --publish never",
     "dist:win": "node scripts/build.mjs --prod && electron-builder --win --publish never",
+    "dist:mac": "node scripts/build.mjs --prod && electron-builder --mac --publish never",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/build.mjs && vitest run -c vitest.e2e.config.ts",
@@ -86,6 +87,44 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "protocols": [
+        {
+          "name": "Endereço web",
+          "schemes": [
+            "http",
+            "https"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSCameraUsageDescription": "Sites que você permitir podem usar a câmera (chamadas de vídeo).",
+        "NSMicrophoneUsageDescription": "Sites que você permitir podem usar o microfone (chamadas)."
+      }
+    },
+    "dmg": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "publish": [
       {

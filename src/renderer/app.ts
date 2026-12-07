@@ -18,6 +18,7 @@ import { AI_PROVIDERS } from '../shared/ai';
 import { fold } from '../shared/text';
 import { buildStrip, computeDrop, computeGroupDrop, type DropTarget, type StripItem } from './tab-strip';
 import { buildItems, readableUrl, type PaletteItem } from './palette';
+import { useMacKeys } from './mac-keys';
 
 declare global {
   interface Window { apollo: ApolloApi }
@@ -25,6 +26,12 @@ declare global {
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const send = (cmd: UiCommand) => window.apollo.send(cmd);
+
+// macOS: semáforo nativo no lugar das bolinhas (CSS body.mac) e ⌘ nas dicas de atalho.
+if (window.apollo.platform === 'darwin') {
+  document.body.classList.add('mac');
+  useMacKeys(document.body);
+}
 
 let state: UiState | null = null;
 /** Aba cuja URL está na barra de endereço, e se o usuário editou o texto. */
