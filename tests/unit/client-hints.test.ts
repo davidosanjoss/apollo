@@ -39,7 +39,8 @@ describe('client hints nas requisições', () => {
     m.onHeadersReceived!({ url: 'https://accounts.google.com/x' } as never, { 'Accept-CH': ['Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Viewport-Width'] }, {} as never);
     const h = send(m, 'https://accounts.google.com/y', { 'User-Agent': CHROME });
     expect(h['sec-ch-ua-full-version-list']).toBe('"Chromium";v="156.0.8078.75", "Not-A.Brand";v="24.0.0.0"');
-    expect(h['sec-ch-ua-arch']).toBe('"x86"');
+    // Regressão (CI no macOS, Apple Silicon): a arquitetura é a da máquina ("arm"), não sempre "x86".
+    expect(h['sec-ch-ua-arch']).toBe(`"${uaMetadata('156.0.8078.75', false).architecture}"`);
     expect(send(m, 'https://outro.com/', { 'User-Agent': CHROME })['sec-ch-ua-arch']).toBeUndefined();
     expect(send(m, 'https://a.com/', { 'User-Agent': `${CHROME} Android` })['sec-ch-ua-mobile']).toBe('?1');
     expect(Object.keys(send(m, 'https://a.com/', { 'User-Agent': 'Mozilla/5.0 (X11; rv:140.0) Gecko/20100101 Firefox/140.0' }))).toEqual(['User-Agent']);
