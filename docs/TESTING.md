@@ -73,3 +73,7 @@ Lidas pelo app apenas para tornar cenários de tempo determinísticos (sem efeit
 | `APOLLO_TEST_AI_SITES` | Endereço dos sites dos assistentes do painel de IA (JSON `{ "claude": "…" }`). O harness já põe páginas em branco; `ai-sites.test.ts` usa o site falso `/fake-ai` |
 
 Passe com `Apollo.launch(perfil, { VAR: 'valor' })`.
+
+## Desempenho (`bench/`)
+
+`npm run bench` mede o Apollo de verdade (abrir, memória, carregar página, trocar de aba…) e compara com a última medição na mesma máquina. Não roda no `npm run check` nem no CI (o tempo de uma máquina compartilhada varia demais); roda antes de cada versão. Detalhes em `benchmarks/README.md`.

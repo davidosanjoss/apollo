@@ -333,7 +333,7 @@ app.whenReady().then(async () => {
   const box = await systemSecretBox();
   const { win, browser } = createWindow(store, box);
   // Só nos testes de integração (com o inspetor do Node ligado pelo harness).
-  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, clipboard: () => clipboard.readText(), setClipboard: (t: string) => clipboard.writeText(t) } });
+  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, metrics: () => app.getAppMetrics(), clipboard: () => clipboard.readText(), setClipboard: (t: string) => clipboard.writeText(t) } });
 
   // Bitwarden: requisições pela rede do Chromium (respeita o DNS seguro/Zero Trust).
   const vault = new VaultService(

@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/build.mjs && vitest run -c vitest.e2e.config.ts",
+    "bench": "node scripts/build.mjs && vitest run -c vitest.bench.config.ts --silent=false",
     "check": "scripts/check.sh",
     "test:interop": "vitest run -c vitest.interop.config.ts"
   },

@@ -301,6 +301,23 @@ export async function startSite(): Promise<TestSite> {
         </script>`, 'Video',
         // ?tt=1: Trusted Types obrigatório, como no YouTube (innerHTML com texto comum é recusado).
         u.searchParams.get('tt') ? { 'content-security-policy': "require-trusted-types-for 'script'" } : {});
+      case '/bench': {
+        // Página "pesada" do benchmark: muito DOM, estilos, imagens e scripts, e pedidos que as
+        // listas de bloqueio pegam (anúncio e rastreador de terceiros, como num site de notícias).
+        const n = Number(u.searchParams.get('n') ?? 1500);
+        const rows = Array.from({ length: n }, (_, i) => `<div class="item"><h3>Item ${i}</h3><p>Texto do item ${i} com <a href="/page?i=${i}">um link</a> e <b>negrito</b>.</p></div>`).join('');
+        const imgs = Array.from({ length: 20 }, (_, i) => `<img src="/bench-img?i=${i}" width="64" height="64" alt="">`).join('');
+        const third = u.searchParams.get('third') ?? '';
+        const ads = third ? Array.from({ length: 10 }, (_, i) => `<img src="${third}/ads/banner.js?i=${i}" alt=""><img src="${third}/track/pixel.gif?i=${i}" alt="">`).join('') : '';
+        return html(`<style>.item{padding:4px;border-bottom:1px solid #ddd}.item:nth-child(odd){background:#f6f6f6}</style>
+          ${imgs}${ads}${rows}<script>for (let i = 0; i < 200; i++) { const d = document.createElement('span'); d.textContent = i; document.body.append(d); }</script>`,
+        u.searchParams.get('title') ?? 'Bench');
+      }
+      case '/bench-img': {
+        // PNG 1×1 (o tamanho na página vem do HTML); sem cache, cada carga pede de novo.
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+      }
       case '/set-session-cookie':
         res.writeHead(200, {
           'content-type': 'text/html',
