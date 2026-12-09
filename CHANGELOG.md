@@ -5,6 +5,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 ## [Não lançado]
 
 ### Corrigido
+- As janelas do Bitwarden, da proteção e das permissões às vezes não fechavam, nem clicando fora nem em outro botão. Agora qualquer clique fora fecha, e clicar de novo no mesmo botão também.
 - O botão "Vídeo flutuante" em cima do vídeo não aparecia no YouTube (e em outros sites que exigem Trusted Types).
 
 ## [1.1.0] - 2026-12-06

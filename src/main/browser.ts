@@ -138,6 +138,9 @@ interface ClosedTab {
   groupId: string | null;
 }
 
+/** Folhas que fecham ao clicar fora (cada uma com o seu botão na barra). */
+type SheetKind = 'privacy' | 'permissions' | 'vault';
+
 /**
  * Dono de workspaces, abas e do layout. Cada aba é um WebContentsView do processo
  * principal, numa sessão isolada do seu workspace, em sandbox e sem acesso à UI.
@@ -217,6 +220,10 @@ export class Browser {
     private readonly cipher: Cipher | null = null,
   ) {
     this.permissions = new PermissionManager(store, (wc) => this.tabIdOf(wc), () => this.push(), (wc) => (wc ? this.panelIdOf(wc) : null));
+    // Clique fora fecha as folhas da chave, do escudo e das permissões (ver Sheet.closeOnOutsideClick).
+    const watchClicks = (wc: WebContents) => wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') this.outsideClick(wc); });
+    watchClicks(win.webContents);
+    app.on('web-contents-created', (_e, wc) => watchClicks(wc));
     this.downloads = new DownloadManager({
       dir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
       ask: () => this.store.getKv('download-ask') === '1',
@@ -939,10 +946,34 @@ export class Browser {
     });
   }
 
+  /** Qual folha o clique fora acabou de fechar (o mesmo clique no botão dela não a reabre). */
+  private sheetClosedByClick: { kind: SheetKind; at: number } | null = null;
+  /** O que a folha do site está mostrando. */
+  private siteSheetKind: SheetKind | null = null;
+
+  private outsideClick(target: WebContents): void {
+    const closed: [Sheet | null, SheetKind | null][] = [[this.siteSheetView, this.siteSheetKind], [this.vaultSheetView, 'vault']];
+    for (const [sheet, kind] of closed) {
+      if (sheet && kind && sheet.closeOnOutsideClick(target)) this.sheetClosedByClick = { kind, at: Date.now() };
+    }
+  }
+
+  /**
+   * Botão de uma folha clicado: abre, ou fecha se ela estava aberta (o apertar do mouse já a fechou
+   * e este é o mesmo clique). Clicar no botão de outra folha troca de folha.
+   */
+  private sheetButton(kind: SheetKind, open: () => void): void {
+    const c = this.sheetClosedByClick;
+    this.sheetClosedByClick = null;
+    if (c && c.kind === kind && Date.now() - c.at < 600) return;
+    open();
+  }
+
   /** Escudo: proteção do site, na folha (como a janela da chave). Fica aberta ao virar um interruptor. */
   showPrivacyMenu(x: number, y: number): void {
     const info = this.sitePrivacy(this.activeTab());
     if (!info) { this.siteSheetView?.hide(); return; }
+    this.siteSheetKind = 'privacy';
     this.showSiteSheet(privacySheet(info), () => this.showPrivacyMenu(x, y), x, y);
   }
 
@@ -951,6 +982,7 @@ export class Browser {
     const tab = this.activeTab();
     const info = tab && this.permissions.siteInfo(tab.workspaceId, tab.url);
     if (!info) { this.siteSheetView?.hide(); return; }
+    this.siteSheetKind = 'permissions';
     this.showSiteSheet(permissionsSheet(info), () => this.showPermissionsMenu(x, y), x, y);
   }
 
@@ -3046,8 +3078,8 @@ export class Browser {
       case 'privacy:set': this.setPrivacy(cmd.scope, cmd.feature, cmd.enabled, cmd.workspaceId); break;
       case 'privacy:pause-tab': this.pauseTab(cmd.paused); break;
       case 'privacy:reset-site': this.resetSitePrivacy(); break;
-      case 'privacy:menu': this.showPrivacyMenu(cmd.x, cmd.y); break;
-      case 'vault:menu': this.showVaultMenu(cmd.x, cmd.y); break;
+      case 'privacy:menu': this.sheetButton('privacy', () => this.showPrivacyMenu(cmd.x, cmd.y)); break;
+      case 'vault:menu': this.sheetButton('vault', () => this.showVaultMenu(cmd.x, cmd.y)); break;
       case 'vault:fill': this.fillLogin(cmd.itemId); break;
       case 'vault:fill-card': this.fillCard(cmd.itemId); break;
       case 'vault:fill-identity': this.fillIdentity(cmd.itemId); break;
@@ -3129,7 +3161,7 @@ export class Browser {
       case 'vault:save-answer': this.answerSave(cmd.promptId, cmd.action); break;
       case 'vault:generate': this.generate(cmd.fill); break;
       case 'vault:generator': this.store.setKv('vault.generator', JSON.stringify({ length: cmd.length, symbols: cmd.symbols })); break;
-      case 'permission:menu': this.showPermissionsMenu(cmd.x, cmd.y); break;
+      case 'permission:menu': this.sheetButton('permissions', () => this.showPermissionsMenu(cmd.x, cmd.y)); break;
       case 'settings:memory-limit':
         this.store.setKv('memoryLimitMb', String(cmd.mb));
         if (this.memoryReport) this.memoryReport = { ...this.memoryReport, limitMb: cmd.mb };

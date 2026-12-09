@@ -41,6 +41,8 @@ export class Sheet {
   private suppressed = false;
   /** Até quando a perda de foco vem da própria ação (ver `pick`). */
   private keepUntil = 0;
+  /** Pegar o teclado assim que aparecer (antes de medir, a view está invisível e não recebe foco). */
+  private wantFocus = false;
   /** O que está sendo mostrado (os testes leem o modelo e clicam pelo `pick`). */
   model: SheetModel | null = null;
 
@@ -91,6 +93,7 @@ export class Sheet {
     const view = this.ensure();
     const first = !this.shown;
     this.shown = true;
+    if (first) this.wantFocus = focus;
     this.model = model;
     this.actions = actions;
     this.place = at;
@@ -104,7 +107,7 @@ export class Sheet {
         view.webContents.send('sheet:model', model);
       }
       if (first && this.height > 0 && !this.suppressed) view.setVisible(true);
-      if (first && focus) view.webContents.focus();
+      this.focusIfVisible();
     });
   }
 
@@ -114,6 +117,28 @@ export class Sheet {
     if (!this.shown || !this.view) return;
     this.applyBounds();
     this.view.setVisible(!this.suppressed);
+    this.focusIfVisible();
+  }
+
+  /**
+   * Regressão: o foco ia para a folha antes de ela aparecer (ainda medindo a altura); invisível, ela
+   * não recebia o foco, nunca o perdia, e não fechava mais ao clicar fora.
+   */
+  private focusIfVisible(): void {
+    if (!this.wantFocus || !this.view || this.view.webContents.isDestroyed() || !this.view.getVisible()) return;
+    this.wantFocus = false;
+    this.view.webContents.focus();
+  }
+
+  /**
+   * Clique (botão do mouse apertado) em qualquer outro lugar: na interface, na página, num painel.
+   * Fecha a folha que fecha ao clicar fora, sem depender do foco (que às vezes nem chegou nela, e que
+   * logo depois de uma ação ela pega de volta). Devolve true se fechou.
+   */
+  closeOnOutsideClick(target: Electron.WebContents): boolean {
+    if (!this.closeOnBlur || !this.shown || (this.view && target === this.view.webContents)) return false;
+    this.hide();
+    return true;
   }
 
   /** Reposiciona (a janela mudou de tamanho) e volta para o topo (uma aba nova entrou por cima). */
@@ -161,6 +186,7 @@ export class Sheet {
   hide(): void {
     if (!this.shown) return;
     this.shown = false;
+    this.wantFocus = false;
     this.model = null;
     this.actions = new Map();
     this.height = 0;
