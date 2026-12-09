@@ -24,12 +24,8 @@ O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `m
 
 ## Lançar uma versão estável
 
-1. Na `dev`, medir o desempenho com `npm run bench` (ver `benchmarks/README.md`): commitar o resultado novo de `benchmarks/results/` e colar a tabela de `benchmarks/latest.md` na seção da versão do CHANGELOG, em `### Desempenho`. Se alguma medida piorou mais de 10%, investigar antes de lançar.
-2. Na `dev`, atualizar `CHANGELOG.md` (mover "Não lançado" para a nova versão) e a versão:
-   ```bash
-   npm version 0.2.0 --no-git-tag-version
-   git commit -am "chore: release v0.2.0"
-   ```
+1. Na `dev`, com tudo commitado: `npm run release -- 1.3.0` (ver `scripts/release.mjs`). Ele mede o desempenho com `npm run bench` (build de produção, ver `benchmarks/README.md`) e para se alguma medida ficou mais de 10% mais lenta (investigue; `--force` lança mesmo assim, explique no CHANGELOG). Depois move "Não lançado" para a versão no `CHANGELOG.md`, com a tabela do benchmark em `### Desempenho`, sobe a versão, roda o `npm run check` e commita (`chore: release v1.3.0`). Não envia nada.
+2. Enviar a dev: `git push origin dev`.
 3. Abrir PR `dev → main` e fazer o merge depois que o CI passar: `gh pr merge <n> --merge --admin` (o `--admin` dispensa só a aprovação do mantenedor, que é você; o CI continua obrigatório).
 4. Criar a tag **na main**:
    ```bash

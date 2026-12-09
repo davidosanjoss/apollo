@@ -28,7 +28,7 @@ O commit leva `-local` quando havia mudanças não commitadas na hora da mediç�
 
 ## Nas versões
 
-Antes de cada versão (ver `docs/RELEASING.md`): `npm run bench`, commitar o JSON novo de
-`results/` e colar a tabela de `latest.md` no fim da seção da versão no `CHANGELOG.md`, em
-`### Desempenho`. Assim as notas da release mostram se a versão deixou o Apollo mais lento.
-Se algo piorou, investigar antes de lançar (ou explicar na nota por que vale a pena).
+Antes de cada versão, `npm run release -- X.Y.Z` (ver `docs/RELEASING.md`) roda o benchmark, para
+se algo ficou mais de 10% mais lento, e põe a tabela de `latest.md` no fim da seção da versão no
+`CHANGELOG.md`, em `### Desempenho`, com o JSON novo de `results/` no mesmo commit. Assim as notas
+da release mostram se a versão deixou o Apollo mais lento.

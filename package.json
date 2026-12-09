@@ -17,6 +17,7 @@
     "test:e2e": "node scripts/build.mjs && vitest run -c vitest.e2e.config.ts",
     "bench": "node scripts/build.mjs --prod && vitest run -c vitest.bench.config.ts --silent=false",
     "check": "scripts/check.sh",
+    "release": "node scripts/release.mjs",
     "test:interop": "vitest run -c vitest.interop.config.ts"
   },
   "devDependencies": {
