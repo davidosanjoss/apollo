@@ -15,6 +15,7 @@ import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from
 import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { DANGER_CONTINUE_PREFIX, SafeBrowsing, dangerWarningUrl, type Threat } from './privacy/safe-browsing';
+import { checkPasswords, type HealthEntry } from './vault/health';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
@@ -115,7 +116,7 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, PageShot, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, PageShot, PasswordHealthReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { duplicateTabIds } from '../shared/duplicates';
@@ -3237,6 +3238,7 @@ export class Browser {
       }
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
+      case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
       case 'video:volume': this.withActiveView((wc) => wc.send('apollo:video-control', { gain: cmd.gain })); break;
       case 'tab:close-right': this.closeOtherTabs(cmd.tabId, true); break;
       case 'tab:menu': this.showTabMenu(cmd.tabId, cmd.x, cmd.y); break;
@@ -3531,6 +3533,30 @@ export class Browser {
   private readonly panelClosedAt = new Map<string, number>();
   private panelBounds = { x: 0, y: 0, width: 0, height: 0 };
   private vaultProvider: VaultProvider | null = null;
+  private passwordHealth: PasswordHealthReport | null = null;
+
+  /** Saúde das senhas: fracas e repetidas aqui; vazadas pelo Have I Been Pwned (k-anonimato). */
+  private async checkPasswordHealth(online: boolean): Promise<void> {
+    const v = this.vaultProvider?.vault();
+    if (!v || this.passwordHealth?.status === 'checking') return;
+    const entries: HealthEntry[] = [];
+    for (const l of v.logins) {
+      const password = v.password(l.id);
+      if (!password) continue;
+      entries.push({ item: { id: l.id, name: l.name, username: l.username, url: l.uris.find((u) => /^https?:/i.test(u.uri))?.uri ?? null }, password });
+    }
+    this.passwordHealth = { status: 'checking', checkedAt: Date.now(), total: entries.length, weak: [], reused: [], breached: [], breachCheck: online ? 'done' : 'skipped', progress: online ? { done: 0, total: 0 } : null };
+    this.push();
+    try {
+      this.passwordHealth = await checkPasswords(entries, online, fetch, (done, total) => {
+        if (this.passwordHealth?.status === 'checking') { this.passwordHealth.progress = { done, total }; this.push(); }
+      });
+    } catch {
+      this.passwordHealth = { ...this.passwordHealth, status: 'error', progress: null };
+    }
+    entries.length = 0;
+    this.push();
+  }
   private clipboardTimer: NodeJS.Timeout | null = null;
   /** Logins enviados aguardando "salvar?" (senha só aqui, em memória, por 5 min). */
   private readonly pendingSaves = new Map<string, PendingSave>();
@@ -4161,6 +4187,8 @@ export class Browser {
       screenPicker: this.screenRequest?.info ?? null,
       passkeyPrompt: this.passkeys.promptFor(this.activeTab()?.id ?? null),
       proxyTest: this.proxyTestState,
+      // Com o cofre bloqueado, o relatório (nomes e usuários dos logins) some da tela.
+      passwordHealth: this.vaultProvider?.status() === 'unlocked' ? this.passwordHealth : null,
       readingList: this.store.listReading(ws.id),
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),

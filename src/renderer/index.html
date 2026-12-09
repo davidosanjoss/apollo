@@ -364,6 +364,12 @@
               <option value="0">Em todo o domínio (ex.: qualquer *.ufmg.br)</option>
             </select></label>
             <p class="hint">Vale para logins sem regra própria; a "detecção de correspondência" de cada login no Bitwarden tem prioridade.</p>
+            <h3>Saúde das senhas</h3>
+            <p class="hint">Procura senhas fracas e senhas repetidas em mais de um site. A conferência é feita aqui; as senhas não aparecem na tela nem saem do computador.</p>
+            <label class="remember"><input type="checkbox" id="health-online" checked> Também procurar em vazamentos conhecidos (Have I Been Pwned)</label>
+            <p class="hint">Só os 5 primeiros caracteres de um código da senha (SHA-1) vão ao serviço, que devolve centenas de códigos parecidos; a comparação é feita aqui.</p>
+            <p><button type="button" id="health-run">Verificar senhas</button> <span class="hint" id="health-status"></span></p>
+            <div id="health-result"></div>
           </div>
 
           <div class="settings-section" data-section="modules" hidden>

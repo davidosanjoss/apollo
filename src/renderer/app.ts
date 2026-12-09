@@ -5,6 +5,7 @@ import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
 import type { BookmarkInfo, CaptureRect, PageShot, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
+import type { PasswordHealthItem } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
@@ -1848,6 +1849,57 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+$('#health-run').onclick = () => send({ type: 'vault:health', online: $<HTMLInputElement>('#health-online').checked });
+
+/** Saúde das senhas: grupos (vazadas, repetidas, fracas) com o login e "Abrir o site" para trocar a senha. */
+function renderPasswordHealth(s: UiState): void {
+  const unlocked = s.vault.status === 'unlocked';
+  const r = s.passwordHealth;
+  const run = $<HTMLButtonElement>('#health-run');
+  run.disabled = !unlocked || r?.status === 'checking';
+  run.textContent = r?.status === 'done' ? 'Verificar de novo' : 'Verificar senhas';
+  const status = $('#health-status');
+  const out = $('#health-result');
+  if (!unlocked) { status.textContent = 'Desbloqueie o Bitwarden para verificar.'; out.replaceChildren(); return; }
+  if (!r) { status.textContent = ''; out.replaceChildren(); return; }
+  if (r.status === 'checking') {
+    status.textContent = r.progress?.total ? `Procurando em vazamentos… ${r.progress.done} de ${r.progress.total}` : 'Verificando…';
+    return;
+  }
+  if (r.status === 'error') { status.textContent = 'Não foi possível verificar agora.'; return; }
+  const problems = r.breached.length + r.reused.length + r.weak.length;
+  status.textContent = `${r.total} ${r.total === 1 ? 'senha conferida' : 'senhas conferidas'}${r.breachCheck === 'error' ? ' (sem conexão com o serviço de vazamentos)' : ''}.`;
+  const key = JSON.stringify(r);
+  if (out.dataset.key === key) return; // não redesenha (nem perde a rolagem) sem mudança
+  out.dataset.key = key;
+  const row = (i: PasswordHealthItem, extra = '') => {
+    const li = el('li');
+    const text = el('span', { className: 'what' });
+    text.append(el('strong', { textContent: i.name }), el('span', { className: 'muted', textContent: [i.username, extra].filter(Boolean).join(' · ') }));
+    li.append(text);
+    if (i.url) {
+      const open = el('button', { type: 'button', textContent: 'Abrir o site' });
+      open.onclick = () => send({ type: 'tab:new', url: i.url! });
+      li.append(open);
+    }
+    return li;
+  };
+  const group = (title: string, hint: string, items: HTMLElement[]) => {
+    if (!items.length) return [];
+    const ul = el('ul', { className: 'health-list' });
+    ul.append(...items);
+    return [el('h4', { textContent: title }), el('p', { className: 'hint', textContent: hint }), ul];
+  };
+  out.replaceChildren(
+    ...(problems === 0 ? [el('p', { className: 'health-ok', textContent: r.breachCheck === 'done' ? 'Tudo certo: nenhuma senha vazada, repetida ou fraca.' : 'Nenhuma senha repetida ou fraca.' })] : []),
+    ...group(`Vazadas (${r.breached.length})`, 'Apareceram em vazamentos de dados: troque-as primeiro, em cada site.',
+      r.breached.map((i) => row(i, `${i.count.toLocaleString('pt-BR')} ${i.count === 1 ? 'vez' : 'vezes'} em vazamentos`))),
+    ...group(`Repetidas (${r.reused.reduce((n, g) => n + g.length, 0)})`, 'A mesma senha em mais de um login: se um site vazar, os outros ficam expostos.',
+      r.reused.flatMap((g, gi) => g.map((i) => row(i, `grupo ${gi + 1} (${g.length} logins)`)))),
+    ...group(`Fracas (${r.weak.length})`, 'Curtas, comuns ou fáceis de adivinhar. O gerador da chave na barra de endereço cria senhas fortes.',
+      r.weak.map((i) => row(i))),
+  );
+}
 // Modo foco: o formulário só é redesenhado ao abrir a seção (não apaga o que está sendo digitado).
 const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 $('#focus-days').replaceChildren(...DAY_NAMES.map((d, i) => {
@@ -1977,6 +2029,7 @@ function renderSettings(s: UiState): void {
   renderAiSettings(s);
   $('#settings-vault-status').textContent = s.vault.status === 'unlocked' ? 'Cofre conectado e desbloqueado.'
     : s.vault.status === 'locked' ? 'Cofre conectado e bloqueado.' : 'Nenhum cofre conectado. Funciona com o Bitwarden oficial ou um servidor próprio (Vaultwarden).';
+  renderPasswordHealth(s);
   const a = s.updateAbout;
   $('#about-version').textContent = `Apollo ${a.version}`;
   $('#about-status').textContent = !a.enabled ? 'Verificação de versões desligada nesta cópia (desenvolvimento).'

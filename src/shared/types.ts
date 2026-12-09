@@ -67,6 +67,25 @@ export interface ProxySettings {
   username: string;
 }
 
+/** Login no relatório de saúde das senhas (nunca a senha). */
+export interface PasswordHealthItem { id: string; name: string; username: string | null; url: string | null }
+
+/** Saúde das senhas (Configurações → Bitwarden). */
+export interface PasswordHealthReport {
+  status: 'checking' | 'done' | 'error';
+  checkedAt: number;
+  /** Logins com senha conferidos. */
+  total: number;
+  weak: PasswordHealthItem[];
+  /** Grupos de logins com a mesma senha. */
+  reused: PasswordHealthItem[][];
+  /** Vazadas, com quantas vezes a senha aparece em vazamentos. */
+  breached: (PasswordHealthItem & { count: number })[];
+  breachCheck: 'skipped' | 'done' | 'error';
+  /** Consultando os vazamentos: senhas conferidas / total. */
+  progress: { done: number; total: number } | null;
+}
+
 /** Resultado do "Testar" do proxy (o IP e o país com que os sites veem você). */
 export interface ProxyTestInfo {
   workspaceId: string;
@@ -394,6 +413,7 @@ export interface UiState {
   totpSetup: TotpSetupInfo | null;
   /** Resultado do "Testar" do proxy (diálogo do workspace). */
   proxyTest: ProxyTestInfo | null;
+  passwordHealth: PasswordHealthReport | null;
   /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
   readingList: ReadingItem[];
   /** A página da aba ativa está na lista "Ler depois". */
@@ -768,6 +788,8 @@ export type UiCommand =
   /** Velocidade (0,25–3×) ou volume (1 = normal, até 5 = 500%) do vídeo da aba ativa. */
   | { type: 'video:rate'; rate: number }
   | { type: 'video:volume'; gain: number }
+  /** Confere as senhas do cofre (fracas, repetidas; vazadas se `online`). */
+  | { type: 'vault:health'; online: boolean }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */
