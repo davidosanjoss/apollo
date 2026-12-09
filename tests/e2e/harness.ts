@@ -463,14 +463,6 @@ export class Cdp {
 
 interface Target { type: string; url: string; webSocketDebuggerUrl: string }
 
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
-  const { port } = s.address() as net.AddressInfo;
-  await new Promise((r) => s.close(r));
-  return port;
-}
-
 /** Servidor Bitwarden falso (http em 127.0.0.1) servindo um cofre sintético. */
 export async function startFakeBitwarden(clientSecret: string, tokenBody: object, syncBody: object) {
   const calls: string[] = [];
@@ -580,8 +572,8 @@ export class Apollo {
    * `globalThis.__apolloTest.browser` é o Browser (ex.: o último menu de contexto).
    */
   async main(): Promise<Cdp> {
-    if (!this.inspectPort) throw new Error('lance com { APOLLO_TEST_HOOKS: "1" }');
     if (this.mainCdp) return this.mainCdp;
+    await waitFor(() => this.inspectPort, 'porta do inspetor (lance com { APOLLO_TEST_HOOKS: "1" })');
     const t = await waitFor(async () => {
       const list = await (await fetch(`http://127.0.0.1:${this.inspectPort}/json/list`)).json() as Target[];
       return list[0];
@@ -601,8 +593,10 @@ export class Apollo {
     // Tela virtual do tamanho de um monitor comum (o padrão do modo headless é pequeno demais).
     const headless = process.platform === 'linux' && !process.env.APOLLO_E2E_SHOW
       ? ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000'] : [];
-    const inspectPort = env.APOLLO_TEST_HOOKS ? await freePort() : null;
-    const inspect = inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : [];
+    // Inspetor do processo principal também na porta 0: o Node anota a escolhida no stderr
+    // ("Debugger listening on ws://127.0.0.1:PORTA/…"). Regressão: escolhida antes (freePort),
+    // com os testes em paralelo outro processo a pegava e o inspetor não respondia.
+    const inspect = env.APOLLO_TEST_HOOKS ? ['--inspect=127.0.0.1:0'] : [];
     // Sem som nos alto-falantes/fone (a página "toca", o Apollo vê o som, ninguém ouve).
     // APOLLO_E2E_SOUND=1 deixa o som sair.
     const mute = process.env.APOLLO_E2E_SOUND ? [] : ['--disable-audio-output'];
@@ -611,10 +605,19 @@ export class Apollo {
       // Assistentes do painel de IA: página em branco no lugar dos sites reais (sem internet).
       env: { ...process.env, APOLLO_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0', APOLLO_SUGGEST_API: '',
         APOLLO_TEST_AI_SITES: JSON.stringify({ claude: 'about:blank#claude', chatgpt: 'about:blank#chatgpt', gemini: 'about:blank#gemini' }), ...env },
-      stdio: ['ignore', 'ignore', process.env.APOLLO_E2E_LOG ? 'inherit' : 'ignore'],
+      stdio: ['ignore', 'ignore', inspect.length || process.env.APOLLO_E2E_LOG ? 'pipe' : 'ignore'],
     });
     const app = new Apollo(proc, userData);
-    app.inspectPort = inspectPort;
+    if (proc.stderr) {
+      let buf = '';
+      proc.stderr.on('data', (d: Buffer) => {
+        if (process.env.APOLLO_E2E_LOG) process.stderr.write(d);
+        if (app.inspectPort || !inspect.length) return;
+        buf += d.toString();
+        const m = buf.match(/Debugger listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+        if (m) { app.inspectPort = Number(m[1]); buf = ''; }
+      });
+    }
     running.add(proc);
     proc.once('exit', () => running.delete(proc));
     try {

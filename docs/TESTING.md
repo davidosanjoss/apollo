@@ -61,7 +61,7 @@ Eles também não mexem no resto do computador (Linux, fora do CI; `tests/e2e/gl
 
 - `APOLLO_E2E_SHOW=1 npm run test:e2e` mostra as janelas (útil para depurar).
 - `APOLLO_E2E_LOG=1 npm run test:e2e` mostra o log do Electron.
-- Os arquivos rodam em paralelo (metade dos núcleos, até 6; no CI, um por vez): com 12 núcleos, a bateria inteira leva menos de 1 min em vez de 4. `APOLLO_E2E_WORKERS=1` volta a rodar um por vez, para investigar um teste instável; `APOLLO_E2E_WORKERS=N` escolhe quantos.
+- Os arquivos rodam em paralelo (um terço dos núcleos, até 4; no CI, um por vez): com 12 núcleos, a bateria inteira leva ~1,5 min em vez de 4. Com mais de 4 ao mesmo tempo, testes que dependem de tempo começavam a falhar de vez em quando. `APOLLO_E2E_WORKERS=1` volta a rodar um por vez, para investigar um teste instável; `APOLLO_E2E_WORKERS=N` escolhe quantos.
 - Opcionais, com internet (baixam modelos de verdade): `APOLLO_E2E_REAL_TRANSLATE=1` (tradução, ~22 MB) e `APOLLO_E2E_REAL_TTS=1` (leitura em voz alta, ~81 MB; com `APOLLO_E2E_VOICES_DIR=<pasta>` usa arquivos já baixados em vez de baixar).
 
 ### Variáveis só para testes
