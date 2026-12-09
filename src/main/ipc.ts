@@ -194,6 +194,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'tabs:close-duplicates': return { type: c.type };
     case 'preview:bounds': return [c.x, c.y, c.width, c.height].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 100_000)
       ? { type: c.type, x: c.x as number, y: c.y as number, width: c.width as number, height: c.height as number } : null;
+    case 'app:install': return id(c.tabId) ? { type: c.type, tabId: c.tabId as string } : null;
+    case 'app:open':
+    case 'app:remove': return typeof c.appId === 'string' && /^[a-z0-9-]{1,40}$/.test(c.appId) ? { type: c.type, appId: c.appId } : null;
     case 'preview:close':
     case 'preview:open-tab': return { type: c.type };
     case 'page:pick-element':

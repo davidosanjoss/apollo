@@ -121,7 +121,9 @@ import type { MemoryReport, PageShot, PasswordHealthReport, SheetModel, ModuleId
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { duplicateTabIds } from '../shared/duplicates';
-import { FaviconCache } from './favicon-image';
+import { FaviconCache, dataUrlBytes, decodeFavicon } from './favicon-image';
+import { AppWindows } from './app-windows';
+import { appName, parseApps, removeShortcut, type WebApp } from './web-apps';
 
 
 const MAX_CLOSED_TABS = 25;
@@ -1611,6 +1613,93 @@ export class Browser {
     this.moduleCache = m;
   }
 
+  // ------------------------------------------------------------ sites como aplicativo
+
+  /** Atalho no menu do sistema (o index sabe como chamar o Apollo). null = sem atalho (Mac). */
+  appShortcut: (a: WebApp) => string | null = () => null;
+
+  private appWindowsInstance: AppWindows | null = null;
+  get appWindows(): AppWindows {
+    this.appWindowsInstance ??= new AppWindows({
+      session: (ws) => this.sessionFor(ws),
+      preload: path.join(__dirname, 'tab-preload.js'),
+      openInBrowser: (ws, url) => {
+        if (!this.store.getWorkspace(ws)) return;
+        this.switchWorkspace(ws);
+        this.createTab(ws, url, { activate: true });
+        if (!this.win.isVisible()) this.win.show();
+        this.win.focus();
+      },
+      // Janela principal escondida (o Apollo foi aberto só pelo aplicativo): fecha de vez.
+      onAllClosed: () => { if (!this.win.isDestroyed() && !this.win.isVisible()) this.win.close(); },
+    });
+    return this.appWindowsInstance;
+  }
+
+  apps(): WebApp[] { return parseApps(this.store.getKv('web-apps')); }
+  private saveApps(list: WebApp[]): void { this.store.setKv('web-apps', JSON.stringify(list)); this.push(); }
+
+  /** Abre o aplicativo. false = não existe (o workspace dele também precisa existir). */
+  openApp(id: string): boolean {
+    const a = this.apps().find((x) => x.id === id);
+    if (!a || !this.store.getWorkspace(a.workspaceId)) return false;
+    this.appWindows.show(a);
+    return true;
+  }
+
+  /** Instala o site da aba: nome pelo título, o maior ícone que a página oferece, atalho e janela. */
+  private async installApp(tabId: string): Promise<void> {
+    const tab = this.store.getTab(tabId);
+    if (!tab || !/^https?:/i.test(tab.url)) return;
+    const list = this.apps();
+    const already = list.find((a) => a.workspaceId === tab.workspaceId && siteOf(a.url) === siteOf(tab.url));
+    if (already) { this.openApp(already.id); return; }
+    const a: WebApp = { id: newId().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || `app${Date.now()}`,
+      name: appName(tab.title, tab.url), url: tab.url, workspaceId: tab.workspaceId, icon: null, shortcut: null };
+    a.icon = await this.saveAppIcon(a.id, tabId, tab.favicon);
+    try { a.shortcut = this.appShortcut(a); } catch (err) { console.warn('[apollo] atalho do aplicativo:', (err as Error).message); }
+    this.saveApps([...list, a]);
+    this.openApp(a.id);
+  }
+
+  /** Maior ícone da página (apple-touch-icon, ícones com tamanho, favicon), salvo em PNG 256 px. */
+  private async saveAppIcon(id: string, tabId: string, favicon: string | null): Promise<string | null> {
+    const wc = this.views.get(tabId)?.webContents;
+    let urls: string[] = [];
+    if (wc && !wc.isDestroyed()) {
+      urls = await wc.executeJavaScript(`[...document.querySelectorAll('link[rel~="apple-touch-icon"], link[rel~="icon"]')]
+        .map((l) => ({ href: l.href, size: Math.max(0, ...String(l.sizes?.value || '').split(/\s+/).map((s) => parseInt(s, 10) || 0)) + (l.rel.includes('apple') ? 180 : 0) }))
+        .sort((x, y) => y.size - x.size).map((x) => x.href).slice(0, 4)`, true).catch(() => []) as string[];
+    }
+    if (favicon) urls.push(favicon);
+    const session = this.sessionFor(this.store.getTab(tabId)?.workspaceId ?? this.activeWorkspaceId);
+    for (const url of urls.filter((u) => typeof u === 'string' && /^(https?|data):/i.test(u))) {
+      try {
+        const bytes = url.startsWith('data:') ? dataUrlBytes(url)
+          : Buffer.from(await (await session.fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer());
+        const d = bytes && bytes.length < 2_000_000 ? decodeFavicon(bytes) : null;
+        if (!d) continue;
+        const img = d.kind === 'encoded' ? nativeImage.createFromBuffer(d.data) : nativeImage.createFromBitmap(d.data, { width: d.width, height: d.height });
+        if (img.isEmpty()) continue;
+        const dir = path.join(app.getPath('userData'), 'web-apps');
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, `${id}.png`);
+        fs.writeFileSync(file, img.resize({ width: 256, height: 256, quality: 'best' }).toPNG());
+        return file;
+      } catch { /* tenta o próximo */ }
+    }
+    return null;
+  }
+
+  private removeApp(id: string): void {
+    const list = this.apps();
+    const a = list.find((x) => x.id === id);
+    if (!a) return;
+    this.appWindows.close(id);
+    removeShortcut(a.shortcut, a.icon);
+    this.saveApps(list.filter((x) => x.id !== id));
+  }
+
   // ------------------------------------------------------------ prévia de link
 
   private previewInstance: LinkPreview | null = null;
@@ -3023,6 +3112,7 @@ export class Browser {
       { label: 'Hibernar agora', enabled: this.views.has(tabId) && tabId !== this.attachedTabId,
         click: this.run({ type: 'tab:hibernate', tabId }) },
       { label: 'Hibernar outras abas', click: this.run({ type: 'tab:hibernate-others', tabId }) },
+      ...(/^https?:/i.test(tab.url) ? [{ label: 'Instalar o site como aplicativo', click: this.run({ type: 'app:install', tabId }) }] : []),
       { label: this.muted.has(tabId) ? 'Reativar o som da aba' : 'Silenciar a aba', click: this.run({ type: 'tab:mute', tabId, muted: !this.muted.has(tabId) }) },
       { label: 'Fechar abas duplicadas', enabled: duplicateTabIds(tabs, this.activeTab()?.id ?? null).length > 0,
         click: this.run({ type: 'tabs:close-duplicates' }) },
@@ -3315,6 +3405,9 @@ export class Browser {
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
       case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
+      case 'app:install': void this.installApp(cmd.tabId); break;
+      case 'app:open': this.openApp(cmd.appId); break;
+      case 'app:remove': this.removeApp(cmd.appId); break;
       case 'preview:bounds': this.preview.setBounds(cmd); break;
       case 'preview:close': this.preview.close(); break;
       case 'preview:open-tab': {
@@ -4278,6 +4371,7 @@ export class Browser {
       passwordHealth: this.vaultProvider?.status() === 'unlocked' ? this.passwordHealth : null,
       hiddenElements: siteOf(active?.url) ? this.hiddenSelectors(active!.url).length : null,
       preview: this.preview.current,
+      webApps: this.apps().map(({ id, name, url, workspaceId }) => ({ id, name, url, workspaceId })),
       readingList: this.store.listReading(ws.id),
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),

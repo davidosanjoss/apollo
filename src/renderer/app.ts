@@ -1851,6 +1851,27 @@ $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
 
+/** Configurações → Aplicativos: abrir ou remover cada site instalado. */
+function renderWebApps(s: UiState): void {
+  const key = JSON.stringify(s.webApps) + s.workspaces.map((w) => w.name).join();
+  const ul = $('#apps-list');
+  if (ul.dataset.key === key) return;
+  ul.dataset.key = key;
+  $('#apps-empty').hidden = s.webApps.length > 0;
+  ul.replaceChildren(...s.webApps.map((a) => {
+    const li = el('li');
+    const what = el('span', { className: 'what' });
+    const ws = s.workspaces.find((w) => w.id === a.workspaceId)?.name ?? '';
+    what.append(el('strong', { textContent: a.name }), el('span', { className: 'muted', textContent: [readableUrl(a.url), ws].filter(Boolean).join(' · ') }));
+    const open = el('button', { type: 'button', textContent: 'Abrir' });
+    open.onclick = () => send({ type: 'app:open', appId: a.id });
+    const remove = el('button', { type: 'button', textContent: 'Remover', className: 'danger' });
+    remove.onclick = () => send({ type: 'app:remove', appId: a.id });
+    li.append(what, open, remove);
+    return li;
+  }));
+}
+
 // ------------------------------------------------------------ prévia de link
 // O estado diz se há prévia; a moldura é este diálogo e o miolo (#preview-frame) é onde o
 // processo principal desenha a página da prévia.
@@ -2059,6 +2080,7 @@ function renderSettings(s: UiState): void {
   $('#settings-vault-status').textContent = s.vault.status === 'unlocked' ? 'Cofre conectado e desbloqueado.'
     : s.vault.status === 'locked' ? 'Cofre conectado e bloqueado.' : 'Nenhum cofre conectado. Funciona com o Bitwarden oficial ou um servidor próprio (Vaultwarden).';
   renderPasswordHealth(s);
+  renderWebApps(s);
   const a = s.updateAbout;
   $('#about-version').textContent = `Apollo ${a.version}`;
   $('#about-status').textContent = !a.enabled ? 'Verificação de versões desligada nesta cópia (desenvolvimento).'

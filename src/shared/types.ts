@@ -67,6 +67,9 @@ export interface ProxySettings {
   username: string;
 }
 
+/** Site instalado como aplicativo (Configurações → Aplicativos). */
+export interface WebAppInfo { id: string; name: string; url: string; workspaceId: string }
+
 /** Prévia de link aberta (por cima da página). */
 export interface PreviewInfo { url: string; title: string; loading: boolean }
 
@@ -420,6 +423,7 @@ export interface UiState {
   /** Elementos escondidos no site da aba ativa (null = não é um site). */
   hiddenElements: number | null;
   preview: PreviewInfo | null;
+  webApps: WebAppInfo[];
   /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
   readingList: ReadingItem[];
   /** A página da aba ativa está na lista "Ler depois". */
@@ -802,6 +806,10 @@ export type UiCommand =
   /** Prévia de link: onde fica o miolo da moldura; fechar; levar para uma aba. */
   | { type: 'preview:bounds'; x: number; y: number; width: number; height: number }
   | { type: 'preview:close' }
+  /** Instala o site da aba como aplicativo (janela própria + atalho no sistema); abre; remove. */
+  | { type: 'app:install'; tabId: string }
+  | { type: 'app:open'; appId: string }
+  | { type: 'app:remove'; appId: string }
   | { type: 'preview:open-tab' }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }

@@ -176,6 +176,7 @@
           <button type="button" data-section="vault">Bitwarden</button>
           <button type="button" data-section="ai">IA</button>
           <button type="button" data-section="modules">Módulos e personalizações</button>
+          <button type="button" data-section="apps">Aplicativos</button>
           <button type="button" data-section="about">Sobre o Apollo</button>
         </nav>
         <div id="settings-body">
@@ -409,6 +410,13 @@
             <p class="hint" id="ai-no-keyring" hidden>Sem chaveiro do sistema: a chave vale só até fechar o Apollo.</p>
             <div id="ai-providers"></div>
             <p class="hint">O uso é cobrado pelo provedor, na sua conta de API (é separado da assinatura do app de chat). Só o que você manda no painel sai do computador: o texto da página ou uma captura vão apenas quando você os anexa.</p>
+          </div>
+
+          <div class="settings-section" data-section="apps" hidden>
+            <h2>Aplicativos</h2>
+            <p class="hint">Sites instalados como aplicativo abrem numa janela própria, sem abas nem barra de endereço, com os logins do workspace, e ganham um atalho no menu do sistema. Para instalar: botão direito na aba → "Instalar o site como aplicativo", ou Ctrl+K.</p>
+            <ul id="apps-list" class="health-list"></ul>
+            <p class="hint" id="apps-empty">Nenhum aplicativo instalado.</p>
           </div>
 
           <div class="settings-section" data-section="about" hidden>

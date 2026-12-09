@@ -134,6 +134,9 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     for (const r of VIDEO_RATES) a(`video-rate-${r}`, `Velocidade do vídeo: ${rateLabel(r)}`, cmd({ type: 'video:rate', rate: r }));
     for (const g of VIDEO_GAINS) a(`video-volume-${g}`, `Volume do vídeo: ${gainLabel(g)}`, cmd({ type: 'video:volume', gain: g }), g > 1 ? 'reforço' : '');
   }
+  // Sites como aplicativo: instalar o da aba; abrir os instalados.
+  if (active && /^https?:/i.test(active.url)) a('install-app', 'Instalar este site como aplicativo', cmd({ type: 'app:install', tabId: active.id }));
+  for (const w of s.webApps ?? []) a(`app-${w.id}`, `Aplicativo: ${w.name}`, cmd({ type: 'app:open', appId: w.id }), readableUrl(w.url));
   // Esconder o que incomoda na página (só em sites).
   if (typeof s.hiddenElements === 'number') {
     a('pick-element', 'Esconder um elemento da página…', cmd({ type: 'page:pick-element' }));
