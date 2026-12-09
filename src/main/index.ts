@@ -12,6 +12,7 @@ import { Blocker, blockerModule } from './privacy/blocker';
 import { parseFeatures } from './privacy/cosmetics';
 import { thirdPartyCookiesModule, urlCleaningModule } from './privacy/modules';
 import { httpsOnlyModule } from './privacy/https-only';
+import { loadThreatLists, safeBrowsingModule, scheduleThreatUpdates } from './privacy/safe-browsing';
 import { DEFAULT_TOGGLES } from './privacy/rules';
 import { loadEngines, scheduleFilterUpdates } from './privacy/filters';
 import { registerApolloScheme, serveApolloScheme, UI_URL } from './protocol';
@@ -168,6 +169,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
         browser.onFocusBlocked(ctx, d.url);
         return { cancel: true };
       } },
+      // Sites de golpe e vírus: aviso no lugar da página (antes de qualquer pedido ao site).
+      safeBrowsingModule(() => (browser?.isModuleOn('safeBrowsing') ? browser.safeBrowsing : null), (ctx, url, threat) => browser?.onDangerBlocked(ctx, url, threat)),
       // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
       httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
@@ -182,6 +185,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   );
   browser = new Browser(win, store, pipeline, box);
   const b = browser;
+  b.safeBrowsing.setLists(loadThreatLists(app.getPath('userData')));
+  scheduleThreatUpdates(app.getPath('userData'), (lists) => b.safeBrowsing.setLists(lists));
   b.checkFocus();
   // Script do KWin (vídeo flutuante por cima) não fica para trás quando o Apollo fecha.
   app.on('will-quit', () => { void b.pipKeeper.unload(); });

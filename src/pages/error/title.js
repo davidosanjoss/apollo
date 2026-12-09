@@ -3,5 +3,7 @@
 // modo foco ou do HTTPS (o título fixo no HTML aparecia por um instante).
 (() => {
   const kind = new URLSearchParams(location.search).get('kind');
-  document.title = kind === 'focus' ? 'Modo foco' : kind === 'https' ? 'Site sem conexão segura' : 'Erro ao carregar';
+  const threat = new URLSearchParams(location.search).get('threat');
+  document.title = kind === 'focus' ? 'Modo foco' : kind === 'https' ? 'Site sem conexão segura'
+    : kind === 'danger' ? (threat === 'phishing' ? 'Site de golpe' : 'Site perigoso') : 'Erro ao carregar';
 })();

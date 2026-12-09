@@ -14,6 +14,7 @@ import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggest
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
 import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
+import { DANGER_CONTINUE_PREFIX, SafeBrowsing, dangerWarningUrl, type Threat } from './privacy/safe-browsing';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
@@ -636,6 +637,14 @@ export class Browser {
       // Cópia offline: a aba continua com o endereço original (recarregar tenta a internet).
       if (this.offline.isCopyUrl(url)) { this.push(); return; }
       this.httpsUpgrades.navigated(tabId, url);
+      this.safeBrowsing.navigated(tabId, url);
+      // Aviso de site perigoso: a navegação cancelada ficou no histórico logo antes; sem ela,
+      // "Voltar" vai para a página de antes (e não de novo para o aviso).
+      if (url.startsWith('apollo://error/?kind=danger')) {
+        const h = wc.navigationHistory;
+        const i = h.getActiveIndex() - 1;
+        if (i >= 0 && h.getEntryAtIndex(i)?.url === new URL(url).searchParams.get('url')) h.removeEntryAtIndex(i);
+      }
       // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
@@ -673,6 +682,14 @@ export class Browser {
       update({ url });
       this.visit(workspaceId, url, wc.getTitle());
     });
+    // "Continuar" no aviso de site perigoso: a página de aviso pede apollo://error/continue?url=…
+    // (voltar no histórico nunca passa por aqui), e só vale com o aviso daquele site aberto.
+    wc.on('will-navigate', (e) => {
+      if (!e.isMainFrame || !e.url.startsWith(DANGER_CONTINUE_PREFIX)) return;
+      e.preventDefault();
+      const target = new URL(e.url).searchParams.get('url');
+      if (target && this.safeBrowsing.continueFrom(tabId, wc.getURL(), target)) wc.loadURL(target).catch(() => {});
+    });
     wc.on('did-start-loading', () => { this.loading.add(tabId); this.push(); });
     wc.on('dom-ready', () => this.applyCustomizations(wc));
     wc.on('media-started-playing', () => { this.playing.add(tabId); this.checkVideo(wc, tabId); });
@@ -683,6 +700,14 @@ export class Browser {
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
+      // Site de golpe ou vírus: aviso no lugar da página (o endereço fica na barra, como no Chrome).
+      const danger = this.dangerCancelled.get(tabId);
+      if (danger) {
+        this.dangerCancelled.delete(tabId);
+        update({ url: danger.url, title: danger.threat === 'phishing' ? 'Site de golpe' : 'Site perigoso' });
+        wc.loadURL(dangerWarningUrl(danger.url, danger.threat)).catch(() => {});
+        return;
+      }
       // Modo foco: o pipeline cancelou a navegação; a aba mostra o aviso (com o endereço do site).
       const focused = this.focusCancelled.get(tabId);
       if (focused) {
@@ -807,6 +832,7 @@ export class Browser {
       this.views.delete(tabId);
       this.passkeys.cancelTab(tabId);
       this.httpsUpgrades.forget(tabId);
+      this.safeBrowsing.forget(tabId);
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
       this.httpsWarn.delete(tabId);
@@ -2172,6 +2198,7 @@ export class Browser {
     this.pipTabs.delete(tabId);
     this.videoTabs.delete(tabId);
     this.muted.delete(tabId);
+    this.dangerCancelled.delete(tabId);
     this.readerAvailable.delete(tabId);
     this.readerActive.delete(tabId);
     if (this.speech.tabId === tabId) this.speech.stop();
@@ -3610,6 +3637,10 @@ export class Browser {
 
   /** Só HTTPS: endereços trocados para https e os liberados pelo usuário, por aba. */
   readonly httpsUpgrades = new HttpsUpgrades();
+  /** Aviso de sites de golpe e vírus (listas carregadas pelo index). */
+  readonly safeBrowsing = new SafeBrowsing();
+  /** Navegação para site perigoso cancelada pelo pipeline: a aba mostra o aviso no did-fail-load. */
+  private readonly dangerCancelled = new Map<string, { url: string; threat: Threat }>();
   /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
   private readonly httpsWarn = new Map<string, string>();
 
@@ -3644,6 +3675,10 @@ export class Browser {
     if (s.workspaces && !s.workspaces.includes(ctx.workspaceId)) return false;
     const site = blockedSite(s.sites, url);
     return site !== null && !((this.focusAllowed.get(site) ?? 0) > Date.now());
+  }
+
+  onDangerBlocked(ctx: RequestContext, url: string, threat: Threat): void {
+    if (ctx.tabId) this.dangerCancelled.set(ctx.tabId, { url, threat });
   }
 
   onFocusBlocked(ctx: RequestContext, url: string): void {
