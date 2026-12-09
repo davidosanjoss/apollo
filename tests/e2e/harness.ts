@@ -52,8 +52,8 @@ export async function startSite(): Promise<TestSite> {
     const u = new URL(req.url ?? '/', 'http://x');
     hits.push(u.pathname);
     cookies.set(u.pathname, req.headers.cookie ?? '');
-    const html = (body: string, title = 'Teste') => {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    const html = (body: string, title = 'Teste', headers: Record<string, string> = {}) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers });
       res.end(`<!doctype html><title>${title}</title><body>${body}</body>`);
     };
     switch (u.pathname) {
@@ -298,7 +298,9 @@ export async function startSite(): Promise<TestSite> {
           const c = document.querySelector('canvas'); const ctx = c.getContext('2d');
           setInterval(() => { ctx.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); ctx.fillRect(0, 0, 64, 64); }, 50);
           document.querySelector('video').srcObject = c.captureStream(20);
-        </script>`, 'Video');
+        </script>`, 'Video',
+        // ?tt=1: Trusted Types obrigatório, como no YouTube (innerHTML com texto comum é recusado).
+        u.searchParams.get('tt') ? { 'content-security-policy': "require-trusted-types-for 'script'" } : {});
       case '/set-session-cookie':
         res.writeHead(200, {
           'content-type': 'text/html',

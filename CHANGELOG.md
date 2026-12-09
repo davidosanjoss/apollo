@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Corrigido
+- O botão "Vídeo flutuante" em cima do vídeo não aparecia no YouTube (e em outros sites que exigem Trusted Types).
+
 ## [1.1.0] - 2026-12-06
 
 ### Adicionado

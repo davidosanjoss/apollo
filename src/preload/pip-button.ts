@@ -27,6 +27,20 @@ button.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 button:hover { background: #fff; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }`;
 
+const SVG = 'http://www.w3.org/2000/svg';
+/** Ícone do botão (tela com uma janelinha no canto). */
+function pipIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [x, y, w, h, rx] of [[3, 5, 18, 14, 2], [12, 11, 7, 6, 1]]) {
+    const r = document.createElementNS(SVG, 'rect');
+    for (const [k, v] of Object.entries({ x, y, width: w, height: h, rx })) r.setAttribute(k, String(v));
+    svg.append(r);
+  }
+  return svg;
+}
+
 export function installPipButton(): void {
   if (window !== window.top) return;
   let btn: HTMLButtonElement | null = null;
@@ -40,7 +54,8 @@ export function installPipButton(): void {
     style.textContent = CSS;
     btn = document.createElement('button');
     btn.type = 'button';
-    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg><span>Vídeo flutuante</span>';
+    // Montado nó a nó: sites com Trusted Types (YouTube) recusam innerHTML com texto comum.
+    btn.append(pipIcon(), Object.assign(document.createElement('span'), { textContent: 'Vídeo flutuante' }));
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
