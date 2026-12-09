@@ -297,7 +297,13 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'split:open': return id(c.tabId) ? (c as UiCommand) : null;
     case 'split:close':
     case 'split:swap': return { type: c.type } as UiCommand;
-    case 'split:ratio': return typeof c.ratio === 'number' && c.ratio >= 0.15 && c.ratio <= 0.85 ? (c as UiCommand) : null;
+    case 'split:ratio': {
+      const ok = (r: unknown) => r === undefined || (typeof r === 'number' && r >= 0.15 && r <= 0.85);
+      return (c.ratio !== undefined || c.rowRatio !== undefined) && ok(c.ratio) && ok(c.rowRatio)
+        ? { type: c.type, ...(c.ratio !== undefined ? { ratio: c.ratio as number } : {}), ...(c.rowRatio !== undefined ? { rowRatio: c.rowRatio as number } : {}) } : null;
+    }
+    case 'split:remove': return id(c.tabId) ? { type: c.type, tabId: c.tabId as string } : null;
+    case 'split:layout': return c.layout === 'columns' || c.layout === 'grid' ? { type: c.type, layout: c.layout } : null;
     case 'reader:style': {
       const st = c.style as Record<string, unknown> | undefined;
       return st && READER_SIZES.includes(st.size as number) && (st.font === 'serif' || st.font === 'sans')

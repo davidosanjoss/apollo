@@ -448,7 +448,8 @@ export interface UiState {
   /** Tela cheia: 'window' = F11 (interface escondida); 'page' = a página pediu (vídeo). */
   fullscreen: 'window' | 'page' | null;
   /** Tela dividida do workspace ativo (a = esquerda, b = direita), ou null. */
-  split: { a: string; b: string; ratio: number } | null;
+  /** Tela dividida do workspace: 2 a 4 abas, em colunas ou em grade (ver src/main/split.ts). */
+  split: { tabs: string[]; ratio: number; rowRatio: number; layout: 'columns' | 'grid' } | null;
   /** Modo leitura da aba ativa: available = parece um artigo; active = em leitura. */
   reader: { available: boolean; active: boolean; style: import('../reader/template').ReaderStyle };
   /** Vídeo flutuante na aba ativa: available = tem vídeo; active = está flutuando. */
@@ -721,7 +722,9 @@ export type UiCommand =
   | { type: 'split:open'; tabId: string }
   | { type: 'split:close' }
   | { type: 'split:swap' }
-  | { type: 'split:ratio'; ratio: number }
+  | { type: 'split:ratio'; ratio?: number; rowRatio?: number }
+  | { type: 'split:remove'; tabId: string }
+  | { type: 'split:layout'; layout: 'columns' | 'grid' }
   /** Modo leitura da aba ativa: entra/sai. */
   | { type: 'reader:toggle' }
   | { type: 'reader:style'; style: import('../reader/template').ReaderStyle }

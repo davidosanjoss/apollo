@@ -75,6 +75,15 @@ export function readableUrl(url: string): string {
   return u;
 }
 
+/** Próxima aba para a tela dividida: a vizinha mais próxima da ativa que ainda não está nela. */
+export function splitCandidate(s: Pick<UiState, 'tabs'>, activeId: string, taken: string[]): string | null {
+  const i = s.tabs.findIndex((t) => t.id === activeId);
+  const free = (t: { id: string }) => t.id !== activeId && !taken.includes(t.id);
+  // Primeiro a anterior (como sempre foi), depois as seguintes, depois as de antes.
+  const order = [s.tabs[i - 1], ...s.tabs.slice(i + 1), ...s.tabs.slice(0, Math.max(0, i - 1)).reverse()];
+  return order.find((t) => t && free(t))?.id ?? null;
+}
+
 export function buildItems({ state: s, query, openUrl }: PaletteContext): PaletteItem[] {
   const active = s.tabs.find((t) => t.id === s.activeTabId) ?? null;
   const wsName = new Map(s.workspaces.map((w) => [w.id, w.name]));
@@ -175,13 +184,24 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
   if (s.darkSite) a('dark', s.darkSite.on ? `Desligar o modo escuro em ${s.darkSite.site}` : `Modo escuro em ${s.darkSite.site}`, cmd({ type: 'dark:toggle' }));
   a('reading-list', 'Lista "Ler depois"', { kind: 'ui', action: 'reading' });
   a('fullscreen', s.fullscreen === 'window' ? 'Sair da tela cheia' : 'Tela cheia', cmd({ type: 'view:fullscreen' }), 'F11');
-  if (active && s.split && (s.split.a === active.id || s.split.b === active.id)) {
-    a('split-swap', 'Tela dividida: trocar os lados', cmd({ type: 'split:swap' }));
+  const sp = active && s.split?.tabs.includes(active.id) ? s.split : null;
+  if (active && sp) {
+    a('split-swap', sp.tabs.length === 2 ? 'Tela dividida: trocar os lados' : 'Tela dividida: inverter a ordem', cmd({ type: 'split:swap' }));
+    if (sp.tabs.length >= 3) {
+      a('split-layout', sp.layout === 'grid' ? 'Tela dividida: organizar em colunas' : 'Tela dividida: organizar em grade',
+        cmd({ type: 'split:layout', layout: sp.layout === 'grid' ? 'columns' : 'grid' }));
+    }
+    // Mais uma aba (até 4), sem repetir as que já estão.
+    if (sp.tabs.length < 4) {
+      for (const t of s.tabs.filter((x) => !sp.tabs.includes(x.id))) {
+        a(`split-add-${t.id}`, `Tela dividida: adicionar "${t.title || readableUrl(t.url)}"`, cmd({ type: 'split:open', tabId: t.id }));
+      }
+    }
+    a('split-remove', 'Tirar esta aba da tela dividida', cmd({ type: 'split:remove', tabId: active.id }));
     a('split-close', 'Sair da tela dividida', cmd({ type: 'split:close' }));
   } else if (active && s.tabs.length > 1) {
     // Com a aba vizinha (a anterior; se for a primeira, a seguinte).
-    const i = s.tabs.findIndex((t) => t.id === active.id);
-    const other = s.tabs[i > 0 ? i - 1 : 1];
+    const other = s.tabs.find((t) => t.id === splitCandidate(s, active.id, []))!;
     a('split-open', `Dividir a tela com "${other.title || readableUrl(other.url)}"`, cmd({ type: 'split:open', tabId: other.id }));
   }
   if (s.reader?.available) a('reader', s.reader.active ? 'Sair do modo leitura' : 'Modo leitura', cmd({ type: 'reader:toggle' }), 'F9');

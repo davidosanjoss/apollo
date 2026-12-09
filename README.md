@@ -10,7 +10,7 @@ Navegador pessoal, leve e focado em privacidade, construído sobre Chromium (Ele
 - **Leve onde importa.** Só carrega o que você está usando. Abas paradas hibernam (RAM ≈ 0) e recarregam ao clicar. Vídeo e aba ativa usam o que precisarem.
 - **Privacidade como padrão.** Zero telemetria, bloqueio de anúncios e rastreadores (configurável por workspace, site e aba), DNS criptografado.
 - **Compatível.** Google e Microsoft funcionam como no Chrome. Streaming com DRM via Widevine.
-- **O resto que se espera de um navegador.** Favoritos com pastas, histórico, downloads, Bitwarden integrado, painéis laterais (WhatsApp, Teams…), tela dividida, modo leitura, vídeo flutuante, sincronização cifrada entre computadores (Google Drive ou OneDrive).
+- **O resto que se espera de um navegador.** Favoritos com pastas, histórico, downloads, Bitwarden integrado, painéis laterais (WhatsApp, Teams…), tela dividida (até 4 abas, em colunas ou em grade), mini janela sempre por cima, sites como aplicativo, modo leitura, vídeo flutuante, sincronização cifrada entre computadores (Google Drive ou OneDrive).
 
 ## Download
 

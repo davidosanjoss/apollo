@@ -11,7 +11,8 @@ import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
 import { compareVersions } from '../shared/release-notes';
 import { nextReaderSize, type ReaderStyle } from '../reader/template';
-import { clampRatio, SPLIT_GAP } from '../main/split';
+import { clampRatio, splitCells, splitDividers, SPLIT_GAP, SPLIT_MAX } from '../main/split';
+import { splitCandidate } from './palette';
 import { childrenOf, dropPlace, dropTarget, folderOptions } from './bookmark-tree';
 import { hasCustomPermissions, shieldState } from '../shared/shield';
 import { reconcile } from './reconcile';
@@ -344,45 +345,69 @@ $('#home-search').addEventListener('submit', (e) => {
 
 // ------------------------------------------------------------ tela dividida
 
-/** Divisória e faixa da metade ativa, na mesma conta do processo principal. */
+/** Divisórias e faixa da parte ativa, na mesma conta do processo principal. */
 function renderSplit(s: UiState): void {
   const sp = s.split;
-  const divider = $('#split-divider');
+  const box = $('#split-dividers');
   const bar = $('#split-bar');
   for (const t of document.querySelectorAll<HTMLElement>('#tabs .tab')) {
-    t.classList.toggle('in-split', Boolean(sp && (t.dataset.tabId === sp.a || t.dataset.tabId === sp.b)));
+    t.classList.toggle('in-split', Boolean(sp && sp.tabs.includes(t.dataset.tabId ?? '')));
   }
-  const shown = Boolean(sp && (s.activeTabId === sp.a || s.activeTabId === sp.b));
-  divider.hidden = !shown;
+  const shown = Boolean(sp && s.activeTabId && sp.tabs.includes(s.activeTabId));
+  box.hidden = !shown;
   bar.hidden = !shown;
   if (!sp || !shown) return;
-  const width = $('#views').clientWidth;
-  const usable = Math.max(0, width - SPLIT_GAP);
-  const wa = Math.round(usable * clampRatio(sp.ratio));
-  divider.style.left = `${wa}px`;
-  const activeLeft = s.activeTabId === sp.a;
-  bar.style.left = activeLeft ? '0px' : `${wa + SPLIT_GAP}px`;
-  bar.style.width = `${activeLeft ? wa : usable - wa}px`;
+  const views = $('#views');
+  const area = { x: 0, y: 0, width: views.clientWidth, height: views.clientHeight };
+  const dividers = splitDividers(area, sp);
+  // Recria só quando muda a quantidade (arrastando, os elementos continuam os mesmos).
+  if (box.children.length !== dividers.length) {
+    box.replaceChildren(...dividers.map(() => el('div', { className: 'split-divider' })));
+  }
+  dividers.forEach((d, i) => {
+    const node = box.children[i] as HTMLElement;
+    node.className = `split-divider ${d.axis}${d.drag ? '' : ' fixed'}`;
+    node.dataset.drag = d.drag ?? '';
+    node.title = d.drag ? 'Arraste para ajustar · duplo clique: meio a meio' : '';
+    Object.assign(node.style, { left: `${d.x}px`, top: `${d.y}px`, width: `${d.width}px`, height: `${d.height}px` });
+  });
+  const cell = splitCells(area, sp)[sp.tabs.indexOf(s.activeTabId!)];
+  Object.assign(bar.style, { left: `${cell.x}px`, top: `${cell.y}px`, width: `${cell.width}px` });
 }
 
 {
-  const divider = $('#split-divider');
+  const box = $('#split-dividers');
   let raf = 0;
-  divider.addEventListener('pointerdown', (e) => {
-    divider.setPointerCapture(e.pointerId);
-    divider.classList.add('dragging');
+  const target = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.split-divider[data-drag="ratio"], .split-divider[data-drag="rowRatio"]');
+  box.addEventListener('pointerdown', (e) => {
+    const d = target(e);
+    if (!d) return;
+    d.setPointerCapture(e.pointerId);
+    d.classList.add('dragging');
   });
-  divider.addEventListener('pointermove', (e) => {
-    if (!divider.hasPointerCapture(e.pointerId)) return;
+  box.addEventListener('pointermove', (e) => {
+    const d = target(e);
+    if (!d || !d.hasPointerCapture(e.pointerId)) return;
     const r = $('#views').getBoundingClientRect();
-    const ratio = clampRatio((e.clientX - r.left - SPLIT_GAP / 2) / Math.max(1, r.width - SPLIT_GAP));
+    const rows = d.dataset.drag === 'rowRatio';
+    const value = clampRatio(rows
+      ? (e.clientY - r.top - SPLIT_GAP / 2) / Math.max(1, r.height - SPLIT_GAP)
+      : (e.clientX - r.left - SPLIT_GAP / 2) / Math.max(1, r.width - SPLIT_GAP));
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => send({ type: 'split:ratio', ratio }));
+    raf = requestAnimationFrame(() => send(rows ? { type: 'split:ratio', rowRatio: value } : { type: 'split:ratio', ratio: value }));
   });
-  const end = (e: PointerEvent) => { divider.classList.remove('dragging'); if (divider.hasPointerCapture(e.pointerId)) divider.releasePointerCapture(e.pointerId); };
-  divider.addEventListener('pointerup', end);
-  divider.addEventListener('pointercancel', end);
-  divider.addEventListener('dblclick', () => send({ type: 'split:ratio', ratio: 0.5 }));
+  const end = (e: PointerEvent) => {
+    const d = target(e);
+    if (!d) return;
+    d.classList.remove('dragging');
+    if (d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId);
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('dblclick', (e) => {
+    const d = target(e);
+    if (d) send(d.dataset.drag === 'rowRatio' ? { type: 'split:ratio', rowRatio: 0.5 } : { type: 'split:ratio', ratio: 0.5 });
+  });
   new ResizeObserver(() => { if (state) renderSplit(state); }).observe($('#views'));
 }
 
@@ -3205,10 +3230,12 @@ $('#split-btn').onclick = () => {
   const s = state;
   const active = s.tabs.find((t) => t.id === s.activeTabId);
   if (!active) return;
-  if (s.split && (s.split.a === active.id || s.split.b === active.id)) return send({ type: 'split:close' });
-  if (s.tabs.length < 2) return;
-  const i = s.tabs.findIndex((t) => t.id === active.id);
-  send({ type: 'split:open', tabId: s.tabs[i > 0 ? i - 1 : 1].id });
+  // Na tela dividida: põe mais uma aba (até 4); cheia, sai.
+  const sp = s.split && s.split.tabs.includes(active.id) ? s.split : null;
+  if (sp && sp.tabs.length >= SPLIT_MAX) return send({ type: 'split:close' });
+  const next = splitCandidate(s, active.id, sp?.tabs ?? []);
+  if (next) send({ type: 'split:open', tabId: next });
+  else if (sp) send({ type: 'split:close' });
 };
 renderRail();
 

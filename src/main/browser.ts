@@ -104,7 +104,7 @@ import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
 import { applyUserAgent, setGoogleCompat } from './user-agent';
 import { onFloatingRects } from './drag-holes';
-import { clampRatio, joinSpread, parseSplits, partnerOf, splitBounds, SPLIT_JOIN_MS, type Split } from './split';
+import { clampRatio, inSplit, joinSpread, parseSplits, partnersOf, splitBounds, SPLIT_JOIN_MS, SPLIT_MAX, type Split, type SplitLayout } from './split';
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
@@ -607,7 +607,7 @@ export class Browser {
 
     // Clique na outra metade da tela dividida: ela vira a ativa (o 'focus' nem sempre chega).
     wc.on('before-mouse-event', (_e, mouse) => {
-      if (mouse.type === 'mouseDown' && this.secondaryTabId === tabId) setImmediate(() => this.activateTab(tabId));
+      if (mouse.type === 'mouseDown' && this.secondaryTabIds.includes(tabId)) setImmediate(() => this.activateTab(tabId));
     });
     wc.on('page-title-updated', (_e, title) => {
       update({ title });
@@ -830,9 +830,9 @@ export class Browser {
         this.win.contentView.removeChildView(view);
         this.attachedTabId = null;
       }
-      if (this.secondaryTabId === tabId) {
+      if (this.secondaryTabIds.includes(tabId)) {
         this.win.contentView.removeChildView(view);
-        this.secondaryTabId = null;
+        this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== tabId);
       }
       this.tabByWebContents.delete(wcId);
       this.views.delete(tabId);
@@ -1636,8 +1636,7 @@ export class Browser {
   private toMiniWindow(tabId: string): void {
     const tab = this.tabInActiveWorkspace(tabId);
     if (!tab || isHomeUrl(tab.url) || this.minis.has(tabId)) return;
-    const split = this.splitOf(tab.workspaceId);
-    if (split && (split.a === tabId || split.b === tabId)) this.handleCommand({ type: 'split:close' });
+    if (inSplit(this.splitOf(tab.workspaceId), tabId)) this.removeFromSplit(tabId);
     const view = this.ensureView(tab);
     if (this.attachedTabId === tabId) {
       this.win.contentView.removeChildView(view);
@@ -2161,7 +2160,7 @@ export class Browser {
         workspaceId: tab.workspaceId,
         alive: true,
         // Na mini janela a página está à mostra (nunca hiberna).
-        visible: tabId === this.attachedTabId || tabId === this.secondaryTabId || this.minis.has(tabId),
+        visible: tabId === this.attachedTabId || this.secondaryTabIds.includes(tabId) || this.minis.has(tabId),
         keepAwake: tab.keepAwake,
         playingMedia: this.playing.has(tabId) || wc.isCurrentlyAudible() || wc.isBeingCaptured() || this.pipTabs.has(tabId),
         unloadBlocked: this.unloadBlocked.has(tabId),
@@ -2197,8 +2196,8 @@ export class Browser {
   // ------------------------------------------------------------ tela dividida
 
   private splitsCache: Record<string, Split> | null = null;
-  /** A outra metade (anexada ao lado da aba ativa). */
-  private secondaryTabId: string | null = null;
+  /** As outras partes da tela dividida (anexadas ao lado da aba ativa). */
+  private secondaryTabIds: string[] = [];
 
   private splits(): Record<string, Split> {
     this.splitsCache ??= parseSplits(this.store.getKv('splits'));
@@ -2211,24 +2210,57 @@ export class Browser {
 
   private splitOf(workspaceId: string): Split | undefined {
     const s = this.splits()[workspaceId];
-    // Aba que sumiu (fechada, movida): desfaz.
-    if (s && (this.store.getTab(s.a)?.workspaceId !== workspaceId || this.store.getTab(s.b)?.workspaceId !== workspaceId)) {
-      delete this.splits()[workspaceId];
+    if (!s) return undefined;
+    // Aba que sumiu (fechada, movida): sai da divisão; com uma só, a divisão acaba.
+    const alive = s.tabs.filter((t) => this.store.getTab(t)?.workspaceId === workspaceId);
+    if (alive.length !== s.tabs.length) {
+      if (alive.length < 2) delete this.splits()[workspaceId];
+      else s.tabs = alive;
       this.saveSplits();
-      return undefined;
+      return alive.length < 2 ? undefined : s;
     }
     return s;
   }
 
-  /** Aba ativa e `tabId` lado a lado (a ativa fica à esquerda). */
+  /**
+   * Põe `tabId` na tela dividida da aba ativa (até 4 partes); sem divisão, as duas lado a lado
+   * (a ativa à esquerda). A quarta parte arruma tudo em grade (4 colunas ficam estreitas demais).
+   */
   private openSplit(tabId: string): void {
     const active = this.activeTab();
     const other = this.store.getTab(tabId);
     if (!active || !other || other.id === active.id || other.workspaceId !== active.workspaceId) return;
-    this.splits()[active.workspaceId] = { a: active.id, b: other.id, ratio: 0.5 };
+    const current = this.splitOf(active.workspaceId);
+    if (current && current.tabs.includes(active.id)) {
+      if (current.tabs.includes(tabId) || current.tabs.length >= SPLIT_MAX) return;
+      current.tabs.push(tabId);
+      if (current.tabs.length === SPLIT_MAX) current.layout = 'grid';
+    } else {
+      // A outra aba estava em outra divisão do workspace: aquela acaba (uma divisão por workspace).
+      this.splits()[active.workspaceId] = { tabs: [active.id, other.id], ratio: 0.5, rowRatio: 0.5, layout: 'columns' };
+    }
     this.saveSplits();
     this.showActive();
     this.animateJoin();
+  }
+
+  /** Tira uma aba da tela dividida (com uma só sobrando, a divisão acaba). */
+  private removeFromSplit(tabId: string): void {
+    const s = this.splitOf(this.activeWorkspaceId);
+    if (!s || !s.tabs.includes(tabId)) return;
+    s.tabs = s.tabs.filter((t) => t !== tabId);
+    if (s.tabs.length < 2) delete this.splits()[this.activeWorkspaceId];
+    this.saveSplits();
+    this.showActive();
+  }
+
+  private setSplitLayout(layout: SplitLayout): void {
+    const s = this.splitOf(this.activeWorkspaceId);
+    if (!s || s.layout === layout) return;
+    s.layout = layout;
+    this.saveSplits();
+    this.layout();
+    this.push();
   }
 
   /** Início da animação das metades se juntando (null: parada). */
@@ -2254,40 +2286,42 @@ export class Browser {
   private swapSplit(): void {
     const s = this.splitOf(this.activeWorkspaceId);
     if (!s) return;
-    this.splits()[this.activeWorkspaceId] = { a: s.b, b: s.a, ratio: 1 - s.ratio };
+    this.splits()[this.activeWorkspaceId] = { ...s, tabs: [...s.tabs].reverse(), ratio: s.tabs.length === 2 ? 1 - s.ratio : s.ratio };
     this.saveSplits();
     this.layout();
     this.push();
   }
 
-  private setSplitRatio(ratio: number): void {
+  private setSplitRatio(ratio: number | undefined, rowRatio: number | undefined): void {
     const s = this.splitOf(this.activeWorkspaceId);
     if (!s) return;
-    s.ratio = clampRatio(ratio);
+    if (ratio !== undefined) s.ratio = clampRatio(ratio);
+    if (rowRatio !== undefined) s.rowRatio = clampRatio(rowRatio);
     this.saveSplits();
     this.layout();
     this.push();
   }
 
-  private detachSecondary(): void {
-    if (!this.secondaryTabId) return;
-    const v = this.views.get(this.secondaryTabId);
-    if (v && this.secondaryTabId !== this.attachedTabId) this.win.contentView.removeChildView(v);
-    this.lastSeen.set(this.secondaryTabId, Date.now());
-    this.secondaryTabId = null;
+  private detachSecondary(tabId: string): void {
+    if (!this.secondaryTabIds.includes(tabId)) return;
+    const v = this.views.get(tabId);
+    if (v && tabId !== this.attachedTabId) this.win.contentView.removeChildView(v);
+    this.lastSeen.set(tabId, Date.now());
+    this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== tabId);
   }
 
   private showActive(): void {
     const tab = this.activeTab();
-    const partner = tab ? partnerOf(this.splitOf(tab.workspaceId), tab.id) : null;
-    // Trocou para a outra metade da tela dividida: a antiga ativa vira a metade de lado.
-    if (this.attachedTabId && this.attachedTabId !== tab?.id && this.attachedTabId === partner) {
-      this.secondaryTabId = this.attachedTabId;
+    const partners = tab ? partnersOf(this.splitOf(tab.workspaceId), tab.id) : [];
+    // Trocou para outra parte da tela dividida: a antiga ativa vira uma parte de lado.
+    if (this.attachedTabId && this.attachedTabId !== tab?.id && partners.includes(this.attachedTabId)) {
+      this.secondaryTabIds.push(this.attachedTabId);
       this.attachedTabId = null;
     }
-    if (this.secondaryTabId && this.secondaryTabId !== partner) {
-      if (this.secondaryTabId === tab?.id) this.secondaryTabId = null; // vira a ativa
-      else this.detachSecondary();
+    for (const id of [...this.secondaryTabIds]) {
+      if (partners.includes(id)) continue;
+      if (id === tab?.id) this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== id); // vira a ativa
+      else this.detachSecondary(id);
     }
     if (this.attachedTabId && this.attachedTabId !== tab?.id) {
       const old = this.views.get(this.attachedTabId);
@@ -2311,17 +2345,19 @@ export class Browser {
     }
     // Nova aba na página inicial: a interface desenha a página; nenhum processo é criado
     // até você abrir um endereço (economiza ~40 MB e deixa o Ctrl+T instantâneo).
-    if (tab && isHomeUrl(tab.url) && !this.views.has(tab.id) && !partner) {
+    if (tab && isHomeUrl(tab.url) && !this.views.has(tab.id) && !partners.length) {
       this.focusAddress();
       this.push();
       return;
     }
-    // A outra metade da tela dividida.
-    if (tab && partner && this.secondaryTabId !== partner) {
+    // As outras partes da tela dividida.
+    for (const partner of partners) {
+      if (this.secondaryTabIds.includes(partner)) continue;
       const p = this.store.getTab(partner);
       if (p) {
+        if (this.minis.has(partner)) this.minis.release(partner);
         this.win.contentView.addChildView(this.ensureView(p));
-        this.secondaryTabId = partner;
+        this.secondaryTabIds.push(partner);
         this.lastSeen.set(partner, Date.now());
       }
     }
@@ -2351,7 +2387,7 @@ export class Browser {
     if (this.pageFullscreenTabId === this.attachedTabId) {
       const [width, height] = this.win.getContentSize();
       this.win.contentView.addChildView(view); // para o topo (acima de painéis)
-      if (this.secondaryTabId) this.views.get(this.secondaryTabId)?.setVisible(false);
+      for (const id of this.secondaryTabIds) this.views.get(id)?.setVisible(false);
       view.setVisible(true);
       view.setBounds({ x: 0, y: 0, width, height });
       return;
@@ -2359,13 +2395,17 @@ export class Browser {
     // A view é nativa e fica POR CIMA do HTML da UI: com um diálogo aberto, escondemos a página.
     const hide = this.overlayOpen && !this.capturing;
     view.setVisible(!hide && this.bounds.width > 0);
-    const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
-    if (second && split) {
+    if (split && this.secondaryTabIds.length && split.tabs.includes(this.attachedTabId)) {
       const b = splitBounds(this.bounds, split, this.attachedTabId, this.joinStart === null ? 0 : joinSpread(Date.now() - this.joinStart));
-      view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
-      second.setVisible(!hide && this.bounds.width > 0);
-      second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
+      view.setBounds(b.get(this.attachedTabId)!);
+      for (const id of this.secondaryTabIds) {
+        const v = this.views.get(id);
+        const r = b.get(id);
+        if (!v || !r) continue;
+        v.setVisible(!hide && this.bounds.width > 0);
+        v.setBounds(r);
+      }
     } else {
       view.setBounds(this.bounds);
     }
@@ -3162,11 +3202,20 @@ export class Browser {
       { type: 'separator' },
       ...(() => {
         const split = this.splitOf(tab.workspaceId);
-        if (split && (split.a === tabId || split.b === tabId)) {
-          return [{ label: 'Trocar os lados', click: this.run({ type: 'split:swap' }) },
-            { label: 'Sair da tela dividida', click: this.run({ type: 'split:close' }) }];
+        if (split && split.tabs.includes(tabId)) {
+          return [
+            { label: split.tabs.length === 2 ? 'Trocar os lados' : 'Inverter a ordem', click: this.run({ type: 'split:swap' }) },
+            ...(split.tabs.length >= 3 ? [split.layout === 'grid'
+              ? { label: 'Organizar em colunas', click: this.run({ type: 'split:layout', layout: 'columns' }) }
+              : { label: 'Organizar em grade', click: this.run({ type: 'split:layout', layout: 'grid' }) }] : []),
+            { label: 'Tirar da tela dividida', click: this.run({ type: 'split:remove', tabId }) },
+            { label: 'Sair da tela dividida', click: this.run({ type: 'split:close' }) },
+          ];
         }
         const active = this.activeTab();
+        if (active && inSplit(split, active.id)) {
+          return [{ label: 'Adicionar à tela dividida', enabled: split!.tabs.length < SPLIT_MAX, click: this.run({ type: 'split:open', tabId }) }];
+        }
         return [{ label: 'Dividir a tela com a aba atual', enabled: Boolean(active && active.id !== tabId),
           click: this.run({ type: 'split:open', tabId }) }];
       })(),
@@ -3390,7 +3439,9 @@ export class Browser {
       case 'split:open': this.openSplit(cmd.tabId); break;
       case 'split:close': this.closeSplit(); break;
       case 'split:swap': this.swapSplit(); break;
-      case 'split:ratio': this.setSplitRatio(cmd.ratio); break;
+      case 'split:ratio': this.setSplitRatio(cmd.ratio, cmd.rowRatio); break;
+      case 'split:remove': this.removeFromSplit(cmd.tabId); break;
+      case 'split:layout': this.setSplitLayout(cmd.layout); break;
       case 'reader:style': this.setReaderStyle(cmd.style); break;
       case 'settings:google-compat': this.store.setKv('google-compat', cmd.on ? '1' : '0'); setGoogleCompat(cmd.on); break;
       case 'settings:vault-match': this.store.setKv('vault-match', String(cmd.match)); break;
