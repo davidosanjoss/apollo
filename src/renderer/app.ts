@@ -1632,7 +1632,15 @@ function renderAiSettings(s: UiState): void {
 const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
 const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
 
+/**
+ * Resultado do teste de proxy já mostrado (null = nenhum teste pedido neste formulário).
+ * Regressão: o resultado de um teste antigo voltava a cada atualização do estado e cobria
+ * mensagens mais novas (ex.: "informe a porta"), inclusive ao reabrir o formulário.
+ */
+let shownProxyTest: string | null = null;
+
 function fillProxy(ws: WorkspaceInfo | null): void {
+  shownProxyTest = null;
   $('#ws-proxy').hidden = $('#ws-proxy-title').hidden = !ws;
   const p = ws?.proxy ?? null;
   proxyScheme.value = p?.scheme ?? '';
@@ -1681,12 +1689,16 @@ $('#ws-proxy-test').onclick = () => {
   send(cmd);
   proxyField('pass').value = '';
   send({ type: 'workspace:proxy-test', workspaceId: editing.id });
+  shownProxyTest = '';
   setProxyResult('Testando…', '');
 };
 
 function renderProxyTest(s: UiState): void {
   const t = s.proxyTest;
-  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id) return;
+  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id || shownProxyTest === null) return;
+  const key = JSON.stringify(t);
+  if (key === shownProxyTest) return; // já mostrado: não cobre mensagens mais novas
+  shownProxyTest = key;
   if (t.status === 'testing') setProxyResult('Testando…', '');
   else if (t.status === 'ok') setProxyResult(`Funcionando: os sites veem o IP ${t.ip ?? '?'}${t.country ? ` (${t.country})` : ''}.`, 'ok');
   else setProxyResult(t.error ?? 'Falhou.', 'error');
