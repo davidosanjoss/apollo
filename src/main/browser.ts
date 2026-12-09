@@ -46,7 +46,7 @@ import { permissionsSheet, privacySheet } from './site-sheets';
 import type { MenuModelItem } from './menu-model';
 import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
-import { customizationsFor } from './customizations';
+import { customizationsFor, hideCss, validHideSelector } from './customizations';
 import { parseSpellcheck, spellcheckLanguages } from './spellcheck';
 
 /** Mundo isolado das personalizações do usuário: vê o DOM, não vê a página nem o Apollo. */
@@ -1610,9 +1610,52 @@ export class Browser {
     this.moduleCache = m;
   }
 
+  // ------------------------------------------------------------ elementos escondidos
+
+  private hiddenCache: Record<string, string[]> | null = null;
+  private hiddenAll(): Record<string, string[]> {
+    if (!this.hiddenCache) {
+      try { this.hiddenCache = JSON.parse(this.store.getKv('hidden-elements') ?? '{}') as Record<string, string[]>; } catch { this.hiddenCache = {}; }
+    }
+    return this.hiddenCache;
+  }
+  private saveHidden(): void { this.store.setKv('hidden-elements', JSON.stringify(this.hiddenAll())); }
+
+  /** Seletores escondidos pelo usuário no site do endereço. */
+  hiddenSelectors(url: string | null | undefined): string[] {
+    const site = siteOf(url);
+    return site ? this.hiddenAll()[site] ?? [] : [];
+  }
+
+  /** O seletor de elementos escolheu algo: esconde já e guarda para o site (todas as abas e workspaces). */
+  hideElement(wc: WebContents, raw: unknown): void {
+    const selector = validHideSelector(raw);
+    const site = siteOf(wc.getURL());
+    if (!selector || !site) return;
+    const all = this.hiddenAll();
+    const list = all[site] ?? [];
+    if (!list.includes(selector)) all[site] = [...list, selector].slice(-200);
+    this.saveHidden();
+    void wc.insertCSS(hideCss([selector]), { cssOrigin: 'user' }).catch(() => {});
+    this.push();
+  }
+
+  private unhideElements(wc: WebContents): void {
+    const site = siteOf(wc.getURL());
+    if (!site || !this.hiddenAll()[site]) return;
+    delete this.hiddenAll()[site];
+    this.saveHidden();
+    wc.reload(); // o CSS já aplicado só sai recarregando
+    this.push();
+  }
+
   /** CSS como estilo de usuário; JS num mundo isolado próprio (DOM sim; página e Apollo não). */
   private applyCustomizations(wc: WebContents): void {
-    if (wc.isDestroyed() || !this.isModuleOn('customizations')) return;
+    if (wc.isDestroyed()) return;
+    // Elementos escondidos pelo usuário (valem mesmo com as personalizações desligadas).
+    const hidden = this.hiddenSelectors(wc.mainFrame.url);
+    if (hidden.length) void wc.insertCSS(hideCss(hidden), { cssOrigin: 'user' }).catch(() => {});
+    if (!this.isModuleOn('customizations')) return;
     for (const c of customizationsFor(this.store.listCustomizations(), wc.mainFrame.url)) {
       if (c.css.trim()) void wc.insertCSS(c.css, { cssOrigin: 'user' }).catch(() => {});
       if (c.js.trim()) {
@@ -2872,6 +2915,7 @@ export class Browser {
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
       hasWallet: Boolean(this.vaultProvider?.vault()?.cards.length || this.vaultProvider?.vault()?.identities.length),
       darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
+      hiddenCount: this.hiddenSelectors(wc.getURL()).length,
       tab: tabId !== null && tabId === this.activeTab()?.id,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
@@ -2923,6 +2967,8 @@ export class Browser {
       case 'ai-selection': this.ai.attachSelection(a.text, wc.getURL()); break;
       case 'capture': void this.ai.startCapture(); break;
       case 'speak': void this.startSpeech(a.text); break;
+      case 'pick-element': wc.send('apollo:pick-element', { x: params.x, y: params.y }); break;
+      case 'unhide-elements': this.unhideElements(wc); break;
     }
   }
 
@@ -3239,6 +3285,8 @@ export class Browser {
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
       case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
+      case 'page:pick-element': this.withActiveView((wc) => { wc.focus(); wc.send('apollo:pick-element', null); }); break;
+      case 'page:unhide-elements': this.withActiveView((wc) => this.unhideElements(wc)); break;
       case 'video:volume': this.withActiveView((wc) => wc.send('apollo:video-control', { gain: cmd.gain })); break;
       case 'tab:close-right': this.closeOtherTabs(cmd.tabId, true); break;
       case 'tab:menu': this.showTabMenu(cmd.tabId, cmd.x, cmd.y); break;
@@ -4189,6 +4237,7 @@ export class Browser {
       proxyTest: this.proxyTestState,
       // Com o cofre bloqueado, o relatório (nomes e usuários dos logins) some da tela.
       passwordHealth: this.vaultProvider?.status() === 'unlocked' ? this.passwordHealth : null,
+      hiddenElements: siteOf(active?.url) ? this.hiddenSelectors(active!.url).length : null,
       readingList: this.store.listReading(ws.id),
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),

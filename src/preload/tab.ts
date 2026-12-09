@@ -2,6 +2,7 @@
 // nada a ela: só pede ao processo principal os filtros cosméticos e scriptlets.
 import { ipcRenderer, webFrame } from 'electron';
 import { installPipButton } from './pip-button';
+import { installElementPicker } from './element-picker';
 import { DOMMonitor } from '@ghostery/adblocker-content';
 import { fillLogin, fillNewPassword } from './fill';
 import { fillCard, fillIdentity, type CardData, type IdentityData } from './wallet-fill';
@@ -50,6 +51,7 @@ if (window === window.top && /^https?:/.test(location.href)) {
 }
 
 installPipButton();
+installElementPicker();
 
 // Atalhos que a página recebe primeiro (Ctrl+R, Ctrl+F, Ctrl+K…): se ela não usou a tecla,
 // o Apollo age. Ouvimos depois dela (bolha no window) e só teclas de verdade (isTrusted):

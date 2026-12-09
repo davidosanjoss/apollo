@@ -134,6 +134,11 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     for (const r of VIDEO_RATES) a(`video-rate-${r}`, `Velocidade do vídeo: ${rateLabel(r)}`, cmd({ type: 'video:rate', rate: r }));
     for (const g of VIDEO_GAINS) a(`video-volume-${g}`, `Volume do vídeo: ${gainLabel(g)}`, cmd({ type: 'video:volume', gain: g }), g > 1 ? 'reforço' : '');
   }
+  // Esconder o que incomoda na página (só em sites).
+  if (typeof s.hiddenElements === 'number') {
+    a('pick-element', 'Esconder um elemento da página…', cmd({ type: 'page:pick-element' }));
+    if (s.hiddenElements > 0) a('unhide-elements', `Mostrar de novo os elementos escondidos (${s.hiddenElements})`, cmd({ type: 'page:unhide-elements' }));
+  }
   const dups = duplicateTabIds(s.tabs, s.activeTabId).length;
   if (dups) a('close-duplicates', `Fechar abas duplicadas (${dups})`, cmd({ type: 'tabs:close-duplicates' }));
   if (active && !active.url.startsWith('apollo:')) {

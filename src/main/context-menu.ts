@@ -26,6 +26,8 @@ export interface ContextState {
   hasWallet?: boolean;
   /** Modo escuro forçado no site da página (null = não é um site: página interna). */
   darkOn?: boolean | null;
+  /** Elementos escondidos pelo usuário no site da página. */
+  hiddenCount?: number;
   /** Clique na aba ativa (não num painel): dá para perguntar à IA e capturar. */
   tab?: boolean;
 }
@@ -51,6 +53,8 @@ export type ContextAction =
   | { kind: 'ai-page' }
   | { kind: 'ai-selection'; text: string }
   | { kind: 'capture' }
+  | { kind: 'pick-element' }
+  | { kind: 'unhide-elements' }
   | { kind: 'speak'; text: string | null };
 
 export type ContextItem =
@@ -160,6 +164,13 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
     ]);
   }
 
+  // Esconder o que incomoda (qualquer lugar da página de um site, na aba).
+  if (s.tab && typeof s.darkOn === 'boolean') {
+    groups.push([
+      item('Esconder um elemento…', { kind: 'pick-element' }),
+      ...(s.hiddenCount ? [item(`Mostrar de novo os elementos escondidos (${s.hiddenCount})`, { kind: 'unhide-elements' })] : []),
+    ]);
+  }
   groups.push([item('Inspecionar', { kind: 'inspect' })]);
   return groups.flatMap((g, i) => (i ? [{ type: 'separator' } as ContextItem, ...g] : g));
 }

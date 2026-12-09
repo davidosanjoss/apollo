@@ -414,6 +414,8 @@ export interface UiState {
   /** Resultado do "Testar" do proxy (diálogo do workspace). */
   proxyTest: ProxyTestInfo | null;
   passwordHealth: PasswordHealthReport | null;
+  /** Elementos escondidos no site da aba ativa (null = não é um site). */
+  hiddenElements: number | null;
   /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
   readingList: ReadingItem[];
   /** A página da aba ativa está na lista "Ler depois". */
@@ -790,6 +792,9 @@ export type UiCommand =
   | { type: 'video:volume'; gain: number }
   /** Confere as senhas do cofre (fracas, repetidas; vazadas se `online`). */
   | { type: 'vault:health'; online: boolean }
+  /** Seletor de elementos na aba ativa (clicar esconde) / mostrar de novo os escondidos do site. */
+  | { type: 'page:pick-element' }
+  | { type: 'page:unhide-elements' }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */

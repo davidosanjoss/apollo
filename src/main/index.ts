@@ -294,6 +294,11 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
     b.pipFromPage(event.sender);
   });
+  // Seletor de elementos: o que o usuário escolheu esconder (só do frame principal de uma aba).
+  ipcMain.on('apollo:element-picked', (event, selector: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    b.hideElement(event.sender, selector);
+  });
   ipcMain.on('apollo:notification-click', (event) => {
     if (event.senderFrame === event.sender.mainFrame) b.showFromNotification(event.sender);
   });
