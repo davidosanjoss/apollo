@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, components, ipcMain, Menu, nativeTheme, net, powerMonitor, safeStorage, screen, session, shell } from 'electron';
 import { customPalette, parseAppearance, themeSource } from '../shared/appearance';
-import { randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openDatabase } from './db';
@@ -107,6 +107,8 @@ app.on('web-contents-created', (_e, wc) => {
  * Sem chaveiro de verdade (basic_text no Linux), devolve null: nada sensível é salvo.
  */
 async function systemSecretBox(): Promise<SecretBox | null> {
+  // Testes de integração isolados do computador (tests/e2e/global-setup.ts): sem tocar no chaveiro.
+  if (process.env.APOLLO_TEST_SECRET_BOX) return testSecretBox();
   if (!(await safeStorage.isAsyncEncryptionAvailable())) return null;
   if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) {
     console.warn('[apollo] sem chaveiro do sistema: cookies de sessão e Bitwarden não serão lembrados entre reinícios');
@@ -115,6 +117,24 @@ async function systemSecretBox(): Promise<SecretBox | null> {
   return {
     encrypt: (s) => safeStorage.encryptStringAsync(s),
     decrypt: async (b) => (await safeStorage.decryptStringAsync(b)).result,
+  };
+}
+
+/** Só testes: cifra com chave fixa (nada real passa por aqui). */
+function testSecretBox(): SecretBox {
+  const key = createHash('sha256').update('apollo-testes').digest();
+  return {
+    encrypt: async (s) => {
+      const iv = randomBytes(12);
+      const c = createCipheriv('aes-256-gcm', key, iv);
+      const body = Buffer.concat([c.update(s, 'utf8'), c.final()]);
+      return Buffer.concat([iv, c.getAuthTag(), body]);
+    },
+    decrypt: async (b) => {
+      const d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12));
+      d.setAuthTag(b.subarray(12, 28));
+      return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+    },
   };
 }
 

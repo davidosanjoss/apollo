@@ -563,7 +563,8 @@ process.once('exit', () => { for (const p of running) p.kill('SIGKILL'); });
 /** Chama o Apollo de novo (como um link clicado em outro programa): a cópia nova entrega o link e sai. */
 export function launchSecond(userData: string, args: string[]): Promise<number | null> {
   const headless = process.platform === 'linux' && !process.env.APOLLO_E2E_SHOW ? ['--ozone-platform=headless'] : [];
-  const p = spawn(electronBin, [ROOT, ...headless, ...args], { env: { ...process.env, APOLLO_USER_DATA: userData, APOLLO_SUGGEST_API: '' }, stdio: 'ignore' });
+  const mute = process.env.APOLLO_E2E_SOUND ? [] : ['--disable-audio-output'];
+  const p = spawn(electronBin, [ROOT, ...headless, ...mute, ...args], { env: { ...process.env, APOLLO_USER_DATA: userData, APOLLO_SUGGEST_API: '' }, stdio: 'ignore' });
   return new Promise((resolve) => p.once('exit', resolve));
 }
 
@@ -602,7 +603,10 @@ export class Apollo {
       ? ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000'] : [];
     const inspectPort = env.APOLLO_TEST_HOOKS ? await freePort() : null;
     const inspect = inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : [];
-    const proc = spawn(electronBin, [...inspect, ROOT, '--remote-debugging-port=0', ...headless, ...args], {
+    // Sem som nos alto-falantes/fone (a página "toca", o Apollo vê o som, ninguém ouve).
+    // APOLLO_E2E_SOUND=1 deixa o som sair.
+    const mute = process.env.APOLLO_E2E_SOUND ? [] : ['--disable-audio-output'];
+    const proc = spawn(electronBin, [...inspect, ROOT, '--remote-debugging-port=0', ...headless, ...mute, ...args], {
       // APOLLO_SUGGEST_API vazio: os testes nunca pedem sugestões ao Google de verdade.
       // Assistentes do painel de IA: página em branco no lugar dos sites reais (sem internet).
       env: { ...process.env, APOLLO_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0', APOLLO_SUGGEST_API: '',

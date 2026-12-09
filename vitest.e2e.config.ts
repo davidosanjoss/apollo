@@ -14,6 +14,7 @@ const workers = Number(process.env.APOLLO_E2E_WORKERS)
 export default defineConfig({
   test: {
     include: ['tests/e2e/**/*.test.ts'],
+    globalSetup: ['tests/e2e/global-setup.ts'],
     environment: 'node',
     testTimeout: 30_000,
     hookTimeout: 60_000,
