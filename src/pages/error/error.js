@@ -19,6 +19,27 @@ if (params.get('kind') === 'focus') {
   const back = document.getElementById('retry');
   back.textContent = 'Voltar';
   back.onclick = () => { if (history.length > 1) history.back(); else location.href = 'apollo://home/'; };
+} else if (params.get('kind') === 'danger') {
+  // Site de golpe ou vírus (listas públicas). "Continuar" abre o site (o Apollo libera esse site
+  // só nesta aba, e só porque o aviso está aberto).
+  const phishing = params.get('threat') === 'phishing';
+  document.body.classList.add('danger');
+  icon('M12 3l9 16H3zM12 10v4M12 17h.01');
+  document.querySelector('h1').textContent = phishing ? 'Este site pode ser um golpe' : 'Este site pode ter vírus';
+  document.getElementById('detail').textContent = phishing
+    ? 'Ele aparece numa lista pública de sites de golpe (phishing): páginas que imitam bancos, lojas ou logins para roubar senhas, '
+      + 'cartões e códigos. Não digite nada nele.'
+    : 'Ele aparece numa lista pública de sites que espalham vírus e programas maliciosos. Abrir ou baixar algo dele pode '
+      + 'danificar o computador ou roubar seus dados.';
+  document.getElementById('detail').classList.add('text');
+  const back = document.getElementById('retry');
+  back.textContent = 'Voltar para um lugar seguro';
+  back.onclick = () => { if (history.length > 1) history.back(); else location.href = 'apollo://home/'; };
+  const go = document.getElementById('continue');
+  go.textContent = 'Entendo o risco, continuar';
+  go.hidden = false;
+  // O Apollo intercepta este endereço e abre o site (só com este aviso aberto).
+  go.onclick = () => { if (/^https?:\/\//i.test(url)) location.href = `apollo://error/continue?${new URLSearchParams({ url })}`; };
 } else if (params.get('kind') === 'https') {
   // Só HTTPS: o site não tem versão segura. "Continuar" abre o http:// (o Apollo libera esse
   // endereço só nesta aba, e só porque o aviso está aberto).

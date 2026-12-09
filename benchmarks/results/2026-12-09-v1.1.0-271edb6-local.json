@@ -1,0 +1,221 @@
+{
+  "version": "1.1.0",
+  "commit": "271edb6-local",
+  "date": "2026-12-09T13:46:31.617Z",
+  "electron": "45.2.1+wvcus",
+  "runs": 5,
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11400F @ 2.60GHz",
+    "cores": 12,
+    "memGb": 31,
+    "os": "linux 7.3.6-1-cachyos",
+    "arch": "x64",
+    "id": "1ba719202178"
+  },
+  "metrics": {
+    "startup": {
+      "label": "Abrir o Apollo (perfil novo)",
+      "unit": "ms",
+      "samples": [
+        511.8,
+        509.5,
+        515.2,
+        491.3,
+        481.5
+      ],
+      "median": 509.5,
+      "min": 481.5,
+      "max": 515.2,
+      "better": "lower",
+      "noise": 150
+    },
+    "idle_memory": {
+      "label": "Memória parado, logo depois de abrir",
+      "unit": "MB",
+      "samples": [
+        683.8,
+        685.9,
+        684.7,
+        681,
+        680.5
+      ],
+      "median": 683.8,
+      "min": 680.5,
+      "max": 685.9,
+      "better": "lower",
+      "noise": 15
+    },
+    "reopen": {
+      "label": "Reabrir com 5 abas salvas",
+      "unit": "ms",
+      "samples": [
+        499.4,
+        512.1,
+        506.1,
+        498.3,
+        505.9
+      ],
+      "median": 505.9,
+      "min": 498.3,
+      "max": 512.1,
+      "better": "lower",
+      "noise": 150
+    },
+    "page_load": {
+      "label": "Carregar página pesada (até o load)",
+      "unit": "ms",
+      "samples": [
+        103,
+        76.7,
+        82.6,
+        46.1,
+        88.7,
+        73.9,
+        81.2,
+        80.3,
+        75.9,
+        77.5
+      ],
+      "median": 78.9,
+      "min": 46.1,
+      "max": 103,
+      "better": "lower",
+      "noise": 40
+    },
+    "page_dcl": {
+      "label": "Carregar página pesada (DOM pronto)",
+      "unit": "ms",
+      "samples": [
+        53.2,
+        32.5,
+        78.5,
+        35.6,
+        31,
+        32.7,
+        37.4,
+        37.2,
+        33.5,
+        33
+      ],
+      "median": 34.5,
+      "min": 31,
+      "max": 78.5,
+      "better": "lower",
+      "noise": 30
+    },
+    "page_js": {
+      "label": "JavaScript na página (laço fixo)",
+      "unit": "ms",
+      "samples": [
+        12.4,
+        12,
+        12.8,
+        12.3,
+        12.3
+      ],
+      "median": 12.3,
+      "min": 12,
+      "max": 12.8,
+      "better": "lower",
+      "noise": 5
+    },
+    "page_canvas": {
+      "label": "Canvas na página (desenhar e ler 60×)",
+      "unit": "ms",
+      "samples": [
+        171.4,
+        131.4,
+        158.3,
+        126.5,
+        129.9
+      ],
+      "median": 131.4,
+      "min": 126.5,
+      "max": 171.4,
+      "better": "lower",
+      "noise": 10
+    },
+    "new_tab": {
+      "label": "Abrir nova aba",
+      "unit": "ms",
+      "samples": [
+        3.2,
+        2.5,
+        2.7,
+        2.6,
+        2.6,
+        2.7,
+        2.8,
+        2.7,
+        2.8,
+        2.5
+      ],
+      "median": 2.7,
+      "min": 2.5,
+      "max": 3.2,
+      "better": "lower",
+      "noise": 10
+    },
+    "tab_switch": {
+      "label": "Trocar de aba",
+      "unit": "ms",
+      "samples": [
+        3.7,
+        3.3,
+        2.8,
+        2.8,
+        2.8,
+        3.1,
+        2.6,
+        2.8,
+        2.7,
+        3.5,
+        2.8,
+        2.8,
+        2.3,
+        2.8,
+        2.7,
+        2.5,
+        2.8,
+        2.6,
+        2.9,
+        3.9
+      ],
+      "median": 2.8,
+      "min": 2.3,
+      "max": 3.9,
+      "better": "lower",
+      "noise": 10
+    },
+    "dialog_open": {
+      "label": "Abrir uma janela (workspace) sobre a página",
+      "unit": "ms",
+      "samples": [
+        23.9,
+        14.4,
+        12.9,
+        12.1,
+        11.6
+      ],
+      "median": 12.9,
+      "min": 11.6,
+      "max": 23.9,
+      "better": "lower",
+      "noise": 25
+    },
+    "memory_10_tabs": {
+      "label": "Memória com 10 abas pesadas abertas",
+      "unit": "MB",
+      "samples": [
+        2422.7,
+        2421.8,
+        2420.4
+      ],
+      "median": 2421.8,
+      "min": 2420.4,
+      "max": 2422.7,
+      "better": "lower",
+      "noise": 40
+    }
+  }
+}

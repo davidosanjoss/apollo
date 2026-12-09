@@ -24,19 +24,20 @@ O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `m
 
 ## Lançar uma versão estável
 
-1. Na `dev`, atualizar `CHANGELOG.md` (mover "Não lançado" para a nova versão) e a versão:
+1. Na `dev`, medir o desempenho com `npm run bench` (ver `benchmarks/README.md`): commitar o resultado novo de `benchmarks/results/` e colar a tabela de `benchmarks/latest.md` na seção da versão do CHANGELOG, em `### Desempenho`. Se alguma medida piorou mais de 10%, investigar antes de lançar.
+2. Na `dev`, atualizar `CHANGELOG.md` (mover "Não lançado" para a nova versão) e a versão:
    ```bash
    npm version 0.2.0 --no-git-tag-version
    git commit -am "chore: release v0.2.0"
    ```
-2. Abrir PR `dev → main` e fazer o merge depois que o CI passar: `gh pr merge <n> --merge --admin` (o `--admin` dispensa só a aprovação do mantenedor, que é você; o CI continua obrigatório).
-3. Criar a tag **na main**:
+3. Abrir PR `dev → main` e fazer o merge depois que o CI passar: `gh pr merge <n> --merge --admin` (o `--admin` dispensa só a aprovação do mantenedor, que é você; o CI continua obrigatório).
+4. Criar a tag **na main**:
    ```bash
    git checkout main && git pull
    git tag v0.2.0 && git push origin v0.2.0
    ```
-4. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux, Windows e macOS, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe`, zip, `.dmg` e zip do Mac (arm64 e x64), sobe tudo como **rascunho** nas Releases deste repositório e só publica quando Linux, Windows e macOS terminaram, com as notas do CHANGELOG.
-5. Sincronizar: `git checkout dev && git merge main`.
+5. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux, Windows e macOS, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe`, zip, `.dmg` e zip do Mac (arm64 e x64), sobe tudo como **rascunho** nas Releases deste repositório e só publica quando Linux, Windows e macOS terminaram, com as notas do CHANGELOG.
+6. Sincronizar: `git checkout dev && git merge main`.
 
 ## Atualização automática
 

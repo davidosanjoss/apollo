@@ -12,6 +12,7 @@ import { Blocker, blockerModule } from './privacy/blocker';
 import { parseFeatures } from './privacy/cosmetics';
 import { thirdPartyCookiesModule, urlCleaningModule } from './privacy/modules';
 import { httpsOnlyModule } from './privacy/https-only';
+import { loadThreatLists, safeBrowsingModule, scheduleThreatUpdates } from './privacy/safe-browsing';
 import { DEFAULT_TOGGLES } from './privacy/rules';
 import { loadEngines, scheduleFilterUpdates } from './privacy/filters';
 import { registerApolloScheme, serveApolloScheme, UI_URL } from './protocol';
@@ -23,6 +24,7 @@ import { RELEASES_API, UpdateCheck } from './update-check';
 import { SyncService } from './sync/service';
 import { cleanUserAgent, setNativeUserAgent } from './user-agent';
 import { isDefaultBrowser, launchCommand, makeDefaultLinux, retargetDesktopEntry, urlFromArgv } from './default-browser';
+import { appIdFromArgv, installShortcut } from './web-apps';
 import { AUR_DESKTOP_FILE, packageType } from './package-type';
 import { clientHintsModule } from './client-hints';
 import { runDiagnose } from './diagnose';
@@ -168,6 +170,8 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
         browser.onFocusBlocked(ctx, d.url);
         return { cancel: true };
       } },
+      // Sites de golpe e vírus: aviso no lugar da página (antes de qualquer pedido ao site).
+      safeBrowsingModule(() => (browser?.isModuleOn('safeBrowsing') ? browser.safeBrowsing : null), (ctx, url, threat) => browser?.onDangerBlocked(ctx, url, threat)),
       // Primeiro: a limpeza de links e o bloqueio valem para o endereço https.
       httpsOnlyModule((tab, url, any) => browser?.httpsUpgrades.decide(tab, url, any) ?? null, togglesFor, (ctx, url) => browser?.onHttpsWarn(ctx, url), Boolean(process.env.APOLLO_TEST_HTTPS_ANY_PORT)),
       urlCleaningModule(togglesFor),
@@ -182,12 +186,27 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   );
   browser = new Browser(win, store, pipeline, box);
   const b = browser;
+  b.safeBrowsing.setLists(loadThreatLists(app.getPath('userData')));
+  scheduleThreatUpdates(app.getPath('userData'), (lists) => b.safeBrowsing.setLists(lists));
   b.checkFocus();
   // Script do KWin (vídeo flutuante por cima) não fica para trás quando o Apollo fecha.
   app.on('will-quit', () => { void b.pipKeeper.unload(); });
 
+  // Fechar a janela do navegador com aplicativos abertos só a esconde (como no Chrome com os
+  // apps instalados); a última janela de aplicativo a fechar encerra o Apollo.
+  let quitting = false;
+  app.on('before-quit', () => { quitting = true; });
+  win.on('close', (event) => {
+    if (!quitting && b.appWindows.count > 0) {
+      event.preventDefault();
+      win.hide();
+      return;
+    }
+  });
   // Antes de a janela (e as abas) sumirem: grava histórico e posição.
   win.on('close', () => {
+    if (!quitting && b.appWindows.count > 0) return;
+    b.minis.closeAll(win);
     b.flushHistory();
     const { x, y, width, height } = win.getNormalBounds();
     store.setKv('window', JSON.stringify({ x, y, width, height, maximized: win.isMaximized() }));
@@ -289,13 +308,35 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
     b.pipFromPage(event.sender);
   });
+  // Shift+Alt+clique num link: prévia (só do frame principal de uma aba ou painel).
+  ipcMain.on('apollo:link-preview', (event, url: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    const ws = b.workspaceOfPage(event.sender);
+    if (typeof url === 'string' && url.length < 8192 && /^https?:/i.test(url) && ws) b.openPreview(url, ws);
+  });
+  // Seletor de elementos: o que o usuário escolheu esconder (só do frame principal de uma aba).
+  ipcMain.on('apollo:element-picked', (event, selector: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    b.hideElement(event.sender, selector);
+  });
   ipcMain.on('apollo:notification-click', (event) => {
     if (event.senderFrame === event.sender.mainFrame) b.showFromNotification(event.sender);
   });
 
+  // Aberto pelo atalho de um aplicativo (--app=<id>): só a janela dele; a do navegador fica
+  // escondida até alguém abrir o Apollo.
+  const startApp = appIdFromArgv(process.argv);
+  const startsHidden = Boolean(startApp && b.apps().some((a) => a.id === startApp));
   win.once('ready-to-show', () => {
     if (state.maximized) win.maximize();
-    win.show();
+    if (!startsHidden) win.show();
+  });
+  if (startsHidden) win.webContents.once('did-finish-load', () => { if (!b.openApp(startApp!)) win.show(); });
+  b.appShortcut = (a) => installShortcut(a, {
+    exec: launchCommand({ appImage: process.env.APPIMAGE, execPath: process.execPath, packaged: app.isPackaged, appPath: app.getAppPath() }),
+    execPath: process.execPath,
+    appIcon: path.join(app.getAppPath(), 'assets', 'icon.png'),
+    writeShortcut: (file, opts) => shell.writeShortcutLink(file, 'create', opts),
   });
   win.webContents.on('did-finish-load', () => b.start());
   win.loadURL(UI_URL);
@@ -333,7 +374,7 @@ app.whenReady().then(async () => {
   const box = await systemSecretBox();
   const { win, browser } = createWindow(store, box);
   // Só nos testes de integração (com o inspetor do Node ligado pelo harness).
-  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, clipboard: () => clipboard.readText(), setClipboard: (t: string) => clipboard.writeText(t) } });
+  if (process.env.APOLLO_TEST_HOOKS) Object.assign(globalThis, { __apolloTest: { browser, metrics: () => app.getAppMetrics(), clipboard: () => clipboard.readText(), setClipboard: (t: string) => clipboard.writeText(t) } });
 
   // Bitwarden: requisições pela rede do Chromium (respeita o DNS seguro/Zero Trust).
   const vault = new VaultService(
@@ -522,7 +563,10 @@ app.whenReady().then(async () => {
 
   // Outra chamada do Apollo (clicar num link em outro app, com o Apollo já aberto).
   app.on('second-instance', (_e, argv) => {
+    const appId = appIdFromArgv(argv);
+    if (appId && browser.openApp(appId)) return;
     const url = urlFromArgv(argv);
+    if (!win.isVisible()) win.show();
     if (url) return browser.openExternalUrl(url);
     if (win.isMinimized()) win.restore();
     win.focus();

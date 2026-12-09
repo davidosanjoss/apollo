@@ -1,5 +1,7 @@
 // Paleta de comandos: busca tolerante e montagem dos itens (puro, testável).
 import type { UiCommand, UiState } from '../shared/types';
+import { duplicateTabIds } from '../shared/duplicates';
+import { VIDEO_GAINS, VIDEO_RATES, gainLabel, rateLabel } from '../shared/video';
 
 export type PaletteAction =
   | { kind: 'command'; command: UiCommand }
@@ -73,6 +75,15 @@ export function readableUrl(url: string): string {
   return u;
 }
 
+/** Próxima aba para a tela dividida: a vizinha mais próxima da ativa que ainda não está nela. */
+export function splitCandidate(s: Pick<UiState, 'tabs'>, activeId: string, taken: string[]): string | null {
+  const i = s.tabs.findIndex((t) => t.id === activeId);
+  const free = (t: { id: string }) => t.id !== activeId && !taken.includes(t.id);
+  // Primeiro a anterior (como sempre foi), depois as seguintes, depois as de antes.
+  const order = [s.tabs[i - 1], ...s.tabs.slice(i + 1), ...s.tabs.slice(0, Math.max(0, i - 1)).reverse()];
+  return order.find((t) => t && free(t))?.id ?? null;
+}
+
 export function buildItems({ state: s, query, openUrl }: PaletteContext): PaletteItem[] {
   const active = s.tabs.find((t) => t.id === s.activeTabId) ?? null;
   const wsName = new Map(s.workspaces.map((w) => [w.id, w.name]));
@@ -122,7 +133,27 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('group', 'Adicionar esta aba a um novo grupo', cmd({ type: 'group:create', tabId: active.id }));
     a('close', 'Fechar esta aba', cmd({ type: 'tab:close', tabId: active.id }), 'Ctrl+W');
     a('hibernate-others', 'Hibernar as outras abas', cmd({ type: 'tab:hibernate-others', tabId: active.id }));
+    if (!active.url.startsWith('apollo:')) a('mini', 'Abrir esta aba em mini janela (sempre por cima)', cmd({ type: 'tab:mini', tabId: active.id }));
+    a('mute', active.muted ? 'Reativar o som desta aba' : 'Silenciar esta aba', cmd({ type: 'tab:mute', tabId: active.id, muted: !active.muted }), 'Ctrl+M');
   }
+  // Som de todas as abas (todos os workspaces); só aparece quando há o que silenciar ou reativar.
+  if (s.tabs.some((t) => t.audible && !t.muted)) a('mute-all', 'Silenciar todas as abas', cmd({ type: 'tabs:mute-all', muted: true }));
+  if (s.tabs.some((t) => t.muted)) a('unmute-all', 'Reativar o som de todas as abas', cmd({ type: 'tabs:mute-all', muted: false }));
+  // Vídeo na aba (também com ele flutuando): velocidade e volume, como nos controles sobre o vídeo.
+  if (s.pip.available) {
+    for (const r of VIDEO_RATES) a(`video-rate-${r}`, `Velocidade do vídeo: ${rateLabel(r)}`, cmd({ type: 'video:rate', rate: r }));
+    for (const g of VIDEO_GAINS) a(`video-volume-${g}`, `Volume do vídeo: ${gainLabel(g)}`, cmd({ type: 'video:volume', gain: g }), g > 1 ? 'reforço' : '');
+  }
+  // Sites como aplicativo: instalar o da aba; abrir os instalados.
+  if (active && /^https?:/i.test(active.url)) a('install-app', 'Instalar este site como aplicativo', cmd({ type: 'app:install', tabId: active.id }));
+  for (const w of s.webApps ?? []) a(`app-${w.id}`, `Aplicativo: ${w.name}`, cmd({ type: 'app:open', appId: w.id }), readableUrl(w.url));
+  // Esconder o que incomoda na página (só em sites).
+  if (typeof s.hiddenElements === 'number') {
+    a('pick-element', 'Esconder um elemento da página…', cmd({ type: 'page:pick-element' }));
+    if (s.hiddenElements > 0) a('unhide-elements', `Mostrar de novo os elementos escondidos (${s.hiddenElements})`, cmd({ type: 'page:unhide-elements' }));
+  }
+  const dups = duplicateTabIds(s.tabs, s.activeTabId).length;
+  if (dups) a('close-duplicates', `Fechar abas duplicadas (${dups})`, cmd({ type: 'tabs:close-duplicates' }));
   if (active && !active.url.startsWith('apollo:')) {
     a('bookmark', s.activeBookmarkId ? 'Editar o favorito desta página' : 'Adicionar esta página aos favoritos',
       { kind: 'ui', action: 'bookmark' }, 'Ctrl+D');
@@ -153,13 +184,24 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
   if (s.darkSite) a('dark', s.darkSite.on ? `Desligar o modo escuro em ${s.darkSite.site}` : `Modo escuro em ${s.darkSite.site}`, cmd({ type: 'dark:toggle' }));
   a('reading-list', 'Lista "Ler depois"', { kind: 'ui', action: 'reading' });
   a('fullscreen', s.fullscreen === 'window' ? 'Sair da tela cheia' : 'Tela cheia', cmd({ type: 'view:fullscreen' }), 'F11');
-  if (active && s.split && (s.split.a === active.id || s.split.b === active.id)) {
-    a('split-swap', 'Tela dividida: trocar os lados', cmd({ type: 'split:swap' }));
+  const sp = active && s.split?.tabs.includes(active.id) ? s.split : null;
+  if (active && sp) {
+    a('split-swap', sp.tabs.length === 2 ? 'Tela dividida: trocar os lados' : 'Tela dividida: inverter a ordem', cmd({ type: 'split:swap' }));
+    if (sp.tabs.length >= 3) {
+      a('split-layout', sp.layout === 'grid' ? 'Tela dividida: organizar em colunas' : 'Tela dividida: organizar em grade',
+        cmd({ type: 'split:layout', layout: sp.layout === 'grid' ? 'columns' : 'grid' }));
+    }
+    // Mais uma aba (até 4), sem repetir as que já estão.
+    if (sp.tabs.length < 4) {
+      for (const t of s.tabs.filter((x) => !sp.tabs.includes(x.id))) {
+        a(`split-add-${t.id}`, `Tela dividida: adicionar "${t.title || readableUrl(t.url)}"`, cmd({ type: 'split:open', tabId: t.id }));
+      }
+    }
+    a('split-remove', 'Tirar esta aba da tela dividida', cmd({ type: 'split:remove', tabId: active.id }));
     a('split-close', 'Sair da tela dividida', cmd({ type: 'split:close' }));
   } else if (active && s.tabs.length > 1) {
     // Com a aba vizinha (a anterior; se for a primeira, a seguinte).
-    const i = s.tabs.findIndex((t) => t.id === active.id);
-    const other = s.tabs[i > 0 ? i - 1 : 1];
+    const other = s.tabs.find((t) => t.id === splitCandidate(s, active.id, []))!;
     a('split-open', `Dividir a tela com "${other.title || readableUrl(other.url)}"`, cmd({ type: 'split:open', tabId: other.id }));
   }
   if (s.reader?.available) a('reader', s.reader.active ? 'Sair do modo leitura' : 'Modo leitura', cmd({ type: 'reader:toggle' }), 'F9');

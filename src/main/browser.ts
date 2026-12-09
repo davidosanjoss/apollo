@@ -1,7 +1,7 @@
 import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, nativeTheme, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, nativeImage, nativeTheme, net, screen, WebContentsView, session, webContents, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
 import type { Bookmark, SavedTab, Store, Tab, TabGroup, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
@@ -14,6 +14,9 @@ import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggest
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
 import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
+import { DANGER_CONTINUE_PREFIX, SafeBrowsing, dangerWarningUrl, type Threat } from './privacy/safe-browsing';
+import { checkPasswords, type HealthEntry } from './vault/health';
+import { LinkPreview } from './link-preview';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
@@ -44,7 +47,7 @@ import { permissionsSheet, privacySheet } from './site-sheets';
 import type { MenuModelItem } from './menu-model';
 import { securePage, vaultMenu, walletMenu } from './vault/menu';
 import { MODULES, parseModules } from './modules';
-import { customizationsFor } from './customizations';
+import { customizationsFor, hideCss, validHideSelector } from './customizations';
 import { parseSpellcheck, spellcheckLanguages } from './spellcheck';
 
 /** Mundo isolado das personalizações do usuário: vê o DOM, não vê a página nem o Apollo. */
@@ -100,7 +103,8 @@ import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
 import { applyUserAgent, setGoogleCompat } from './user-agent';
-import { clampRatio, joinSpread, parseSplits, partnerOf, splitBounds, SPLIT_JOIN_MS, type Split } from './split';
+import { onFloatingRects } from './drag-holes';
+import { clampRatio, inSplit, joinSpread, parseSplits, partnersOf, splitBounds, SPLIT_JOIN_MS, SPLIT_MAX, type Split, type SplitLayout } from './split';
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
 import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
@@ -113,10 +117,18 @@ import { buildContextMenu, type ContextAction, type ContextInfo, type ContextIte
 import type { NetworkPipeline } from './network';
 import { PermissionManager, originOf } from './permissions';
 import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
-import type { MemoryReport, PageShot, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
+import type { MemoryReport, PageShot, PasswordHealthReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
-import { FaviconCache } from './favicon-image';
+import { duplicateTabIds } from '../shared/duplicates';
+import { FaviconCache, dataUrlBytes, decodeFavicon } from './favicon-image';
+import { AppWindows } from './app-windows';
+import { MiniWindows } from './mini-window';
+import { BACK_ID, buildMenuModel, type MenuModel } from './app-menu';
+
+/** Id do menu (botão direito, aba, pastas…) no menu por cima da página. */
+const APP_MENU_ID = 'app-menu';
+import { appName, parseApps, removeShortcut, type WebApp } from './web-apps';
 
 
 const MAX_CLOSED_TABS = 25;
@@ -137,6 +149,9 @@ interface ClosedTab {
   history: TabHistory | null;
   groupId: string | null;
 }
+
+/** Folhas que fecham ao clicar fora (cada uma com o seu botão na barra). */
+type SheetKind = 'privacy' | 'permissions' | 'vault';
 
 /**
  * Dono de workspaces, abas e do layout. Cada aba é um WebContentsView do processo
@@ -161,6 +176,8 @@ export class Browser {
   private readonly lastSeen = new Map<string, number>();
   /** Abas tocando áudio/vídeo. */
   private readonly playing = new Set<string>();
+  /** Abas silenciadas (vale enquanto o Apollo está aberto, também depois de hibernar e acordar). */
+  private readonly muted = new Set<string>();
   /** Abas cuja página recusou sair (beforeunload) — não tentar de novo até serem vistas. */
   private readonly unloadBlocked = new Set<string>();
   private hibernationTimer: NodeJS.Timeout | null = null;
@@ -217,6 +234,11 @@ export class Browser {
     private readonly cipher: Cipher | null = null,
   ) {
     this.permissions = new PermissionManager(store, (wc) => this.tabIdOf(wc), () => this.push(), (wc) => (wc ? this.panelIdOf(wc) : null));
+    // Clique fora fecha as folhas da chave, do escudo e das permissões (ver Sheet.closeOnOutsideClick).
+    const watchClicks = (wc: WebContents) => wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') this.outsideClick(wc); });
+    watchClicks(win.webContents);
+    app.on('web-contents-created', (_e, wc) => watchClicks(wc));
+    onFloatingRects((rects) => this.emit({ type: 'drag-holes', rects }));
     this.downloads = new DownloadManager({
       dir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
       ask: () => this.store.getKv('download-ask') === '1',
@@ -511,6 +533,7 @@ export class Browser {
     this.views.set(tab.id, view);
     this.tabByWebContents.set(wc.id, tab.id);
     this.wireTab(tab.id, tab.workspaceId, wc);
+    if (this.muted.has(tab.id)) wc.setAudioMuted(true);
     applyUserAgent(wc, app.userAgentFallback); // antes de carregar: com as client hints
     void this.loadTab(tab, wc);
     return view;
@@ -588,7 +611,7 @@ export class Browser {
 
     // Clique na outra metade da tela dividida: ela vira a ativa (o 'focus' nem sempre chega).
     wc.on('before-mouse-event', (_e, mouse) => {
-      if (mouse.type === 'mouseDown' && this.secondaryTabId === tabId) setImmediate(() => this.activateTab(tabId));
+      if (mouse.type === 'mouseDown' && this.secondaryTabIds.includes(tabId)) setImmediate(() => this.activateTab(tabId));
     });
     wc.on('page-title-updated', (_e, title) => {
       update({ title });
@@ -623,6 +646,14 @@ export class Browser {
       // Cópia offline: a aba continua com o endereço original (recarregar tenta a internet).
       if (this.offline.isCopyUrl(url)) { this.push(); return; }
       this.httpsUpgrades.navigated(tabId, url);
+      this.safeBrowsing.navigated(tabId, url);
+      // Aviso de site perigoso: a navegação cancelada ficou no histórico logo antes; sem ela,
+      // "Voltar" vai para a página de antes (e não de novo para o aviso).
+      if (url.startsWith('apollo://error/?kind=danger')) {
+        const h = wc.navigationHistory;
+        const i = h.getActiveIndex() - 1;
+        if (i >= 0 && h.getEntryAtIndex(i)?.url === new URL(url).searchParams.get('url')) h.removeEntryAtIndex(i);
+      }
       // Página nova: o idioma é descoberto de novo e a tradução anterior não vale mais.
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
@@ -660,15 +691,32 @@ export class Browser {
       update({ url });
       this.visit(workspaceId, url, wc.getTitle());
     });
+    // "Continuar" no aviso de site perigoso: a página de aviso pede apollo://error/continue?url=…
+    // (voltar no histórico nunca passa por aqui), e só vale com o aviso daquele site aberto.
+    wc.on('will-navigate', (e) => {
+      if (!e.isMainFrame || !e.url.startsWith(DANGER_CONTINUE_PREFIX)) return;
+      e.preventDefault();
+      const target = new URL(e.url).searchParams.get('url');
+      if (target && this.safeBrowsing.continueFrom(tabId, wc.getURL(), target)) wc.loadURL(target).catch(() => {});
+    });
     wc.on('did-start-loading', () => { this.loading.add(tabId); this.push(); });
     wc.on('dom-ready', () => this.applyCustomizations(wc));
     wc.on('media-started-playing', () => { this.playing.add(tabId); this.checkVideo(wc, tabId); });
     wc.on('media-paused', () => { this.playing.delete(tabId); });
+    wc.on('audio-state-changed', () => this.push());
     wc.on('did-stop-loading', () => { this.loading.delete(tabId); this.push(); });
 
     // Sem isso, um erro de rede deixa a aba em branco.
     wc.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
+      // Site de golpe ou vírus: aviso no lugar da página (o endereço fica na barra, como no Chrome).
+      const danger = this.dangerCancelled.get(tabId);
+      if (danger) {
+        this.dangerCancelled.delete(tabId);
+        update({ url: danger.url, title: danger.threat === 'phishing' ? 'Site de golpe' : 'Site perigoso' });
+        wc.loadURL(dangerWarningUrl(danger.url, danger.threat)).catch(() => {});
+        return;
+      }
       // Modo foco: o pipeline cancelou a navegação; a aba mostra o aviso (com o endereço do site).
       const focused = this.focusCancelled.get(tabId);
       if (focused) {
@@ -777,6 +825,7 @@ export class Browser {
     this.captureHistory(tabId);
     this.gestures.delete(tabId);
     this.pendingMenus.delete(tabId);
+    if (this.minis.has(tabId)) this.minis.release(tabId);
     const wc = view.webContents;
     const wcId = wc.id;
     const forget = () => {
@@ -785,14 +834,15 @@ export class Browser {
         this.win.contentView.removeChildView(view);
         this.attachedTabId = null;
       }
-      if (this.secondaryTabId === tabId) {
+      if (this.secondaryTabIds.includes(tabId)) {
         this.win.contentView.removeChildView(view);
-        this.secondaryTabId = null;
+        this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== tabId);
       }
       this.tabByWebContents.delete(wcId);
       this.views.delete(tabId);
       this.passkeys.cancelTab(tabId);
       this.httpsUpgrades.forget(tabId);
+      this.safeBrowsing.forget(tabId);
       this.pageLang.delete(tabId);
       this.translations.delete(tabId);
       this.httpsWarn.delete(tabId);
@@ -939,10 +989,36 @@ export class Browser {
     });
   }
 
+  /** Qual folha o clique fora acabou de fechar (o mesmo clique no botão dela não a reabre). */
+  private sheetClosedByClick: { kind: SheetKind; at: number } | null = null;
+  /** O que a folha do site está mostrando. */
+  private siteSheetKind: SheetKind | null = null;
+
+  private outsideClick(target: WebContents): void {
+    const closed: [Sheet | null, SheetKind | null][] = [[this.siteSheetView, this.siteSheetKind], [this.vaultSheetView, 'vault']];
+    for (const [sheet, kind] of closed) {
+      if (!sheet || !kind || !sheet.closeOnOutsideClick(target)) continue;
+      // Só um clique na interface pode ser o do botão da própria folha (na página, não).
+      this.sheetClosedByClick = target === this.win.webContents ? { kind, at: Date.now() } : null;
+    }
+  }
+
+  /**
+   * Botão de uma folha clicado: abre, ou fecha se ela estava aberta (o apertar do mouse já a fechou
+   * e este é o mesmo clique). Clicar no botão de outra folha troca de folha.
+   */
+  private sheetButton(kind: SheetKind, open: () => void): void {
+    const c = this.sheetClosedByClick;
+    this.sheetClosedByClick = null;
+    if (c && c.kind === kind && Date.now() - c.at < 600) return;
+    open();
+  }
+
   /** Escudo: proteção do site, na folha (como a janela da chave). Fica aberta ao virar um interruptor. */
   showPrivacyMenu(x: number, y: number): void {
     const info = this.sitePrivacy(this.activeTab());
     if (!info) { this.siteSheetView?.hide(); return; }
+    this.siteSheetKind = 'privacy';
     this.showSiteSheet(privacySheet(info), () => this.showPrivacyMenu(x, y), x, y);
   }
 
@@ -951,6 +1027,7 @@ export class Browser {
     const tab = this.activeTab();
     const info = tab && this.permissions.siteInfo(tab.workspaceId, tab.url);
     if (!info) { this.siteSheetView?.hide(); return; }
+    this.siteSheetKind = 'permissions';
     this.showSiteSheet(permissionsSheet(info), () => this.showPermissionsMenu(x, y), x, y);
   }
 
@@ -1542,9 +1619,203 @@ export class Browser {
     this.moduleCache = m;
   }
 
+  // ------------------------------------------------------------ mini janela
+
+  private minisInstance: MiniWindows | null = null;
+  get minis(): MiniWindows {
+    this.minisInstance ??= new MiniWindows({
+      onOpened: () => void this.pipKeeper.ensure(this.pipOnTop()),
+      // Fechou pelo X: a aba volta a ser a ativa (se o workspace dela está na tela).
+      onClosed: (tabId) => {
+        if (this.win.isDestroyed()) return;
+        const tab = this.store.getTab(tabId);
+        if (tab && tab.workspaceId === this.activeWorkspaceId) this.activateTab(tabId);
+        else this.push();
+      },
+    });
+    return this.minisInstance;
+  }
+
+  /** Leva a página da aba para uma mini janela; na janela principal fica outra aba ativa. */
+  private toMiniWindow(tabId: string): void {
+    const tab = this.tabInActiveWorkspace(tabId);
+    if (!tab || isHomeUrl(tab.url) || this.minis.has(tabId)) return;
+    if (inSplit(this.splitOf(tab.workspaceId), tabId)) this.removeFromSplit(tabId);
+    const view = this.ensureView(tab);
+    if (this.attachedTabId === tabId) {
+      this.win.contentView.removeChildView(view);
+      this.attachedTabId = null;
+      const tabs = this.store.listTabs(tab.workspaceId).filter((t) => t.id !== tabId && !this.minis.has(t.id));
+      const idx = this.store.listTabs(tab.workspaceId).findIndex((t) => t.id === tabId);
+      const next = tabs[idx] ?? tabs[idx - 1] ?? null;
+      if (next) this.store.setActiveTab(tab.workspaceId, next.id);
+      else this.store.setActiveTab(tab.workspaceId, this.createTab(tab.workspaceId, null, { activate: false }).id);
+    }
+    this.minis.show(tabId, view, tab.title);
+    this.showActive();
+  }
+
+  // ------------------------------------------------------------ sites como aplicativo
+
+  /** Atalho no menu do sistema (o index sabe como chamar o Apollo). null = sem atalho (Mac). */
+  appShortcut: (a: WebApp) => string | null = () => null;
+
+  private appWindowsInstance: AppWindows | null = null;
+  get appWindows(): AppWindows {
+    this.appWindowsInstance ??= new AppWindows({
+      session: (ws) => this.sessionFor(ws),
+      preload: path.join(__dirname, 'tab-preload.js'),
+      openInBrowser: (ws, url) => {
+        if (!this.store.getWorkspace(ws)) return;
+        this.switchWorkspace(ws);
+        this.createTab(ws, url, { activate: true });
+        if (!this.win.isVisible()) this.win.show();
+        this.win.focus();
+      },
+      // Janela principal escondida (o Apollo foi aberto só pelo aplicativo): fecha de vez.
+      onAllClosed: () => { if (!this.win.isDestroyed() && !this.win.isVisible()) this.win.close(); },
+    });
+    return this.appWindowsInstance;
+  }
+
+  apps(): WebApp[] { return parseApps(this.store.getKv('web-apps')); }
+  private saveApps(list: WebApp[]): void { this.store.setKv('web-apps', JSON.stringify(list)); this.push(); }
+
+  /** Abre o aplicativo. false = não existe (o workspace dele também precisa existir). */
+  openApp(id: string): boolean {
+    const a = this.apps().find((x) => x.id === id);
+    if (!a || !this.store.getWorkspace(a.workspaceId)) return false;
+    this.appWindows.show(a);
+    return true;
+  }
+
+  /** Instala o site da aba: nome pelo título, o maior ícone que a página oferece, atalho e janela. */
+  private async installApp(tabId: string): Promise<void> {
+    const tab = this.store.getTab(tabId);
+    if (!tab || !/^https?:/i.test(tab.url)) return;
+    const list = this.apps();
+    const already = list.find((a) => a.workspaceId === tab.workspaceId && siteOf(a.url) === siteOf(tab.url));
+    if (already) { this.openApp(already.id); return; }
+    const a: WebApp = { id: newId().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || `app${Date.now()}`,
+      name: appName(tab.title, tab.url), url: tab.url, workspaceId: tab.workspaceId, icon: null, shortcut: null };
+    a.icon = await this.saveAppIcon(a.id, tabId, tab.favicon);
+    try { a.shortcut = this.appShortcut(a); } catch (err) { console.warn('[apollo] atalho do aplicativo:', (err as Error).message); }
+    this.saveApps([...list, a]);
+    this.openApp(a.id);
+  }
+
+  /** Maior ícone da página (apple-touch-icon, ícones com tamanho, favicon), salvo em PNG 256 px. */
+  private async saveAppIcon(id: string, tabId: string, favicon: string | null): Promise<string | null> {
+    const wc = this.views.get(tabId)?.webContents;
+    let urls: string[] = [];
+    if (wc && !wc.isDestroyed()) {
+      urls = await wc.executeJavaScript(`[...document.querySelectorAll('link[rel~="apple-touch-icon"], link[rel~="icon"]')]
+        .map((l) => ({ href: l.href, size: Math.max(0, ...String(l.sizes?.value || '').split(/\s+/).map((s) => parseInt(s, 10) || 0)) + (l.rel.includes('apple') ? 180 : 0) }))
+        .sort((x, y) => y.size - x.size).map((x) => x.href).slice(0, 4)`, true).catch(() => []) as string[];
+    }
+    if (favicon) urls.push(favicon);
+    const session = this.sessionFor(this.store.getTab(tabId)?.workspaceId ?? this.activeWorkspaceId);
+    for (const url of urls.filter((u) => typeof u === 'string' && /^(https?|data):/i.test(u))) {
+      try {
+        const bytes = url.startsWith('data:') ? dataUrlBytes(url)
+          : Buffer.from(await (await session.fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer());
+        const d = bytes && bytes.length < 2_000_000 ? decodeFavicon(bytes) : null;
+        if (!d) continue;
+        const img = d.kind === 'encoded' ? nativeImage.createFromBuffer(d.data) : nativeImage.createFromBitmap(d.data, { width: d.width, height: d.height });
+        if (img.isEmpty()) continue;
+        const dir = path.join(app.getPath('userData'), 'web-apps');
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, `${id}.png`);
+        fs.writeFileSync(file, img.resize({ width: 256, height: 256, quality: 'best' }).toPNG());
+        return file;
+      } catch { /* tenta o próximo */ }
+    }
+    return null;
+  }
+
+  private removeApp(id: string): void {
+    const list = this.apps();
+    const a = list.find((x) => x.id === id);
+    if (!a) return;
+    this.appWindows.close(id);
+    removeShortcut(a.shortcut, a.icon);
+    this.saveApps(list.filter((x) => x.id !== id));
+  }
+
+  // ------------------------------------------------------------ prévia de link
+
+  private previewInstance: LinkPreview | null = null;
+  get preview(): LinkPreview {
+    this.previewInstance ??= new LinkPreview(this.win, {
+      session: (ws) => this.sessionFor(ws),
+      preload: path.join(__dirname, 'tab-preload.js'),
+      onChange: () => this.push(),
+      openTab: (ws, url) => { this.preview.close(); this.createTab(ws, url, { activate: true }); },
+    });
+    return this.previewInstance;
+  }
+
+  /** Abre a prévia (Shift+Alt+clique ou botão direito no link). */
+  openPreview(url: string, workspaceId: string): void {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    this.focusUi(); // a moldura é um diálogo da interface
+    this.preview.open(url, workspaceId);
+  }
+
+  /** Workspace da página (aba ou painel) que pediu algo. */
+  workspaceOfPage(wc: WebContents): string | null {
+    const tabId = this.tabIdOf(wc);
+    if (tabId) return this.store.getTab(tabId)?.workspaceId ?? null;
+    const panelId = this.panelIdOf(wc);
+    return panelId ? this.store.getPanel(panelId)?.workspaceId ?? null : null;
+  }
+
+  // ------------------------------------------------------------ elementos escondidos
+
+  private hiddenCache: Record<string, string[]> | null = null;
+  private hiddenAll(): Record<string, string[]> {
+    if (!this.hiddenCache) {
+      try { this.hiddenCache = JSON.parse(this.store.getKv('hidden-elements') ?? '{}') as Record<string, string[]>; } catch { this.hiddenCache = {}; }
+    }
+    return this.hiddenCache;
+  }
+  private saveHidden(): void { this.store.setKv('hidden-elements', JSON.stringify(this.hiddenAll())); }
+
+  /** Seletores escondidos pelo usuário no site do endereço. */
+  hiddenSelectors(url: string | null | undefined): string[] {
+    const site = siteOf(url);
+    return site ? this.hiddenAll()[site] ?? [] : [];
+  }
+
+  /** O seletor de elementos escolheu algo: esconde já e guarda para o site (todas as abas e workspaces). */
+  hideElement(wc: WebContents, raw: unknown): void {
+    const selector = validHideSelector(raw);
+    const site = siteOf(wc.getURL());
+    if (!selector || !site) return;
+    const all = this.hiddenAll();
+    const list = all[site] ?? [];
+    if (!list.includes(selector)) all[site] = [...list, selector].slice(-200);
+    this.saveHidden();
+    void wc.insertCSS(hideCss([selector]), { cssOrigin: 'user' }).catch(() => {});
+    this.push();
+  }
+
+  private unhideElements(wc: WebContents): void {
+    const site = siteOf(wc.getURL());
+    if (!site || !this.hiddenAll()[site]) return;
+    delete this.hiddenAll()[site];
+    this.saveHidden();
+    wc.reload(); // o CSS já aplicado só sai recarregando
+    this.push();
+  }
+
   /** CSS como estilo de usuário; JS num mundo isolado próprio (DOM sim; página e Apollo não). */
   private applyCustomizations(wc: WebContents): void {
-    if (wc.isDestroyed() || !this.isModuleOn('customizations')) return;
+    if (wc.isDestroyed()) return;
+    // Elementos escondidos pelo usuário (valem mesmo com as personalizações desligadas).
+    const hidden = this.hiddenSelectors(wc.mainFrame.url);
+    if (hidden.length) void wc.insertCSS(hideCss(hidden), { cssOrigin: 'user' }).catch(() => {});
+    if (!this.isModuleOn('customizations')) return;
     for (const c of customizationsFor(this.store.listCustomizations(), wc.mainFrame.url)) {
       if (c.css.trim()) void wc.insertCSS(c.css, { cssOrigin: 'user' }).catch(() => {});
       if (c.js.trim()) {
@@ -1892,7 +2163,8 @@ export class Browser {
         id: tabId,
         workspaceId: tab.workspaceId,
         alive: true,
-        visible: tabId === this.attachedTabId || tabId === this.secondaryTabId,
+        // Na mini janela a página está à mostra (nunca hiberna).
+        visible: tabId === this.attachedTabId || this.secondaryTabIds.includes(tabId) || this.minis.has(tabId),
         keepAwake: tab.keepAwake,
         playingMedia: this.playing.has(tabId) || wc.isCurrentlyAudible() || wc.isBeingCaptured() || this.pipTabs.has(tabId),
         unloadBlocked: this.unloadBlocked.has(tabId),
@@ -1928,8 +2200,8 @@ export class Browser {
   // ------------------------------------------------------------ tela dividida
 
   private splitsCache: Record<string, Split> | null = null;
-  /** A outra metade (anexada ao lado da aba ativa). */
-  private secondaryTabId: string | null = null;
+  /** As outras partes da tela dividida (anexadas ao lado da aba ativa). */
+  private secondaryTabIds: string[] = [];
 
   private splits(): Record<string, Split> {
     this.splitsCache ??= parseSplits(this.store.getKv('splits'));
@@ -1942,24 +2214,57 @@ export class Browser {
 
   private splitOf(workspaceId: string): Split | undefined {
     const s = this.splits()[workspaceId];
-    // Aba que sumiu (fechada, movida): desfaz.
-    if (s && (this.store.getTab(s.a)?.workspaceId !== workspaceId || this.store.getTab(s.b)?.workspaceId !== workspaceId)) {
-      delete this.splits()[workspaceId];
+    if (!s) return undefined;
+    // Aba que sumiu (fechada, movida): sai da divisão; com uma só, a divisão acaba.
+    const alive = s.tabs.filter((t) => this.store.getTab(t)?.workspaceId === workspaceId);
+    if (alive.length !== s.tabs.length) {
+      if (alive.length < 2) delete this.splits()[workspaceId];
+      else s.tabs = alive;
       this.saveSplits();
-      return undefined;
+      return alive.length < 2 ? undefined : s;
     }
     return s;
   }
 
-  /** Aba ativa e `tabId` lado a lado (a ativa fica à esquerda). */
+  /**
+   * Põe `tabId` na tela dividida da aba ativa (até 4 partes); sem divisão, as duas lado a lado
+   * (a ativa à esquerda). A quarta parte arruma tudo em grade (4 colunas ficam estreitas demais).
+   */
   private openSplit(tabId: string): void {
     const active = this.activeTab();
     const other = this.store.getTab(tabId);
     if (!active || !other || other.id === active.id || other.workspaceId !== active.workspaceId) return;
-    this.splits()[active.workspaceId] = { a: active.id, b: other.id, ratio: 0.5 };
+    const current = this.splitOf(active.workspaceId);
+    if (current && current.tabs.includes(active.id)) {
+      if (current.tabs.includes(tabId) || current.tabs.length >= SPLIT_MAX) return;
+      current.tabs.push(tabId);
+      if (current.tabs.length === SPLIT_MAX) current.layout = 'grid';
+    } else {
+      // A outra aba estava em outra divisão do workspace: aquela acaba (uma divisão por workspace).
+      this.splits()[active.workspaceId] = { tabs: [active.id, other.id], ratio: 0.5, rowRatio: 0.5, layout: 'columns' };
+    }
     this.saveSplits();
     this.showActive();
     this.animateJoin();
+  }
+
+  /** Tira uma aba da tela dividida (com uma só sobrando, a divisão acaba). */
+  private removeFromSplit(tabId: string): void {
+    const s = this.splitOf(this.activeWorkspaceId);
+    if (!s || !s.tabs.includes(tabId)) return;
+    s.tabs = s.tabs.filter((t) => t !== tabId);
+    if (s.tabs.length < 2) delete this.splits()[this.activeWorkspaceId];
+    this.saveSplits();
+    this.showActive();
+  }
+
+  private setSplitLayout(layout: SplitLayout): void {
+    const s = this.splitOf(this.activeWorkspaceId);
+    if (!s || s.layout === layout) return;
+    s.layout = layout;
+    this.saveSplits();
+    this.layout();
+    this.push();
   }
 
   /** Início da animação das metades se juntando (null: parada). */
@@ -1985,40 +2290,42 @@ export class Browser {
   private swapSplit(): void {
     const s = this.splitOf(this.activeWorkspaceId);
     if (!s) return;
-    this.splits()[this.activeWorkspaceId] = { a: s.b, b: s.a, ratio: 1 - s.ratio };
+    this.splits()[this.activeWorkspaceId] = { ...s, tabs: [...s.tabs].reverse(), ratio: s.tabs.length === 2 ? 1 - s.ratio : s.ratio };
     this.saveSplits();
     this.layout();
     this.push();
   }
 
-  private setSplitRatio(ratio: number): void {
+  private setSplitRatio(ratio: number | undefined, rowRatio: number | undefined): void {
     const s = this.splitOf(this.activeWorkspaceId);
     if (!s) return;
-    s.ratio = clampRatio(ratio);
+    if (ratio !== undefined) s.ratio = clampRatio(ratio);
+    if (rowRatio !== undefined) s.rowRatio = clampRatio(rowRatio);
     this.saveSplits();
     this.layout();
     this.push();
   }
 
-  private detachSecondary(): void {
-    if (!this.secondaryTabId) return;
-    const v = this.views.get(this.secondaryTabId);
-    if (v && this.secondaryTabId !== this.attachedTabId) this.win.contentView.removeChildView(v);
-    this.lastSeen.set(this.secondaryTabId, Date.now());
-    this.secondaryTabId = null;
+  private detachSecondary(tabId: string): void {
+    if (!this.secondaryTabIds.includes(tabId)) return;
+    const v = this.views.get(tabId);
+    if (v && tabId !== this.attachedTabId) this.win.contentView.removeChildView(v);
+    this.lastSeen.set(tabId, Date.now());
+    this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== tabId);
   }
 
   private showActive(): void {
     const tab = this.activeTab();
-    const partner = tab ? partnerOf(this.splitOf(tab.workspaceId), tab.id) : null;
-    // Trocou para a outra metade da tela dividida: a antiga ativa vira a metade de lado.
-    if (this.attachedTabId && this.attachedTabId !== tab?.id && this.attachedTabId === partner) {
-      this.secondaryTabId = this.attachedTabId;
+    const partners = tab ? partnersOf(this.splitOf(tab.workspaceId), tab.id) : [];
+    // Trocou para outra parte da tela dividida: a antiga ativa vira uma parte de lado.
+    if (this.attachedTabId && this.attachedTabId !== tab?.id && partners.includes(this.attachedTabId)) {
+      this.secondaryTabIds.push(this.attachedTabId);
       this.attachedTabId = null;
     }
-    if (this.secondaryTabId && this.secondaryTabId !== partner) {
-      if (this.secondaryTabId === tab?.id) this.secondaryTabId = null; // vira a ativa
-      else this.detachSecondary();
+    for (const id of [...this.secondaryTabIds]) {
+      if (partners.includes(id)) continue;
+      if (id === tab?.id) this.secondaryTabIds = this.secondaryTabIds.filter((t) => t !== id); // vira a ativa
+      else this.detachSecondary(id);
     }
     if (this.attachedTabId && this.attachedTabId !== tab?.id) {
       const old = this.views.get(this.attachedTabId);
@@ -2042,21 +2349,25 @@ export class Browser {
     }
     // Nova aba na página inicial: a interface desenha a página; nenhum processo é criado
     // até você abrir um endereço (economiza ~40 MB e deixa o Ctrl+T instantâneo).
-    if (tab && isHomeUrl(tab.url) && !this.views.has(tab.id) && !partner) {
+    if (tab && isHomeUrl(tab.url) && !this.views.has(tab.id) && !partners.length) {
       this.focusAddress();
       this.push();
       return;
     }
-    // A outra metade da tela dividida.
-    if (tab && partner && this.secondaryTabId !== partner) {
+    // As outras partes da tela dividida.
+    for (const partner of partners) {
+      if (this.secondaryTabIds.includes(partner)) continue;
       const p = this.store.getTab(partner);
       if (p) {
+        if (this.minis.has(partner)) this.minis.release(partner);
         this.win.contentView.addChildView(this.ensureView(p));
-        this.secondaryTabId = partner;
+        this.secondaryTabIds.push(partner);
         this.lastSeen.set(partner, Date.now());
       }
     }
     if (tab) {
+      // Aba que estava na mini janela: a página volta para cá (a mini janela fecha).
+      if (this.minis.has(tab.id)) this.minis.release(tab.id);
       const view = this.ensureView(tab);
       if (this.attachedTabId !== tab.id) {
         this.win.contentView.addChildView(view);
@@ -2080,7 +2391,7 @@ export class Browser {
     if (this.pageFullscreenTabId === this.attachedTabId) {
       const [width, height] = this.win.getContentSize();
       this.win.contentView.addChildView(view); // para o topo (acima de painéis)
-      if (this.secondaryTabId) this.views.get(this.secondaryTabId)?.setVisible(false);
+      for (const id of this.secondaryTabIds) this.views.get(id)?.setVisible(false);
       view.setVisible(true);
       view.setBounds({ x: 0, y: 0, width, height });
       return;
@@ -2088,13 +2399,17 @@ export class Browser {
     // A view é nativa e fica POR CIMA do HTML da UI: com um diálogo aberto, escondemos a página.
     const hide = this.overlayOpen && !this.capturing;
     view.setVisible(!hide && this.bounds.width > 0);
-    const second = this.secondaryTabId ? this.views.get(this.secondaryTabId) : undefined;
     const split = this.splitOf(this.activeWorkspaceId);
-    if (second && split) {
+    if (split && this.secondaryTabIds.length && split.tabs.includes(this.attachedTabId)) {
       const b = splitBounds(this.bounds, split, this.attachedTabId, this.joinStart === null ? 0 : joinSpread(Date.now() - this.joinStart));
-      view.setBounds(this.attachedTabId === split.a ? b.a : b.b);
-      second.setVisible(!hide && this.bounds.width > 0);
-      second.setBounds(this.secondaryTabId === split.a ? b.a : b.b);
+      view.setBounds(b.get(this.attachedTabId)!);
+      for (const id of this.secondaryTabIds) {
+        const v = this.views.get(id);
+        const r = b.get(id);
+        if (!v || !r) continue;
+        v.setVisible(!hide && this.bounds.width > 0);
+        v.setBounds(r);
+      }
     } else {
       view.setBounds(this.bounds);
     }
@@ -2102,6 +2417,10 @@ export class Browser {
 
   /** Foco na interface do navegador (para a paleta/diálogos receberem o teclado). */
   private focusUi(): void {
+    // O teclado vai de propósito para a interface (uma janela dela vai abrir): as folhas que fecham ao
+    // clicar fora fecham antes, senão a da chave o pegaria de volta (ver Sheet.blurred).
+    this.siteSheetView?.hide();
+    this.vaultSheetView?.hide();
     this.win.webContents.focus();
   }
 
@@ -2126,6 +2445,8 @@ export class Browser {
     this.usernameSteps.delete(tabId);
     this.pipTabs.delete(tabId);
     this.videoTabs.delete(tabId);
+    this.muted.delete(tabId);
+    this.dangerCancelled.delete(tabId);
     this.readerAvailable.delete(tabId);
     this.readerActive.delete(tabId);
     if (this.speech.tabId === tabId) this.speech.stop();
@@ -2782,8 +3103,56 @@ export class Browser {
   /** Sem x/y: onde está o cursor (ex.: aberto pelo menu do botão direito na página). */
   private popup(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
     this.lastMenu = items;
-    if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items).popup(x === undefined || y === undefined ? { window: this.win } : { window: this.win, x: Math.round(x), y: Math.round(y) });
+    this.showAppMenu(items, x, y);
+  }
+
+  /** Menu aberto no estilo do Apollo (o modelo, o nível à mostra e quem tinha o foco). */
+  private appMenu: { model: MenuModel; level: string; at: { x: number; y: number }; focus: WebContents | null } | null = null;
+
+  /**
+   * Os menus (botão direito na página, na aba, nas pastas…) no visual do Apollo: o mesmo menu
+   * por cima da página das pastas e do "⋯", em vez do menu nativo do sistema.
+   * Testes: só com APOLLO_TEST_MENUS (o menu tomaria o foco no meio da automação).
+   */
+  private showAppMenu(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
+    if (process.env.APOLLO_TEST_HOOKS && !process.env.APOLLO_TEST_MENUS) return;
+    let at: { x: number; y: number };
+    if (x !== undefined && y !== undefined) at = { x: Math.round(x), y: Math.round(y) };
+    else {
+      const p = screen.getCursorScreenPoint();
+      const c = this.win.getContentBounds();
+      at = { x: p.x - c.x, y: p.y - c.y };
+    }
+    const model = buildMenuModel(items, (icon) => {
+      const img = icon as Electron.NativeImage;
+      return typeof img?.toDataURL === 'function' && !img.isEmpty() ? img.toDataURL() : null;
+    });
+    if (!model.levels.get('')?.items.length) return;
+    this.closeSuggestions();
+    this.appMenu = { model, level: '', at, focus: webContents.getFocusedWebContents() ?? null };
+    const top = model.levels.get('')!;
+    this.popover.show(APP_MENU_ID, at, top.title, top.items);
+  }
+
+  /** Clique numa linha do menu: abre o submenu (ou volta) no lugar, ou fecha e faz a ação. */
+  private pickAppMenu(itemId: string): void {
+    const m = this.appMenu;
+    if (!m) return;
+    const level = itemId === BACK_ID ? m.model.parents.get(m.level) : m.model.levels.has(itemId) ? itemId : null;
+    if (level !== null && level !== undefined) {
+      m.level = level;
+      const l = m.model.levels.get(level)!;
+      this.popover.show(APP_MENU_ID, m.at, l.title, l.items);
+      return;
+    }
+    const action = m.model.actions.get(itemId);
+    const row = m.model.levels.get(m.level)?.items.find((it) => it.id === itemId);
+    if (!action || row?.disabled) return;
+    this.appMenu = null;
+    this.popover.hide();
+    // O teclado volta para quem o tinha (Copiar/Colar agem na página que estava em foco).
+    if (m.focus && !m.focus.isDestroyed()) m.focus.focus();
+    action();
   }
 
   // ------------------------------------------------------------ menu de contexto das páginas
@@ -2798,6 +3167,7 @@ export class Browser {
       vaultUnlocked: this.vaultInfo.status === 'unlocked' && tabId !== null,
       hasWallet: Boolean(this.vaultProvider?.vault()?.cards.length || this.vaultProvider?.vault()?.identities.length),
       darkOn: siteOf(wc.getURL()) ? this.isDarkPage(wc.getURL()) : null,
+      hiddenCount: this.hiddenSelectors(wc.getURL()).length,
       tab: tabId !== null && tabId === this.activeTab()?.id,
     });
     const act = (a: ContextAction) => this.runPageAction(wc, params, workspaceId, tabId, a);
@@ -2810,10 +3180,9 @@ export class Browser {
         return true;
       },
     };
-    if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items.map((it) => it.type === 'separator'
+    this.showAppMenu(items.map((it) => it.type === 'separator'
       ? { type: 'separator' as const }
-      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) })).popup({ window: this.win });
+      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) }));
   }
 
   private runPageAction(wc: Electron.WebContents, params: Electron.ContextMenuParams, workspaceId: string,
@@ -2849,6 +3218,9 @@ export class Browser {
       case 'ai-selection': this.ai.attachSelection(a.text, wc.getURL()); break;
       case 'capture': void this.ai.startCapture(); break;
       case 'speak': void this.startSpeech(a.text); break;
+      case 'pick-element': wc.send('apollo:pick-element', { x: params.x, y: params.y }); break;
+      case 'preview': this.openPreview(a.url, workspaceId); break;
+      case 'unhide-elements': this.unhideElements(wc); break;
     }
   }
 
@@ -2873,14 +3245,28 @@ export class Browser {
       { label: 'Hibernar agora', enabled: this.views.has(tabId) && tabId !== this.attachedTabId,
         click: this.run({ type: 'tab:hibernate', tabId }) },
       { label: 'Hibernar outras abas', click: this.run({ type: 'tab:hibernate-others', tabId }) },
+      ...(/^https?:/i.test(tab.url) ? [{ label: 'Instalar o site como aplicativo', click: this.run({ type: 'app:install', tabId }) }] : []),
+      ...(!isHomeUrl(tab.url) && !this.minis.has(tabId) ? [{ label: 'Abrir em mini janela (sempre por cima)', click: this.run({ type: 'tab:mini', tabId }) }] : []),
+      { label: this.muted.has(tabId) ? 'Reativar o som da aba' : 'Silenciar a aba', click: this.run({ type: 'tab:mute', tabId, muted: !this.muted.has(tabId) }) },
+      { label: 'Fechar abas duplicadas', enabled: duplicateTabIds(tabs, this.activeTab()?.id ?? null).length > 0,
+        click: this.run({ type: 'tabs:close-duplicates' }) },
       { type: 'separator' },
       ...(() => {
         const split = this.splitOf(tab.workspaceId);
-        if (split && (split.a === tabId || split.b === tabId)) {
-          return [{ label: 'Trocar os lados', click: this.run({ type: 'split:swap' }) },
-            { label: 'Sair da tela dividida', click: this.run({ type: 'split:close' }) }];
+        if (split && split.tabs.includes(tabId)) {
+          return [
+            { label: split.tabs.length === 2 ? 'Trocar os lados' : 'Inverter a ordem', click: this.run({ type: 'split:swap' }) },
+            ...(split.tabs.length >= 3 ? [split.layout === 'grid'
+              ? { label: 'Organizar em colunas', click: this.run({ type: 'split:layout', layout: 'columns' }) }
+              : { label: 'Organizar em grade', click: this.run({ type: 'split:layout', layout: 'grid' }) }] : []),
+            { label: 'Tirar da tela dividida', click: this.run({ type: 'split:remove', tabId }) },
+            { label: 'Sair da tela dividida', click: this.run({ type: 'split:close' }) },
+          ];
         }
         const active = this.activeTab();
+        if (active && inSplit(split, active.id)) {
+          return [{ label: 'Adicionar à tela dividida', enabled: split!.tabs.length < SPLIT_MAX, click: this.run({ type: 'split:open', tabId }) }];
+        }
         return [{ label: 'Dividir a tela com a aba atual', enabled: Boolean(active && active.id !== tabId),
           click: this.run({ type: 'split:open', tabId }) }];
       })(),
@@ -2971,8 +3357,23 @@ export class Browser {
 
   // ------------------------------------------------------------ atalhos e comandos
 
+  /** Liga ou desliga o som da aba (lembrado se ela hibernar e acordar). */
+  private muteTab(tabId: string, muted: boolean): void {
+    if (muted) this.muted.add(tabId); else this.muted.delete(tabId);
+    const wc = this.views.get(tabId)?.webContents;
+    if (wc && !wc.isDestroyed()) wc.setAudioMuted(muted);
+    this.push();
+  }
+
+  /** Fecha as cópias da mesma página no workspace atual (fica a ativa, a fixada ou a primeira). */
+  private closeDuplicateTabs(): void {
+    const ids = duplicateTabIds(this.store.listTabs(this.activeWorkspaceId), this.activeTab()?.id ?? null);
+    for (const id of ids) this.closeTab(id);
+  }
+
   runShortcut(action: ShortcutAction): void {
     switch (action) {
+      case 'mute-tab': { const t = this.activeTab(); if (t) this.muteTab(t.id, !this.muted.has(t.id)); break; }
       case 'new-tab': this.createTab(this.activeWorkspaceId, null, { activate: true }); break;
       case 'reopen-tab': this.reopenClosedTab(); break;
       case 'close-tab': { const t = this.activeTab(); if (t) this.closeTab(t.id); break; }
@@ -3046,8 +3447,8 @@ export class Browser {
       case 'privacy:set': this.setPrivacy(cmd.scope, cmd.feature, cmd.enabled, cmd.workspaceId); break;
       case 'privacy:pause-tab': this.pauseTab(cmd.paused); break;
       case 'privacy:reset-site': this.resetSitePrivacy(); break;
-      case 'privacy:menu': this.showPrivacyMenu(cmd.x, cmd.y); break;
-      case 'vault:menu': this.showVaultMenu(cmd.x, cmd.y); break;
+      case 'privacy:menu': this.sheetButton('privacy', () => this.showPrivacyMenu(cmd.x, cmd.y)); break;
+      case 'vault:menu': this.sheetButton('vault', () => this.showVaultMenu(cmd.x, cmd.y)); break;
       case 'vault:fill': this.fillLogin(cmd.itemId); break;
       case 'vault:fill-card': this.fillCard(cmd.itemId); break;
       case 'vault:fill-identity': this.fillIdentity(cmd.itemId); break;
@@ -3089,7 +3490,9 @@ export class Browser {
       case 'split:open': this.openSplit(cmd.tabId); break;
       case 'split:close': this.closeSplit(); break;
       case 'split:swap': this.swapSplit(); break;
-      case 'split:ratio': this.setSplitRatio(cmd.ratio); break;
+      case 'split:ratio': this.setSplitRatio(cmd.ratio, cmd.rowRatio); break;
+      case 'split:remove': this.removeFromSplit(cmd.tabId); break;
+      case 'split:layout': this.setSplitLayout(cmd.layout); break;
       case 'reader:style': this.setReaderStyle(cmd.style); break;
       case 'settings:google-compat': this.store.setKv('google-compat', cmd.on ? '1' : '0'); setGoogleCompat(cmd.on); break;
       case 'settings:vault-match': this.store.setKv('vault-match', String(cmd.match)); break;
@@ -3129,7 +3532,7 @@ export class Browser {
       case 'vault:save-answer': this.answerSave(cmd.promptId, cmd.action); break;
       case 'vault:generate': this.generate(cmd.fill); break;
       case 'vault:generator': this.store.setKv('vault.generator', JSON.stringify({ length: cmd.length, symbols: cmd.symbols })); break;
-      case 'permission:menu': this.showPermissionsMenu(cmd.x, cmd.y); break;
+      case 'permission:menu': this.sheetButton('permissions', () => this.showPermissionsMenu(cmd.x, cmd.y)); break;
       case 'settings:memory-limit':
         this.store.setKv('memoryLimitMb', String(cmd.mb));
         if (this.memoryReport) this.memoryReport = { ...this.memoryReport, limitMb: cmd.mb };
@@ -3138,6 +3541,31 @@ export class Browser {
         for (const t of this.store.listTabs(this.activeWorkspaceId)) if (t.id !== cmd.tabId) this.hibernateTab(t.id, true);
         break;
       case 'tab:close-others': this.closeOtherTabs(cmd.tabId, false); break;
+      case 'tab:mute': if (this.store.getTab(cmd.tabId)) this.muteTab(cmd.tabId, cmd.muted); break;
+      case 'tabs:mute-all': {
+        const audible = [...this.views].filter(([, v]) => !v.webContents.isDestroyed() && v.webContents.isCurrentlyAudible()).map(([id]) => id);
+        for (const id of cmd.muted ? audible : [...this.muted]) this.muteTab(id, cmd.muted);
+        break;
+      }
+      case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
+      case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
+      case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
+      case 'tab:mini': this.toMiniWindow(cmd.tabId); break;
+      case 'app:install': void this.installApp(cmd.tabId); break;
+      case 'app:open': this.openApp(cmd.appId); break;
+      case 'app:remove': this.removeApp(cmd.appId); break;
+      case 'preview:bounds': this.preview.setBounds(cmd); break;
+      case 'preview:close': this.preview.close(); break;
+      case 'preview:open-tab': {
+        const p = this.preview.current;
+        const ws = this.preview.workspace;
+        this.preview.close();
+        if (p && ws && this.store.getWorkspace(ws)) { this.switchWorkspace(ws); this.createTab(ws, p.url, { activate: true }); }
+        break;
+      }
+      case 'page:pick-element': this.withActiveView((wc) => { wc.focus(); wc.send('apollo:pick-element', null); }); break;
+      case 'page:unhide-elements': this.withActiveView((wc) => this.unhideElements(wc)); break;
+      case 'video:volume': this.withActiveView((wc) => wc.send('apollo:video-control', { gain: cmd.gain })); break;
       case 'tab:close-right': this.closeOtherTabs(cmd.tabId, true); break;
       case 'tab:menu': this.showTabMenu(cmd.tabId, cmd.x, cmd.y); break;
       case 'group:create': this.createGroup(cmd.tabId); break;
@@ -3338,13 +3766,17 @@ export class Browser {
   }
 
   get popover(): Popover {
-    return (this.menuPopover ??= new Popover(this.win, (menuId) => this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false })));
+    return (this.menuPopover ??= new Popover(this.win, (menuId) => {
+      if (menuId === APP_MENU_ID) { this.appMenu = null; return; }
+      this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false });
+    }));
   }
   /** Clique num menu por cima da página: a UI decide o que fazer. */
   pickPopover(pick: { itemId: string; action: 'open' | 'toggle'; newTab: boolean } | null): void {
     const menuId = this.popover.openMenu;
     if (!menuId) return;
     if (!pick) return this.popover.hide();
+    if (menuId === APP_MENU_ID) return this.pickAppMenu(pick.itemId);
     if (pick.action === 'open') {
       this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'open', newTab: pick.newTab });
       this.popover.hide();
@@ -3431,6 +3863,30 @@ export class Browser {
   private readonly panelClosedAt = new Map<string, number>();
   private panelBounds = { x: 0, y: 0, width: 0, height: 0 };
   private vaultProvider: VaultProvider | null = null;
+  private passwordHealth: PasswordHealthReport | null = null;
+
+  /** Saúde das senhas: fracas e repetidas aqui; vazadas pelo Have I Been Pwned (k-anonimato). */
+  private async checkPasswordHealth(online: boolean): Promise<void> {
+    const v = this.vaultProvider?.vault();
+    if (!v || this.passwordHealth?.status === 'checking') return;
+    const entries: HealthEntry[] = [];
+    for (const l of v.logins) {
+      const password = v.password(l.id);
+      if (!password) continue;
+      entries.push({ item: { id: l.id, name: l.name, username: l.username, url: l.uris.find((u) => /^https?:/i.test(u.uri))?.uri ?? null }, password });
+    }
+    this.passwordHealth = { status: 'checking', checkedAt: Date.now(), total: entries.length, weak: [], reused: [], breached: [], breachCheck: online ? 'done' : 'skipped', progress: online ? { done: 0, total: 0 } : null };
+    this.push();
+    try {
+      this.passwordHealth = await checkPasswords(entries, online, fetch, (done, total) => {
+        if (this.passwordHealth?.status === 'checking') { this.passwordHealth.progress = { done, total }; this.push(); }
+      });
+    } catch {
+      this.passwordHealth = { ...this.passwordHealth, status: 'error', progress: null };
+    }
+    entries.length = 0;
+    this.push();
+  }
   private clipboardTimer: NodeJS.Timeout | null = null;
   /** Logins enviados aguardando "salvar?" (senha só aqui, em memória, por 5 min). */
   private readonly pendingSaves = new Map<string, PendingSave>();
@@ -3537,6 +3993,10 @@ export class Browser {
 
   /** Só HTTPS: endereços trocados para https e os liberados pelo usuário, por aba. */
   readonly httpsUpgrades = new HttpsUpgrades();
+  /** Aviso de sites de golpe e vírus (listas carregadas pelo index). */
+  readonly safeBrowsing = new SafeBrowsing();
+  /** Navegação para site perigoso cancelada pelo pipeline: a aba mostra o aviso no did-fail-load. */
+  private readonly dangerCancelled = new Map<string, { url: string; threat: Threat }>();
   /** Abas cuja navegação foi parada porque o site voltou para http (aviso a mostrar). */
   private readonly httpsWarn = new Map<string, string>();
 
@@ -3571,6 +4031,10 @@ export class Browser {
     if (s.workspaces && !s.workspaces.includes(ctx.workspaceId)) return false;
     const site = blockedSite(s.sites, url);
     return site !== null && !((this.focusAllowed.get(site) ?? 0) > Date.now());
+  }
+
+  onDangerBlocked(ctx: RequestContext, url: string, threat: Threat): void {
+    if (ctx.tabId) this.dangerCancelled.set(ctx.tabId, { url, threat });
   }
 
   onFocusBlocked(ctx: RequestContext, url: string): void {
@@ -3957,6 +4421,9 @@ export class Browser {
   }
 
   private emit(event: UiEvent): void {
+    // Regressão: "Desbloquear…" pela chave abria o Bitwarden com o teclado ainda na folha da chave
+    // (ou na página): o campo da senha mestra tinha o cursor, mas digitar não ia para ele.
+    if (event.type === 'open-vault') this.focusUi();
     if (!this.win.isDestroyed()) this.win.webContents.send('ui:event', event);
   }
 
@@ -3992,6 +4459,9 @@ export class Browser {
         pinned: t.pinned,
         keepAwake: t.keepAwake,
         groupId: t.groupId,
+        audible: Boolean(alive && wc.isCurrentlyAudible()),
+        mini: this.minis.has(t.id),
+        muted: this.muted.has(t.id),
       };
     });
     const active = this.activeTab();
@@ -4048,6 +4518,11 @@ export class Browser {
       screenPicker: this.screenRequest?.info ?? null,
       passkeyPrompt: this.passkeys.promptFor(this.activeTab()?.id ?? null),
       proxyTest: this.proxyTestState,
+      // Com o cofre bloqueado, o relatório (nomes e usuários dos logins) some da tela.
+      passwordHealth: this.vaultProvider?.status() === 'unlocked' ? this.passwordHealth : null,
+      hiddenElements: siteOf(active?.url) ? this.hiddenSelectors(active!.url).length : null,
+      preview: this.preview.current,
+      webApps: this.apps().map(({ id, name, url, workspaceId }) => ({ id, name, url, workspaceId })),
       readingList: this.store.listReading(ws.id),
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),

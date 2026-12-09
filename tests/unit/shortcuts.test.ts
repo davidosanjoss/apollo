@@ -5,6 +5,11 @@ const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput =>
   ({ type: 'keyDown', key: k, control: false, meta: false, shift: false, alt: false, ...mods });
 
 describe('shortcutFor', () => {
+  it('⌘M (Mac) continua minimizando: só Ctrl+M silencia a aba', () => {
+    expect(shortcutFor(key('m', { meta: true }))).toBeNull();
+    expect(shortcutFor(key('M', { control: true, shift: true }))).toBeNull();
+  });
+
   it.each([
     [key('t', { control: true }), 'new-tab'],
     [key('T', { control: true }), 'new-tab'],
@@ -31,6 +36,7 @@ describe('shortcutFor', () => {
     [key('F11'), 'fullscreen'],
     [key('F9'), 'reader'],
     [key('U', { control: true, shift: true }), 'speech'],
+    [key('m', { control: true }), 'mute-tab'],
     [key('F12'), 'devtools'],
     [key('I', { control: true, shift: true }), 'devtools'],
     [key('=', { control: true }), 'zoom-in'],

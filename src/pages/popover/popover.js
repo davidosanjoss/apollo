@@ -3,9 +3,13 @@ const list = document.getElementById('list');
 const title = document.getElementById('title');
 const SVG = 'http://www.w3.org/2000/svg';
 
+const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
+
 function icon(it) {
   const span = document.createElement('span');
   span.className = 'icon';
+  // Item marcado (caixa de seleção / opção) sem ícone próprio: o ✓ no lugar do ícone.
+  if (it.checked && !it.icon) it = { ...it, icon: { kind: 'svg', d: CHECK } };
   if (it.icon?.kind === 'svg') {
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
@@ -27,7 +31,10 @@ function icon(it) {
   return span;
 }
 
-window.popover.onItems(({ title: t, items }) => {
+window.popover.onItems(({ title: t, items, dense }) => {
+  document.body.classList.toggle('dense', Boolean(dense));
+  // Menu de contexto sem nenhum ícone/✓: sem a coluna vazia do ícone.
+  document.body.classList.toggle('no-icons', Boolean(dense) && !items.some((it) => it.icon || typeof it.checked === 'boolean' || it.id === '__back'));
   title.hidden = !t;
   title.replaceChildren(document.createTextNode(t));
   if (items.some((it) => typeof it.toggle === 'boolean')) {
@@ -38,9 +45,17 @@ window.popover.onItems(({ title: t, items }) => {
   }
   list.replaceChildren(...items.map((it) => {
     const li = document.createElement('li');
+    if (it.separator) {
+      li.className = 'sep';
+      li.setAttribute('role', 'separator');
+      return li;
+    }
     const open = document.createElement('button');
     open.className = 'open';
-    open.setAttribute('role', 'menuitem');
+    open.setAttribute('role', typeof it.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem');
+    if (typeof it.checked === 'boolean') open.setAttribute('aria-checked', String(it.checked));
+    if (it.submenu) open.setAttribute('aria-haspopup', 'menu');
+    open.disabled = Boolean(it.disabled);
     open.dataset.itemId = it.id;
     if (it.tooltip) open.title = it.tooltip;
     const label = document.createElement('span');
@@ -52,6 +67,12 @@ window.popover.onItems(({ title: t, items }) => {
       h.className = 'hint';
       h.textContent = it.hint;
       open.append(h);
+    }
+    if (it.submenu) {
+      const c = document.createElement('span');
+      c.className = 'chevron';
+      c.textContent = '›';
+      open.append(c);
     }
     open.addEventListener('click', (e) => window.popover.pick(it.id, 'open', e.ctrlKey || e.metaKey));
     open.addEventListener('auxclick', (e) => { if (e.button === 1) window.popover.pick(it.id, 'open', true); });
@@ -68,14 +89,18 @@ window.popover.onItems(({ title: t, items }) => {
     }
     return li;
   }));
-  list.querySelector('.open')?.focus({ preventScroll: true });
+  list.scrollTop = 0;
+  list.querySelector('.open:not(:disabled)')?.focus({ preventScroll: true });
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); window.popover.close(); return; }
+  // Submenu: → entra, ← volta (como no menu nativo).
+  if (e.key === 'ArrowRight' && document.activeElement?.getAttribute('aria-haspopup') === 'menu') { e.preventDefault(); document.activeElement.click(); return; }
+  if (e.key === 'ArrowLeft') { const back = list.querySelector('[data-item-id="__back"]'); if (back) { e.preventDefault(); back.click(); } return; }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
-  const opts = [...list.querySelectorAll('.open')];
+  const opts = [...list.querySelectorAll('.open:not(:disabled)')];
   const i = opts.indexOf(document.activeElement);
   const next = opts[(i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length];
   next?.focus();

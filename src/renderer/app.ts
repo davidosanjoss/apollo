@@ -5,12 +5,14 @@ import { GESTURES, STROKE_ARROWS, type Stroke } from '../main/gestures';
 import { AI_ASSISTANT_NAMES, type AiAssistant } from '../main/ai/sites';
 import type { ApolloApi } from '../preload/ui';
 import type { BookmarkInfo, CaptureRect, PageShot, ProxyScheme, DnsMode, DownloadAction, ScreenSource, SpellcheckMode, TotpCodeInfo, GroupInfo, PermissionDecision, PrivacyFeature, UiCommand, UiEvent, UiState, WorkspaceInfo } from '../shared/types';
+import type { PasswordHealthItem } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
 import { compareVersions } from '../shared/release-notes';
 import { nextReaderSize, type ReaderStyle } from '../reader/template';
-import { clampRatio, SPLIT_GAP } from '../main/split';
+import { clampRatio, splitCells, splitDividers, SPLIT_GAP, SPLIT_MAX } from '../main/split';
+import { splitCandidate } from './palette';
 import { childrenOf, dropPlace, dropTarget, folderOptions } from './bookmark-tree';
 import { hasCustomPermissions, shieldState } from '../shared/shield';
 import { reconcile } from './reconcile';
@@ -146,6 +148,7 @@ function render(): void {
   applyTheme(s.settings.appearance);
   renderAppearance(s);
   renderSettings(s);
+  renderPreview(s);
   renderVault(s);
   renderPanels(s);
   renderModules(s);
@@ -179,7 +182,10 @@ function createTabEl(tabId: string): HTMLElement {
   img.onerror = () => { img.hidden = true; letter.hidden = !item.classList.contains('pinned'); };
   const close = el('button', { className: 'close', textContent: '×', title: 'Fechar (Ctrl+W)' });
   close.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:close', tabId }); };
-  item.append(img, letter, el('span', { className: 'title' }), close);
+  // Alto-falante: aparece quando a aba toca som (ou está silenciada); clicar liga/desliga o som.
+  const audio = el('button', { className: 'audio', hidden: true });
+  audio.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:mute', tabId, muted: !item.classList.contains('muted') }); };
+  item.append(img, letter, el('span', { className: 'title' }), audio, close);
   item.onclick = () => send({ type: 'tab:activate', tabId });
   item.onauxclick = (e) => { if (e.button === 1) send({ type: 'tab:close', tabId }); };
   item.oncontextmenu = (e) => { e.preventDefault(); send({ type: 'tab:menu', tabId, x: e.clientX, y: e.clientY }); };
@@ -195,10 +201,17 @@ function createTabEl(tabId: string): HTMLElement {
 function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, activeTabId: string | null): void {
   const t = i.tab;
   item.className = ['tab', t.id === activeTabId && 'active', t.dormant && 'dormant', t.loading && 'loading',
-    t.pinned && 'pinned', i.group && 'grouped'].filter(Boolean).join(' ');
+    t.pinned && 'pinned', i.group && 'grouped', t.muted && 'muted', (t.audible || t.muted) && 'sound', t.mini && 'mini'].filter(Boolean).join(' ');
+  const audio = item.querySelector<HTMLButtonElement>('.audio')!;
+  audio.hidden = !t.audible && !t.muted;
+  if (!audio.hidden) {
+    const icon = t.muted ? 'volume-off' : 'volume';
+    if (audio.dataset.icon !== icon) { audio.dataset.icon = icon; audio.replaceChildren(speakerIcon(t.muted)); }
+    audio.title = t.muted ? 'Reativar o som (Ctrl+M)' : 'Silenciar a aba (Ctrl+M)';
+  }
   item.hidden = i.hidden;
   item.style.setProperty('--group-color', i.group?.color ?? 'transparent');
-  item.title = `${t.title || t.url}${t.keepAwake ? '\n(sempre ativa)' : ''}`;
+  item.title = `${t.title || t.url}${t.keepAwake ? '\n(sempre ativa)' : ''}${t.mini ? '\n(na mini janela — clique para trazer de volta)' : ''}`;
   const img = item.querySelector('img')!;
   if (t.favicon) {
     if (img.getAttribute('src') !== t.favicon) { img.hidden = false; img.src = t.favicon; }
@@ -211,6 +224,20 @@ function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, 
   const letter = item.querySelector<HTMLElement>('.letter')!;
   letter.textContent = (t.title || t.url).trim().charAt(0).toUpperCase();
   letter.hidden = !t.pinned || !img.hidden;
+}
+
+/** Alto-falante (com um X quando silenciado), desenhado em SVG. */
+function speakerIcon(muted: boolean): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  const path = (d: string) => { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); svg.append(p); };
+  path('M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z');
+  if (muted) path('M11 6l3.5 4M14.5 6l-3.5 4');
+  else { path('M10.8 5.7a3.2 3.2 0 0 1 0 4.6'); path('M12.6 3.9a5.8 5.8 0 0 1 0 8.2'); }
+  return svg;
 }
 
 function createGroupChip(groupId: string): HTMLElement {
@@ -318,45 +345,69 @@ $('#home-search').addEventListener('submit', (e) => {
 
 // ------------------------------------------------------------ tela dividida
 
-/** Divisória e faixa da metade ativa, na mesma conta do processo principal. */
+/** Divisórias e faixa da parte ativa, na mesma conta do processo principal. */
 function renderSplit(s: UiState): void {
   const sp = s.split;
-  const divider = $('#split-divider');
+  const box = $('#split-dividers');
   const bar = $('#split-bar');
   for (const t of document.querySelectorAll<HTMLElement>('#tabs .tab')) {
-    t.classList.toggle('in-split', Boolean(sp && (t.dataset.tabId === sp.a || t.dataset.tabId === sp.b)));
+    t.classList.toggle('in-split', Boolean(sp && sp.tabs.includes(t.dataset.tabId ?? '')));
   }
-  const shown = Boolean(sp && (s.activeTabId === sp.a || s.activeTabId === sp.b));
-  divider.hidden = !shown;
+  const shown = Boolean(sp && s.activeTabId && sp.tabs.includes(s.activeTabId));
+  box.hidden = !shown;
   bar.hidden = !shown;
   if (!sp || !shown) return;
-  const width = $('#views').clientWidth;
-  const usable = Math.max(0, width - SPLIT_GAP);
-  const wa = Math.round(usable * clampRatio(sp.ratio));
-  divider.style.left = `${wa}px`;
-  const activeLeft = s.activeTabId === sp.a;
-  bar.style.left = activeLeft ? '0px' : `${wa + SPLIT_GAP}px`;
-  bar.style.width = `${activeLeft ? wa : usable - wa}px`;
+  const views = $('#views');
+  const area = { x: 0, y: 0, width: views.clientWidth, height: views.clientHeight };
+  const dividers = splitDividers(area, sp);
+  // Recria só quando muda a quantidade (arrastando, os elementos continuam os mesmos).
+  if (box.children.length !== dividers.length) {
+    box.replaceChildren(...dividers.map(() => el('div', { className: 'split-divider' })));
+  }
+  dividers.forEach((d, i) => {
+    const node = box.children[i] as HTMLElement;
+    node.className = `split-divider ${d.axis}${d.drag ? '' : ' fixed'}`;
+    node.dataset.drag = d.drag ?? '';
+    node.title = d.drag ? 'Arraste para ajustar · duplo clique: meio a meio' : '';
+    Object.assign(node.style, { left: `${d.x}px`, top: `${d.y}px`, width: `${d.width}px`, height: `${d.height}px` });
+  });
+  const cell = splitCells(area, sp)[sp.tabs.indexOf(s.activeTabId!)];
+  Object.assign(bar.style, { left: `${cell.x}px`, top: `${cell.y}px`, width: `${cell.width}px` });
 }
 
 {
-  const divider = $('#split-divider');
+  const box = $('#split-dividers');
   let raf = 0;
-  divider.addEventListener('pointerdown', (e) => {
-    divider.setPointerCapture(e.pointerId);
-    divider.classList.add('dragging');
+  const target = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.split-divider[data-drag="ratio"], .split-divider[data-drag="rowRatio"]');
+  box.addEventListener('pointerdown', (e) => {
+    const d = target(e);
+    if (!d) return;
+    d.setPointerCapture(e.pointerId);
+    d.classList.add('dragging');
   });
-  divider.addEventListener('pointermove', (e) => {
-    if (!divider.hasPointerCapture(e.pointerId)) return;
+  box.addEventListener('pointermove', (e) => {
+    const d = target(e);
+    if (!d || !d.hasPointerCapture(e.pointerId)) return;
     const r = $('#views').getBoundingClientRect();
-    const ratio = clampRatio((e.clientX - r.left - SPLIT_GAP / 2) / Math.max(1, r.width - SPLIT_GAP));
+    const rows = d.dataset.drag === 'rowRatio';
+    const value = clampRatio(rows
+      ? (e.clientY - r.top - SPLIT_GAP / 2) / Math.max(1, r.height - SPLIT_GAP)
+      : (e.clientX - r.left - SPLIT_GAP / 2) / Math.max(1, r.width - SPLIT_GAP));
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => send({ type: 'split:ratio', ratio }));
+    raf = requestAnimationFrame(() => send(rows ? { type: 'split:ratio', rowRatio: value } : { type: 'split:ratio', ratio: value }));
   });
-  const end = (e: PointerEvent) => { divider.classList.remove('dragging'); if (divider.hasPointerCapture(e.pointerId)) divider.releasePointerCapture(e.pointerId); };
-  divider.addEventListener('pointerup', end);
-  divider.addEventListener('pointercancel', end);
-  divider.addEventListener('dblclick', () => send({ type: 'split:ratio', ratio: 0.5 }));
+  const end = (e: PointerEvent) => {
+    const d = target(e);
+    if (!d) return;
+    d.classList.remove('dragging');
+    if (d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId);
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('dblclick', (e) => {
+    const d = target(e);
+    if (d) send(d.dataset.drag === 'rowRatio' ? { type: 'split:ratio', rowRatio: 0.5 } : { type: 'split:ratio', ratio: 0.5 });
+  });
   new ResizeObserver(() => { if (state) renderSplit(state); }).observe($('#views'));
 }
 
@@ -1824,6 +1875,106 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+
+/** Configurações → Aplicativos: abrir ou remover cada site instalado. */
+function renderWebApps(s: UiState): void {
+  const key = JSON.stringify(s.webApps) + s.workspaces.map((w) => w.name).join();
+  const ul = $('#apps-list');
+  if (ul.dataset.key === key) return;
+  ul.dataset.key = key;
+  $('#apps-empty').hidden = s.webApps.length > 0;
+  ul.replaceChildren(...s.webApps.map((a) => {
+    const li = el('li');
+    const what = el('span', { className: 'what' });
+    const ws = s.workspaces.find((w) => w.id === a.workspaceId)?.name ?? '';
+    what.append(el('strong', { textContent: a.name }), el('span', { className: 'muted', textContent: [readableUrl(a.url), ws].filter(Boolean).join(' · ') }));
+    const open = el('button', { type: 'button', textContent: 'Abrir' });
+    open.onclick = () => send({ type: 'app:open', appId: a.id });
+    const remove = el('button', { type: 'button', textContent: 'Remover', className: 'danger' });
+    remove.onclick = () => send({ type: 'app:remove', appId: a.id });
+    li.append(what, open, remove);
+    return li;
+  }));
+}
+
+// ------------------------------------------------------------ prévia de link
+// O estado diz se há prévia; a moldura é este diálogo e o miolo (#preview-frame) é onde o
+// processo principal desenha a página da prévia.
+const previewDialog = $<HTMLDialogElement>('#preview-dialog');
+const sendPreviewBounds = () => {
+  if (!previewDialog.open) return;
+  const r = $('#preview-frame').getBoundingClientRect();
+  send({ type: 'preview:bounds', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+};
+new ResizeObserver(sendPreviewBounds).observe($('#preview-frame'));
+previewDialog.addEventListener('close', () => { if (state?.preview) send({ type: 'preview:close' }); });
+$('#preview-close').onclick = () => previewDialog.close();
+$('#preview-tab').onclick = () => send({ type: 'preview:open-tab' });
+
+function renderPreview(s: UiState): void {
+  const p = s.preview;
+  if (!p) { if (previewDialog.open) previewDialog.close(); return; }
+  $('#preview-title').textContent = p.title || (p.loading ? 'Carregando…' : readableUrl(p.url));
+  $('#preview-url').textContent = readableUrl(p.url);
+  if (!previewDialog.open) {
+    previewDialog.showModal();
+    $('#preview-tab').focus();
+    // Depois da animação de abrir (o tamanho final), e de novo por garantia.
+    requestAnimationFrame(sendPreviewBounds);
+    setTimeout(sendPreviewBounds, 250);
+  }
+}
+$('#health-run').onclick = () => send({ type: 'vault:health', online: $<HTMLInputElement>('#health-online').checked });
+
+/** Saúde das senhas: grupos (vazadas, repetidas, fracas) com o login e "Abrir o site" para trocar a senha. */
+function renderPasswordHealth(s: UiState): void {
+  const unlocked = s.vault.status === 'unlocked';
+  const r = s.passwordHealth;
+  const run = $<HTMLButtonElement>('#health-run');
+  run.disabled = !unlocked || r?.status === 'checking';
+  run.textContent = r?.status === 'done' ? 'Verificar de novo' : 'Verificar senhas';
+  const status = $('#health-status');
+  const out = $('#health-result');
+  if (!unlocked) { status.textContent = 'Desbloqueie o Bitwarden para verificar.'; out.replaceChildren(); return; }
+  if (!r) { status.textContent = ''; out.replaceChildren(); return; }
+  if (r.status === 'checking') {
+    status.textContent = r.progress?.total ? `Procurando em vazamentos… ${r.progress.done} de ${r.progress.total}` : 'Verificando…';
+    return;
+  }
+  if (r.status === 'error') { status.textContent = 'Não foi possível verificar agora.'; return; }
+  const problems = r.breached.length + r.reused.length + r.weak.length;
+  status.textContent = `${r.total} ${r.total === 1 ? 'senha conferida' : 'senhas conferidas'}${r.breachCheck === 'error' ? ' (sem conexão com o serviço de vazamentos)' : ''}.`;
+  const key = JSON.stringify(r);
+  if (out.dataset.key === key) return; // não redesenha (nem perde a rolagem) sem mudança
+  out.dataset.key = key;
+  const row = (i: PasswordHealthItem, extra = '') => {
+    const li = el('li');
+    const text = el('span', { className: 'what' });
+    text.append(el('strong', { textContent: i.name }), el('span', { className: 'muted', textContent: [i.username, extra].filter(Boolean).join(' · ') }));
+    li.append(text);
+    if (i.url) {
+      const open = el('button', { type: 'button', textContent: 'Abrir o site' });
+      open.onclick = () => send({ type: 'tab:new', url: i.url! });
+      li.append(open);
+    }
+    return li;
+  };
+  const group = (title: string, hint: string, items: HTMLElement[]) => {
+    if (!items.length) return [];
+    const ul = el('ul', { className: 'health-list' });
+    ul.append(...items);
+    return [el('h4', { textContent: title }), el('p', { className: 'hint', textContent: hint }), ul];
+  };
+  out.replaceChildren(
+    ...(problems === 0 ? [el('p', { className: 'health-ok', textContent: r.breachCheck === 'done' ? 'Tudo certo: nenhuma senha vazada, repetida ou fraca.' : 'Nenhuma senha repetida ou fraca.' })] : []),
+    ...group(`Vazadas (${r.breached.length})`, 'Apareceram em vazamentos de dados: troque-as primeiro, em cada site.',
+      r.breached.map((i) => row(i, `${i.count.toLocaleString('pt-BR')} ${i.count === 1 ? 'vez' : 'vezes'} em vazamentos`))),
+    ...group(`Repetidas (${r.reused.reduce((n, g) => n + g.length, 0)})`, 'A mesma senha em mais de um login: se um site vazar, os outros ficam expostos.',
+      r.reused.flatMap((g, gi) => g.map((i) => row(i, `grupo ${gi + 1} (${g.length} logins)`)))),
+    ...group(`Fracas (${r.weak.length})`, 'Curtas, comuns ou fáceis de adivinhar. O gerador da chave na barra de endereço cria senhas fortes.',
+      r.weak.map((i) => row(i))),
+  );
+}
 // Modo foco: o formulário só é redesenhado ao abrir a seção (não apaga o que está sendo digitado).
 const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 $('#focus-days').replaceChildren(...DAY_NAMES.map((d, i) => {
@@ -1953,6 +2104,8 @@ function renderSettings(s: UiState): void {
   renderAiSettings(s);
   $('#settings-vault-status').textContent = s.vault.status === 'unlocked' ? 'Cofre conectado e desbloqueado.'
     : s.vault.status === 'locked' ? 'Cofre conectado e bloqueado.' : 'Nenhum cofre conectado. Funciona com o Bitwarden oficial ou um servidor próprio (Vaultwarden).';
+  renderPasswordHealth(s);
+  renderWebApps(s);
   const a = s.updateAbout;
   $('#about-version').textContent = `Apollo ${a.version}`;
   $('#about-status').textContent = !a.enabled ? 'Verificação de versões desligada nesta cópia (desenvolvimento).'
@@ -2153,10 +2306,18 @@ function renderVault(s: UiState): void {
 
 function openVault(): void {
   if (!state) return;
-  vaultDialog.showModal();
+  if (!vaultDialog.open) vaultDialog.showModal();
   renderVault(state);
   const focus = state.vault.status === 'locked' ? '#vault-password' : state.vault.status === 'disconnected' ? '#vault-client-id' : null;
-  if (focus) $(focus).focus();
+  if (!focus) return;
+  $(focus).focus();
+  // Vindo da chave (ou da página), o teclado chega à interface um instante depois, e o navegador
+  // devolve o cursor para onde ele estava antes: põe de novo no campo.
+  if (!document.hasFocus()) {
+    window.addEventListener('focus', () => {
+      if (vaultDialog.open && (document.activeElement === document.body || document.activeElement === null)) $(focus).focus();
+    }, { once: true });
+  }
 }
 
 $('#vault-btn').onclick = openVault;
@@ -3069,10 +3230,12 @@ $('#split-btn').onclick = () => {
   const s = state;
   const active = s.tabs.find((t) => t.id === s.activeTabId);
   if (!active) return;
-  if (s.split && (s.split.a === active.id || s.split.b === active.id)) return send({ type: 'split:close' });
-  if (s.tabs.length < 2) return;
-  const i = s.tabs.findIndex((t) => t.id === active.id);
-  send({ type: 'split:open', tabId: s.tabs[i > 0 ? i - 1 : 1].id });
+  // Na tela dividida: põe mais uma aba (até 4); cheia, sai.
+  const sp = s.split && s.split.tabs.includes(active.id) ? s.split : null;
+  if (sp && sp.tabs.length >= SPLIT_MAX) return send({ type: 'split:close' });
+  const next = splitCandidate(s, active.id, sp?.tabs ?? []);
+  if (next) send({ type: 'split:open', tabId: next });
+  else if (sp) send({ type: 'split:close' });
 };
 renderRail();
 
@@ -3143,7 +3306,15 @@ window.apollo.onState((next) => {
 });
 
 window.apollo.onEvent((event) => {
-  if (event.type === 'page-shot') {
+  if (event.type === 'drag-holes') {
+    // Regressão: a parte de um botão das janelas flutuantes sobre a barra de cima virava "arrastar a
+    // janela" e não recebia o clique. Um buraco sem arrastar sobre cada uma.
+    $('#drag-holes').replaceChildren(...event.rects.map((r) => {
+      const d = el('div');
+      Object.assign(d.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+      return d;
+    }));
+  } else if (event.type === 'page-shot') {
     void showPageShots(event.token, event.shots);
   } else if (event.type === 'open-palette') {
     openPalette();
@@ -3152,7 +3323,7 @@ window.apollo.onEvent((event) => {
   } else if (event.type === 'totp-codes') {
     if (totpDialog.open) { totpItems = event.items; renderTotpList(); }
   } else if (event.type === 'open-vault') {
-    if (!vaultDialog.open) openVault();
+    openVault(); // já aberta: só leva o cursor para o campo
   } else if (event.type === 'open-find') {
     openFind();
   } else if (event.type === 'edit-bookmark') {

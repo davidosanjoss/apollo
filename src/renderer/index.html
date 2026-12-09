@@ -176,6 +176,7 @@
           <button type="button" data-section="vault">Bitwarden</button>
           <button type="button" data-section="ai">IA</button>
           <button type="button" data-section="modules">Módulos e personalizações</button>
+          <button type="button" data-section="apps">Aplicativos</button>
           <button type="button" data-section="about">Sobre o Apollo</button>
         </nav>
         <div id="settings-body">
@@ -364,6 +365,12 @@
               <option value="0">Em todo o domínio (ex.: qualquer *.ufmg.br)</option>
             </select></label>
             <p class="hint">Vale para logins sem regra própria; a "detecção de correspondência" de cada login no Bitwarden tem prioridade.</p>
+            <h3>Saúde das senhas</h3>
+            <p class="hint">Procura senhas fracas e senhas repetidas em mais de um site. A conferência é feita aqui; as senhas não aparecem na tela nem saem do computador.</p>
+            <label class="remember"><input type="checkbox" id="health-online" checked> Também procurar em vazamentos conhecidos (Have I Been Pwned)</label>
+            <p class="hint">Só os 5 primeiros caracteres de um código da senha (SHA-1) vão ao serviço, que devolve centenas de códigos parecidos; a comparação é feita aqui.</p>
+            <p><button type="button" id="health-run">Verificar senhas</button> <span class="hint" id="health-status"></span></p>
+            <div id="health-result"></div>
           </div>
 
           <div class="settings-section" data-section="modules" hidden>
@@ -405,6 +412,13 @@
             <p class="hint">O uso é cobrado pelo provedor, na sua conta de API (é separado da assinatura do app de chat). Só o que você manda no painel sai do computador: o texto da página ou uma captura vão apenas quando você os anexa.</p>
           </div>
 
+          <div class="settings-section" data-section="apps" hidden>
+            <h2>Aplicativos</h2>
+            <p class="hint">Sites instalados como aplicativo abrem numa janela própria, sem abas nem barra de endereço, com os logins do workspace, e ganham um atalho no menu do sistema. Para instalar: botão direito na aba → "Instalar o site como aplicativo", ou Ctrl+K.</p>
+            <ul id="apps-list" class="health-list"></ul>
+            <p class="hint" id="apps-empty">Nenhum aplicativo instalado.</p>
+          </div>
+
           <div class="settings-section" data-section="about" hidden>
             <h2>Sobre o Apollo</h2>
             <p id="about-version"></p>
@@ -420,7 +434,7 @@
       <!-- Área onde o processo principal posiciona a página da aba ativa. -->
       <div id="views">
         <!-- Tela dividida: divisória e a faixa da metade ativa (as páginas ficam ao redor). -->
-        <div id="split-divider" hidden title="Arraste para ajustar · duplo clique: meio a meio"></div>
+        <div id="split-dividers" hidden></div>
         <div id="split-bar" hidden></div>
         <!-- Página inicial desenhada pela interface (sem processo próprio). -->
         <section id="home-view" hidden>
@@ -693,6 +707,17 @@
     </form>
   </dialog>
 
+  <!-- Prévia de link: a página da prévia é desenhada pelo processo principal no #preview-frame. -->
+  <dialog id="preview-dialog" class="card">
+    <header class="preview-head">
+      <span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></span>
+      <span class="mhead-txt"><strong id="preview-title">Prévia</strong><span class="msub" id="preview-url"></span></span>
+      <button type="button" id="preview-tab" class="primary">Abrir em aba</button>
+      <button type="button" id="preview-close" class="icon-btn" title="Fechar (Esc)" aria-label="Fechar">×</button>
+    </header>
+    <div id="preview-frame"></div>
+  </dialog>
+
   <dialog id="qr-dialog" class="card">
     <form method="dialog">
       <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 2h10v20H7zM11 18h2"/></svg></span><span class="mhead-txt"><h2>Abrir no celular</h2><span class="msub">Aponte a câmera do celular para o código</span></span></header>
@@ -880,6 +905,8 @@
 
   <!-- Fotos das páginas atrás das janelas abertas (desfocadas pelo ::backdrop). -->
   <div id="page-shots" aria-hidden="true"></div>
+  <!-- Por último: os buracos sem arrastar valem por cima das áreas de arrastar da barra. -->
+  <div id="drag-holes" aria-hidden="true"></div>
   <script src="app.js"></script>
 </body>
 </html>

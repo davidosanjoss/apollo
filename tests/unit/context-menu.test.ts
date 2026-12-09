@@ -19,11 +19,19 @@ describe('menu de contexto', () => {
 
   it('link: abrir (frente/fundo), copiar endereço e texto, salvar', () => {
     const m = buildContextMenu(info({ linkURL: 'https://a.com/x', linkText: ' Ir ' }), st);
-    expect(labels(m)).toEqual(['Abrir link em nova aba', 'Abrir link em segundo plano', 'Ler depois', 'Copiar endereço do link',
+    expect(labels(m)).toEqual(['Abrir link em nova aba', 'Abrir link em segundo plano', 'Prévia do link (Shift+Alt+clique)', 'Ler depois', 'Copiar endereço do link',
       'Copiar texto do link', 'Salvar link como…', '—', 'Inspecionar']);
     expect(find(m, 'Ler depois').action).toEqual({ kind: 'read-later', url: 'https://a.com/x', title: 'Ir' });
     expect(find(m, 'Abrir link em segundo plano').action).toEqual({ kind: 'open-link', url: 'https://a.com/x', background: true });
     expect(find(m, 'Copiar texto do link').action).toEqual({ kind: 'copy-text', text: 'Ir' });
+    expect(find(m, 'Prévia do link (Shift+Alt+clique)').action).toEqual({ kind: 'preview', url: 'https://a.com/x' });
+  });
+
+  it('esconder elemento: só numa aba com site; "mostrar de novo" quando há escondidos', () => {
+    const page = (s: object) => labels(buildContextMenu(info({}), { ...st, darkOn: false, ...s }));
+    expect(page({ tab: true })).toContain('Esconder um elemento…');
+    expect(page({ tab: false })).not.toContain('Esconder um elemento…');
+    expect(page({ tab: true, hiddenCount: 2 })).toContain('Mostrar de novo os elementos escondidos (2)');
   });
 
   it('link javascript: não ganha "abrir"', () => {

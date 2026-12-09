@@ -7,6 +7,7 @@ export interface ModuleDef { id: ModuleId; name: string; description: string }
 
 export const MODULES: ModuleDef[] = [
   { id: 'gpc', name: 'Global Privacy Control', description: 'Envia o sinal "não venda/compartilhe meus dados" (Sec-GPC) a todos os sites.' },
+  { id: 'safeBrowsing', name: 'Aviso de sites perigosos', description: 'Avisa antes de abrir sites de golpe (phishing) e de vírus, pelas listas públicas que o uBlock Origin usa. As listas são baixadas inteiras a cada 12 h: nenhum endereço visitado sai do computador.' },
   { id: 'cosmetics', name: 'Filtros cosméticos e scriptlets', description: 'Esconde espaços de anúncio e bloqueia anúncios dentro de sites como o YouTube.' },
   { id: 'vaultSave', name: 'Oferecer salvar senhas', description: 'Ao fazer login num site, pergunta se quer salvar/atualizar no Bitwarden.' },
   { id: 'hibernation', name: 'Hibernação automática', description: 'Libera a memória de abas paradas (as regras de cada workspace continuam valendo).' },

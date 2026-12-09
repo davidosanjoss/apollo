@@ -6,6 +6,7 @@ import path from 'node:path';
 import { WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron';
 import type { PopoverItem } from '../shared/types';
 import { themeWebContents } from './theme-css';
+import { trackFloatingView } from './drag-holes';
 
 export const POPOVER_URL = 'apollo://popover/index.html';
 /** Medidas iguais ao CSS de src/pages/popover. */
@@ -13,9 +14,33 @@ export const POPOVER_ROW = 36;
 export const POPOVER_PAD = 8;
 export const POPOVER_TITLE = 34;
 export const POPOVER_WIDTH = 320;
+/** Menus de contexto (botão direito): linhas mais baixas e uma divisória fina. */
+export const POPOVER_ROW_DENSE = 30;
+export const POPOVER_SEP = 9;
+export const POPOVER_WIDTH_DENSE = 320;
 
-export function popoverHeight(count: number, titled: boolean): number {
-  return count * POPOVER_ROW + POPOVER_PAD * 2 + (titled ? POPOVER_TITLE : 0) + 2;
+/** Altura do menu: `rows` é a quantidade de linhas comuns, ou as linhas (com divisórias). */
+export function popoverHeight(rows: number | PopoverItem[], titled: boolean, dense = false): number {
+  const row = dense ? POPOVER_ROW_DENSE : POPOVER_ROW;
+  const body = typeof rows === 'number' ? rows * row : rows.reduce((h, it) => h + (it.separator ? POPOVER_SEP : row), 0);
+  return body + POPOVER_PAD * 2 + (titled ? POPOVER_TITLE : 0) + 2;
+}
+
+/**
+ * Menu de contexto no ponto (x, y), como o nativo: abre para a direita e para baixo; sem
+ * espaço, vira para o outro lado; maior que a janela, encolhe (e a lista rola).
+ */
+export function contextMenuBounds(p: { x: number; y: number }, items: PopoverItem[], titled: boolean,
+  win: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  const width = Math.min(POPOVER_WIDTH_DENSE, win.width);
+  const height = Math.min(popoverHeight(items, titled, true), win.height);
+  const x = p.x + width <= win.width ? p.x : p.x - width;
+  const y = p.y + height <= win.height ? p.y : p.y - height;
+  return {
+    x: Math.max(0, Math.min(Math.round(x), win.width - width)),
+    y: Math.max(0, Math.min(Math.round(y), win.height - height)),
+    width, height,
+  };
 }
 
 /**
@@ -23,7 +48,7 @@ export function popoverHeight(count: number, titled: boolean): number {
  * `side`: 'right' abre para a direita de x; 'left' termina em x (abre para a esquerda).
  * `align`: 'top' começa em y; 'bottom' termina em y.
  */
-export function popoverBounds(at: { x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom' }, count: number, titled: boolean,
+export function popoverBounds(at: { x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom' }, count: number | PopoverItem[], titled: boolean,
   win: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
   const width = Math.min(POPOVER_WIDTH, win.width);
   const height = Math.min(popoverHeight(count, titled), win.height);
@@ -56,6 +81,7 @@ export class Popover {
     });
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
+    trackFloatingView(view);
     const wc = view.webContents;
     themeWebContents(wc);
     wc.on('will-navigate', (e) => e.preventDefault());
@@ -67,18 +93,21 @@ export class Popover {
     return view;
   }
 
-  show(menuId: string, at: { x: number; y: number; side: 'left' | 'right'; align: 'top' | 'bottom' }, title: string, items: PopoverItem[]): void {
+  /** `at` com side/align: menu da interface. Só {x, y}: menu de contexto naquele ponto (linhas mais baixas). */
+  show(menuId: string, at: { x: number; y: number; side?: 'left' | 'right'; align?: 'top' | 'bottom' }, title: string, items: PopoverItem[]): void {
     if (this.win.isDestroyed()) return;
     const view = this.ensure();
     const [width, height] = this.win.getContentSize();
     const reopen = this.menuId === menuId;
+    const dense = !at.side || !at.align;
     this.menuId = menuId;
     this.lastShown = { menuId, title, items };
     this.win.contentView.addChildView(view); // para o topo (acima da página e dos painéis)
-    view.setBounds(popoverBounds(at, items.length, Boolean(title), { width, height }));
+    view.setBounds(dense ? contextMenuBounds(at, items, Boolean(title), { width, height })
+      : popoverBounds({ x: at.x, y: at.y, side: at.side!, align: at.align! }, items, Boolean(title), { width, height }));
     void this.ready?.then(() => {
       if (view.webContents.isDestroyed() || this.menuId !== menuId) return;
-      view.webContents.send('popover:items', { title, items });
+      view.webContents.send('popover:items', { title, items, dense });
       view.setVisible(true);
       if (!reopen || !view.webContents.isFocused()) view.webContents.focus();
     });

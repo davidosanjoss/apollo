@@ -166,7 +166,8 @@ describe('escudo na barra de endereço', () => {
     expect(await tpc()).toBe(false); // a janela continua aberta depois do recarregar
     expect((await app.state()).sitePrivacy!.siteRules).toMatchObject({ ads: false, thirdPartyCookies: false });
 
-    await app.ui.mouseClick('#shield-btn');
+    // O escudo abre e fecha a janela: só clica se ela não ficou aberta.
+    if (!(await sh.eval<boolean>(`Boolean(document.querySelector('header strong'))`))) await app.ui.mouseClick('#shield-btn');
     await waitFor(async () => (await sh.eval<boolean>(`Boolean(document.querySelector('.row[data-key="reset"]'))`)), 'linha "Usar o padrão"');
     // Clique direto na linha: o mouseClick do teste rola a página da folha (que não rola) e erra a altura.
     await sh.eval(`document.querySelector('.row[data-key="reset"]').click(); 1`);

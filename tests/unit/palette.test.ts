@@ -45,7 +45,7 @@ describe('rank', () => {
 // ------------------------------------------------------------ itens
 
 const tab = (id: string, title: string, over: object = {}) => ({ id, title, url: `https://${id}.com/`, favicon: null, loading: false,
-  canGoBack: false, canGoForward: false, dormant: false, live: true, pinned: false, keepAwake: false, groupId: null, ...over });
+  canGoBack: false, canGoForward: false, dormant: false, live: true, pinned: false, keepAwake: false, groupId: null, audible: false, muted: false, mini: false, ...over });
 const ws = (id: string, name: string) => ({ id, name, color: '#000000', home: '', hibernateAfterMin: 30, privacy: {} as never, temporary: false });
 
 function state(over: Partial<UiState> = {}): UiState {
@@ -53,7 +53,7 @@ function state(over: Partial<UiState> = {}): UiState {
     workspaces: [ws('w1', 'Pessoal'), ws('w2', 'Trabalho')], activeWorkspaceId: 'w1',
     tabs: [tab('a', 'Aba atual')], groups: [], activeTabId: 'a',
     paletteTabs: [{ id: 'a', title: 'Aba atual', url: 'https://a.com/', workspaceId: 'w1' }, { id: 't', title: 'Teams', url: 'https://teams.microsoft.com/', workspaceId: 'w2' }],
-    vault: { status: 'disconnected' } as UiState['vault'], vaultSite: null, sitePrivacy: null, memory: null,
+    vault: { status: 'disconnected' } as UiState['vault'], vaultSite: null, sitePrivacy: null, memory: null, pip: { available: false, active: false },
     ...over,
   } as UiState;
 }
@@ -160,5 +160,14 @@ describe('favoritos em pastas na paleta', () => {
     ];
     const items = buildItems({ state: state({ bookmarks, activeBookmarkId: null }), query: '', openUrl: null }).filter((i) => i.group === 'Favoritos');
     expect(items.map((i) => [i.title, i.detail])).toEqual([['Cálculo', 'Faculdade › moodle.ufmg.br/c']]);
+  });
+});
+
+describe('vídeo na paleta', () => {
+  it('velocidade e volume só quando a aba tem vídeo', () => {
+    expect(buildItems({ state: state(), query: '', openUrl: null }).some((i) => i.id.startsWith('act:video-'))).toBe(false);
+    const items = buildItems({ state: state({ pip: { available: true, active: true } }), query: '', openUrl: null });
+    expect(items.find((i) => i.id === 'act:video-rate-1.5')?.title).toBe('Velocidade do vídeo: 1,5×');
+    expect(items.find((i) => i.id === 'act:video-volume-5')?.action).toEqual({ kind: 'command', command: { type: 'video:volume', gain: 5 } });
   });
 });

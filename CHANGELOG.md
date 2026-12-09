@@ -4,6 +4,55 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-09
+
+### Adicionado
+
+- Silenciar aba: um alto-falante aparece na aba que toca som; clicar nele silencia (ou devolve o som). Também por Ctrl+M (como no Firefox), pelo botão direito na aba e pelo Ctrl+K, que tem ainda "Silenciar todas as abas" e "Reativar o som de todas as abas". A aba continua silenciada se hibernar e acordar.
+- Velocidade e volume do vídeo: ao passar o mouse no vídeo, ao lado de "Vídeo flutuante" aparecem a velocidade (0,25× a 3×) e o volume, que vai até 500% para vídeo ou aula com som baixo (como no Opera). Também pelo Ctrl+K, inclusive com o vídeo flutuando. O reforço de volume fica desativado em vídeo de outro site que não permite processar o som (ele ficaria mudo).
+- Aviso de sites perigosos, ligado por padrão: sites de golpe (phishing) e de vírus mostram um aviso no lugar da página, com "Voltar para um lugar seguro" e "Entendo o risco, continuar" (libera o site só naquela aba). Usa as listas públicas que o uBlock Origin usa (malware-filter: OpenPhish, PhishTank, URLhaus), baixadas inteiras a cada 12 h: nenhum endereço visitado sai do computador. Desliga em Configurações → Módulos.
+- Saúde das senhas (Configurações → Bitwarden → Verificar senhas): mostra as senhas vazadas, repetidas em mais de um site e fracas, cada uma com "Abrir o site" para trocar. A conferência é feita no computador; as senhas não aparecem na tela. Os vazamentos são procurados no Have I Been Pwned por k-anonimato (só os 5 primeiros caracteres do SHA-1 da senha saem; dá para desligar).
+- Esconder um elemento com um clique (botão direito na página → "Esconder um elemento…", ou Ctrl+K): aponte o banner, a caixa de comentários ou o aviso chato e clique; ele some daquele site para sempre (em todas as abas e workspaces). ↑ pega o bloco maior, Esc cancela. "Mostrar de novo os elementos escondidos" desfaz.
+- Prévia de link (Shift+Alt+clique no link, como no Firefox, ou botão direito → "Prévia do link"): a página abre numa janela por cima, com a de trás desfocada, sem criar aba. "Abrir em aba" leva para uma aba; Esc ou × fecham. Usa os logins do workspace.
+- Instalar um site como aplicativo (botão direito na aba → "Instalar o site como aplicativo", ou Ctrl+K): o site abre numa janela própria, sem abas nem barra de endereço, com os logins do workspace e o bloqueador, e ganha um atalho no menu de aplicativos (Linux) ou no menu Iniciar (Windows), com o ícone do site. Pelo atalho, abre só o aplicativo; links para outros sites viram abas no Apollo. Configurações → Aplicativos lista, abre e remove. No Mac ainda não há atalho no sistema (abre pelo Ctrl+K ou pelas Configurações).
+- Mini janela sempre por cima (botão direito na aba → "Abrir em mini janela", ou Ctrl+K): a página da aba vai para uma janelinha no canto da tela, por cima das outras janelas, sem recarregar (vídeo, chat e rolagem continuam). Clicar na aba ou fechar a mini janela traz a página de volta. No KDE (Wayland), o script do KWin do vídeo flutuante também mantém a mini janela por cima.
+- Tela dividida em até 4 abas: com a tela já dividida, "Adicionar à tela dividida" (botão direito na aba, Ctrl+K ou o botão da barra lateral) põe mais uma. Duas ou três ficam em colunas; em grade, três viram uma à esquerda e duas empilhadas à direita, e quatro viram 2×2 (a quarta já arruma em grade). As divisórias da grade se arrastam nos dois sentidos (duplo clique: meio a meio). "Tirar da tela dividida" remove só uma aba; fechar uma das três mantém as outras duas divididas. A divisão salva das versões anteriores continua valendo.
+- Fechar abas duplicadas (botão direito na aba ou Ctrl+K): fecha as cópias da mesma página no workspace e mantém uma (a ativa, a fixada ou a primeira). Fixadas e páginas iniciais nunca fecham.
+- Benchmark de desempenho (`npm run bench`): abre o Apollo e mede abrir, memória, carregar página, trocar de aba e abrir janelas, e compara com a medição anterior. Cada versão passa a ter a tabela de desempenho nas notas (ver `benchmarks/README.md`).
+
+### Alterado
+- Os menus do botão direito (na página, na aba, nos grupos, nos painéis, nas permissões e nas pastas de favoritos) agora seguem o visual do Apollo, como os menus das pastas e do "⋯", em vez do menu do sistema. Mostram ✓ nas opções marcadas e os atalhos à direita. Os submenus abrem no lugar, com "Voltar", e funcionam pelo teclado (setas, → entra, ← volta, Esc fecha).
+
+### Corrigido
+
+- O botão Pausar da janela de Proteção só respondia na parte de baixo: a parte sobre a barra de cima arrastava a janela do Apollo. O mesmo valia para os outros botões das janelas e menus que ficam sobre a barra.
+- "Desbloquear…" pela chave na barra do endereço já abre o Bitwarden com o cursor na senha mestra, pronto para digitar.
+- As janelas do Bitwarden, da proteção e das permissões às vezes não fechavam, nem clicando fora nem em outro botão. Agora qualquer clique fora fecha, e clicar de novo no mesmo botão também.
+- O botão "Vídeo flutuante" em cima do vídeo não aparecia no YouTube (e em outros sites que exigem Trusted Types).
+
+### Desempenho
+
+Medido no commit 8c2ae9b (antes só da mudança nos menus).
+
+2026-12-09 · Electron 45.2.1+wvcus · 11th Gen Intel(R) Core(TM) i5-11400F @ 2.60GHz, 12 núcleos, 31 GB · linux 7.3.6-1-cachyos · mediana de 5+ medidas
+Comparado com v1.1.0 (271edb6-local, 2026-12-09) na mesma máquina.
+
+| Medida | Resultado | Antes | Diferença |
+|---|---:|---:|---:|
+| Abrir o Apollo (perfil novo) | 498.7 ms | 509.5 ms | -10.8 ms (-2%) |
+| Memória parado, logo depois de abrir | 684.2 MB | 683.8 MB | +0.4 MB (+0%) |
+| Reabrir com 5 abas salvas | 517.8 ms | 505.9 ms | +11.9 ms (+2%) |
+| Carregar página pesada (até o load) | 82.7 ms | 78.9 ms | +3.8 ms (+5%) |
+| Carregar página pesada (DOM pronto) | 36 ms | 34.5 ms | +1.5 ms (+4%) |
+| JavaScript na página (laço fixo) | 12.1 ms | 12.3 ms | -0.2 ms (-2%) |
+| Canvas na página (desenhar e ler 60×) | 137.5 ms | 131.4 ms | +6.1 ms (+5%) |
+| Abrir nova aba | 2.8 ms | 2.7 ms | +0.1 ms (+4%) |
+| Trocar de aba | 3 ms | 2.8 ms | +0.2 ms (+7%) |
+| Abrir uma janela (workspace) sobre a página | 14.4 ms | 12.9 ms | +1.5 ms (+12%) |
+| Memória com 10 abas pesadas abertas | 2428.4 MB | 2421.8 MB | +6.6 MB (+0%) |
+
+Nenhuma medida ficou mais de 10% pior.
+
 ## [1.1.0] - 2026-12-06
 
 ### Adicionado

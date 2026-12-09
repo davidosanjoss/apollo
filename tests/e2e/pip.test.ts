@@ -77,3 +77,29 @@ describe('vídeo flutuante', () => {
     await waitFor(floating, 'flutuou ao trocar de aba');
   });
 });
+
+describe('vídeo flutuante em site com Trusted Types (YouTube)', () => {
+  // Regressão: o YouTube exige Trusted Types e o botão era montado com innerHTML: o navegador
+  // recusava e o botão nunca aparecia (sem vídeo flutuante pelo botão no YouTube).
+  it('o botão aparece em cima do vídeo e põe o vídeo flutuando', async () => {
+    await app.send({ type: 'tab:navigate', url: `${site.url}/video?tt=1` });
+    await app.until((s) => app.activeTab(s).url.includes('tt=1') && !app.activeTab(s).loading, 'vídeo com Trusted Types');
+    const tt = await app.page(`${site.url}/video?tt=1`);
+    try {
+      await waitFor(() => tt.eval<boolean>(`document.querySelector('video').readyState >= 1`), 'vídeo com imagem');
+      const at = await tt.eval<{ x: number; y: number }>(`(() => { const r = document.querySelector('video').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: Math.max(r.top, 0) + 12 + 15 }; })()`);
+      const move = (type: string, p: { x: number; y: number }) => tt.call('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      await move('mouseMoved', { x: at.x, y: at.y + 60 });
+      await waitFor(() => tt.eval<boolean>(`document.querySelectorAll('apollo-pip').length === 1`), 'botão no vídeo');
+      await new Promise((r) => setTimeout(r, 400));
+      await move('mouseMoved', at);
+      await move('mousePressed', at);
+      await move('mouseReleased', at);
+      await waitFor(() => tt.eval<boolean>('!!document.pictureInPictureElement'), 'flutuando');
+      await tt.eval(`document.exitPictureInPicture().then(() => true)`);
+    } finally {
+      tt.close();
+    }
+  });
+});

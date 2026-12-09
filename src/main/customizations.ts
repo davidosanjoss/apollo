@@ -29,3 +29,17 @@ export function siteMatches(sites: string, url: string): boolean {
 export function customizationsFor(list: Customization[], url: string): Customization[] {
   return list.filter((c) => c.enabled && siteMatches(c.sites, url));
 }
+
+/**
+ * Seletor de "esconder elemento" vindo da página: só texto curto, sem nada que feche a regra
+ * ({ } ;), comentário ou at-rule — assim o CSS montado nunca vira outra coisa.
+ */
+export function validHideSelector(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s.length > 600 || /[{};@<\n\r]|\/\*/.test(s)) return null;
+  return s;
+}
+
+/** Regra que esconde os seletores (cada um separado: um seletor inválido não derruba os outros). */
+export const hideCss = (selectors: string[]) => selectors.map((s) => `${s} { display: none !important; }`).join('\n');

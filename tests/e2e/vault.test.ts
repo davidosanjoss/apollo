@@ -58,6 +58,19 @@ describe('cofre do Bitwarden', () => {
     for (const s of [SECRET, FIXTURE_PASSWORD, 'senha-outlook', 'eu@empresa.com']) expect(bytes.includes(Buffer.from(s)), s).toBe(false);
   });
 
+  // Regressão: o campo tinha o cursor, mas o teclado ficava na janela da chave e digitar não ia para ele.
+  it('"Desbloquear…" pela chave: já dá para digitar a senha mestra', async () => {
+    expect((await app.state()).vault.status).toBe('locked');
+    await app.send({ type: 'vault:menu', x: 600, y: 40 });
+    const sheet = await app.page('apollo://sheet/index.html?vault');
+    await waitFor(() => sheet.eval<boolean>(`[...document.querySelectorAll('.row')].some((r) => r.textContent.includes('Desbloquear'))`), 'Desbloquear… na chave');
+    await waitFor(() => sheet.eval<boolean>('document.hasFocus()'), 'chave com o teclado');
+    await sheet.eval(`[...document.querySelectorAll('.row')].find((r) => r.textContent.includes('Desbloquear')).click(); 1`);
+    await waitFor(() => app.ui.eval<boolean>(`document.getElementById('vault-dialog').open`), 'janela do Bitwarden');
+    await waitFor(() => app.ui.eval<boolean>(`document.hasFocus() && document.activeElement?.id === 'vault-password'`), 'teclado na senha mestra');
+    await app.ui.eval(`document.getElementById('vault-dialog').close(); true`);
+  });
+
   it('senha mestra errada: erro; certa: desbloqueia', async () => {
     await app.send({ type: 'vault:unlock', password: 'errada' });
     await app.until((x) => x.vault.error === 'senha mestra incorreta', 'erro');

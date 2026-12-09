@@ -185,6 +185,15 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 #custom-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); cursor: pointer; }
 #custom-list li .sites { color: var(--muted); font-size: 12px; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #custom-list li.off { opacity: .55; }
+.health-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.health-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); }
+.health-list .what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.health-list .what > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.health-list .muted { color: var(--muted); font-size: 12px; }
+#health-result h4 { margin: 18px 0 2px; font-size: 13px; font-weight: 600; }
+#health-result h4 + .hint { margin: 0 0 8px; }
+.health-ok { color: var(--accent); font-weight: 500; }
+#health-status { margin-left: 8px; }
 :is(dialog, #settings-page) textarea { background: var(--bg); border: 1px solid var(--panel-2); color: var(--text); border-radius: 6px; padding: 7px 9px;
   font: 12px ui-monospace, monospace; resize: vertical; }
 
@@ -311,17 +320,36 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 .tab.active { background: var(--page); color: var(--text); font-weight: 600; border-color: var(--line); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
 .tab.in-split .title::before { content: '◧ '; color: var(--accent); }
 /* Vão entre as metades: alça no meio, como se as duas páginas estivessem encaixadas. */
-#split-divider { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; background: var(--bg); z-index: 1; }
-#split-divider::after { content: ''; position: absolute; left: 1px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px;
-  background: var(--off); animation: split-handle .5s ease .3s both; }
-#split-divider:hover::after, #split-divider.dragging::after { background: var(--accent); }
-@keyframes split-handle { from { opacity: 0; transform: scaleY(.4); } }
+#split-dividers { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.split-divider { position: absolute; background: var(--bg); pointer-events: auto; }
+.split-divider.x { cursor: col-resize; }
+.split-divider.y { cursor: row-resize; }
+.split-divider.fixed { cursor: default; }
+.split-divider::after { content: ''; position: absolute; border-radius: 2px; background: var(--off); animation: split-handle .5s ease .3s both; }
+.split-divider.x::after { left: 1px; top: 50%; width: 4px; height: 44px; margin-top: -22px; }
+.split-divider.y::after { top: 1px; left: 50%; height: 4px; width: 44px; margin-left: -22px; }
+.split-divider.fixed::after { display: none; }
+.split-divider:hover::after, .split-divider.dragging::after { background: var(--accent); }
+@keyframes split-handle { from { opacity: 0; transform: scale(.4); } }
 #split-bar { position: absolute; top: 0; height: 3px; background: var(--ws-color, var(--accent)); z-index: 1; }
 .tab img { width: 16px; height: 16px; flex-shrink: 0; }
 .tab .title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab .close { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 5px; width: 20px; height: 20px; padding: 0; opacity: 0; }
 .tab:hover .close, .tab.active .close { opacity: 1; }
 .tab .close:hover { background: var(--sel); color: var(--text); }
+.tab .audio { border: 0; background: none; color: var(--icon); cursor: pointer; border-radius: 5px; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center; flex-shrink: 0; }
+.tab .audio[hidden] { display: none; }
+/* Na mini janela: título em itálico, com o ícone de janelinha. */
+.tab.mini .title { font-style: italic; color: var(--muted); }
+.tab.mini .title::before { content: '⧉ '; font-style: normal; color: var(--accent); }
+.tab .audio:hover { background: var(--sel); color: var(--text); }
+.tab .audio svg { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.tab.muted .audio { color: var(--muted); }
+/* Fixada (só o ícone): o alto-falante fica no canto, por cima do ícone. */
+.tab.pinned { position: relative; }
+.tab.pinned .audio { position: absolute; right: -2px; bottom: -3px; width: 16px; height: 16px; background: var(--panel); border-radius: 50%; }
+.tab.pinned .audio svg { width: 11px; height: 11px; }
 .tab[hidden] { display: none; }
 
 /* fixadas: compactas, só o ícone */
@@ -935,6 +963,17 @@ input.switch:disabled { opacity: .5; cursor: default; }
 
 /* ---------- janelas no visual novo (class="card"): cabeçalho com ícone, corpo que rola, rodapé fixo ---------- */
 dialog.card { padding: 0; overflow: hidden; }
+/* Prévia de link: quase a área toda; o miolo é a página da prévia (processo principal). */
+#preview-dialog { width: min(1200px, 88vw); height: 86vh; max-width: none; max-height: none; }
+#preview-dialog[open] { display: flex; flex-direction: column; }
+.preview-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.preview-head .mbadge { width: 30px; height: 30px; }
+.preview-head strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.preview-head .msub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#preview-tab { border: 1px solid var(--accent); border-radius: 8px; height: 32px; padding: 0 14px; background: var(--accent); color: #fff;
+  cursor: pointer; font: inherit; font-weight: 500; flex-shrink: 0; }
+#preview-close { font-size: 20px; width: 32px; height: 32px; color: var(--icon); flex-shrink: 0; }
+#preview-frame { flex: 1; min-height: 0; background: var(--page); }
 dialog.card > form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
 .mhead { display: flex; align-items: center; gap: 12px; padding: 20px 20px 14px; flex-shrink: 0; }
 .mbadge { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
@@ -973,3 +1012,7 @@ dialog.card .list-card:empty { display: none; }
 body.mac #window-controls { display: none; }
 /* Recolhida, a barra ainda precisa caber os três botões do semáforo. */
 body.mac.side-collapsed #sidebar { width: 84px; }
+
+/* Buracos na área de arrastar a janela, debaixo das janelas e menus flutuantes (nativos, por cima). */
+#drag-holes { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+#drag-holes > div { position: absolute; -webkit-app-region: no-drag; app-region: no-drag; }

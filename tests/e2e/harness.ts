@@ -52,12 +52,18 @@ export async function startSite(): Promise<TestSite> {
     const u = new URL(req.url ?? '/', 'http://x');
     hits.push(u.pathname);
     cookies.set(u.pathname, req.headers.cookie ?? '');
-    const html = (body: string, title = 'Teste') => {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    const html = (body: string, title = 'Teste', headers: Record<string, string> = {}) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers });
       res.end(`<!doctype html><title>${title}</title><body>${body}</body>`);
     };
     switch (u.pathname) {
       case '/page': return html('ok', u.searchParams.get('title') ?? 'Teste');
+      case '/preview-links': return html(`<p style="padding:40px"><a id="l" href="/page?title=Destino">Destino</a></p>`, 'Links');
+      case '/hide-me': return html(`<div class="topo" style="height:60px">Topo</div>
+        <div class="anuncio-chato" style="width:300px;height:120px;background:#fc0">Compre já</div><p id="texto">Texto</p>`, u.searchParams.get('title') ?? 'Esconder');
+      // Toca um som contínuo (oscilador do Web Audio), para a aba "tocando som".
+      case '/beep': return html(`<script>const c = new AudioContext(); const o = c.createOscillator(); const g = c.createGain(); g.gain.value = 0.05;
+        o.connect(g).connect(c.destination); o.start(); window.__ctx = c;</script>`, u.searchParams.get('title') ?? 'Beep');
       case '/blocktest':
         // Página em 127.0.0.1 que carrega um "anúncio" e um "rastreador" de localhost (terceiros).
         return html(`<script src="http://localhost:${port}/ads/banner.js"></script>
@@ -292,13 +298,44 @@ export async function startSite(): Promise<TestSite> {
         return html(`<input id="campo"><script>
           addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });
         </script>`, 'Formulário');
+      // Vídeo com som num blob: (como o YouTube, que usa MSE): grava 1,5 s de canvas + oscilador e
+      // toca em loop. Velocidade e reforço de volume funcionam nele (numa stream ao vivo, não).
+      case '/video-sound':
+        return html(`<canvas width="64" height="64"></canvas><video autoplay loop style="width: 480px; height: 270px"></video><script>
+          const c = document.querySelector('canvas'); const g = c.getContext('2d'); let n = 0;
+          setInterval(() => { g.fillStyle = n++ % 2 ? '#c33' : '#33c'; g.fillRect(0, 0, 64, 64); }, 50);
+          const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start();
+          const s = c.captureStream(20); s.addTrack(d.stream.getAudioTracks()[0]);
+          const rec = new MediaRecorder(s); const parts = [];
+          rec.ondataavailable = (e) => parts.push(e.data);
+          rec.onstop = () => { o.stop(); document.querySelector('video').src = URL.createObjectURL(new Blob(parts, { type: rec.mimeType })); };
+          rec.start(); setTimeout(() => rec.stop(), 1500);</script>`, 'Video com som');
       case '/video':
         // Vídeo tocando (gerado no próprio navegador, sem arquivo nem som).
         return html(`<canvas width="64" height="64"></canvas><video muted autoplay style="width: 480px; height: 270px"></video><script>
           const c = document.querySelector('canvas'); const ctx = c.getContext('2d');
           setInterval(() => { ctx.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); ctx.fillRect(0, 0, 64, 64); }, 50);
           document.querySelector('video').srcObject = c.captureStream(20);
-        </script>`, 'Video');
+        </script>`, 'Video',
+        // ?tt=1: Trusted Types obrigatório, como no YouTube (innerHTML com texto comum é recusado).
+        u.searchParams.get('tt') ? { 'content-security-policy': "require-trusted-types-for 'script'" } : {});
+      case '/bench': {
+        // Página "pesada" do benchmark: muito DOM, estilos, imagens e scripts, e pedidos que as
+        // listas de bloqueio pegam (anúncio e rastreador de terceiros, como num site de notícias).
+        const n = Number(u.searchParams.get('n') ?? 1500);
+        const rows = Array.from({ length: n }, (_, i) => `<div class="item"><h3>Item ${i}</h3><p>Texto do item ${i} com <a href="/page?i=${i}">um link</a> e <b>negrito</b>.</p></div>`).join('');
+        const imgs = Array.from({ length: 20 }, (_, i) => `<img src="/bench-img?i=${i}" width="64" height="64" alt="">`).join('');
+        const third = u.searchParams.get('third') ?? '';
+        const ads = third ? Array.from({ length: 10 }, (_, i) => `<img src="${third}/ads/banner.js?i=${i}" alt=""><img src="${third}/track/pixel.gif?i=${i}" alt="">`).join('') : '';
+        return html(`<style>.item{padding:4px;border-bottom:1px solid #ddd}.item:nth-child(odd){background:#f6f6f6}</style>
+          ${imgs}${ads}${rows}<script>for (let i = 0; i < 200; i++) { const d = document.createElement('span'); d.textContent = i; document.body.append(d); }</script>`,
+        u.searchParams.get('title') ?? 'Bench');
+      }
+      case '/bench-img': {
+        // PNG 1×1 (o tamanho na página vem do HTML); sem cache, cada carga pede de novo.
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+      }
       case '/set-session-cookie':
         res.writeHead(200, {
           'content-type': 'text/html',

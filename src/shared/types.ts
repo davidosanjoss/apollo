@@ -67,6 +67,31 @@ export interface ProxySettings {
   username: string;
 }
 
+/** Site instalado como aplicativo (Configurações → Aplicativos). */
+export interface WebAppInfo { id: string; name: string; url: string; workspaceId: string }
+
+/** Prévia de link aberta (por cima da página). */
+export interface PreviewInfo { url: string; title: string; loading: boolean }
+
+/** Login no relatório de saúde das senhas (nunca a senha). */
+export interface PasswordHealthItem { id: string; name: string; username: string | null; url: string | null }
+
+/** Saúde das senhas (Configurações → Bitwarden). */
+export interface PasswordHealthReport {
+  status: 'checking' | 'done' | 'error';
+  checkedAt: number;
+  /** Logins com senha conferidos. */
+  total: number;
+  weak: PasswordHealthItem[];
+  /** Grupos de logins com a mesma senha. */
+  reused: PasswordHealthItem[][];
+  /** Vazadas, com quantas vezes a senha aparece em vazamentos. */
+  breached: (PasswordHealthItem & { count: number })[];
+  breachCheck: 'skipped' | 'done' | 'error';
+  /** Consultando os vazamentos: senhas conferidas / total. */
+  progress: { done: number; total: number } | null;
+}
+
 /** Resultado do "Testar" do proxy (o IP e o país com que os sites veem você). */
 export interface ProxyTestInfo {
   workspaceId: string;
@@ -100,6 +125,12 @@ export interface TabInfo {
   /** Nunca hiberna. */
   keepAwake: boolean;
   groupId: string | null;
+  /** Tocando som agora. */
+  audible: boolean;
+  /** Som da aba desligado pelo usuário. */
+  muted: boolean;
+  /** A página está numa mini janela (sempre por cima). */
+  mini: boolean;
 }
 
 export interface GroupInfo {
@@ -390,6 +421,11 @@ export interface UiState {
   totpSetup: TotpSetupInfo | null;
   /** Resultado do "Testar" do proxy (diálogo do workspace). */
   proxyTest: ProxyTestInfo | null;
+  passwordHealth: PasswordHealthReport | null;
+  /** Elementos escondidos no site da aba ativa (null = não é um site). */
+  hiddenElements: number | null;
+  preview: PreviewInfo | null;
+  webApps: WebAppInfo[];
   /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
   readingList: ReadingItem[];
   /** A página da aba ativa está na lista "Ler depois". */
@@ -412,7 +448,8 @@ export interface UiState {
   /** Tela cheia: 'window' = F11 (interface escondida); 'page' = a página pediu (vídeo). */
   fullscreen: 'window' | 'page' | null;
   /** Tela dividida do workspace ativo (a = esquerda, b = direita), ou null. */
-  split: { a: string; b: string; ratio: number } | null;
+  /** Tela dividida do workspace: 2 a 4 abas, em colunas ou em grade (ver src/main/split.ts). */
+  split: { tabs: string[]; ratio: number; rowRatio: number; layout: 'columns' | 'grid' } | null;
   /** Modo leitura da aba ativa: available = parece um artigo; active = em leitura. */
   reader: { available: boolean; active: boolean; style: import('../reader/template').ReaderStyle };
   /** Vídeo flutuante na aba ativa: available = tem vídeo; active = está flutuando. */
@@ -573,7 +610,7 @@ export interface PanelInfo {
   hibernateMin: number | null;
 }
 
-export type ModuleId = 'gpc' | 'cosmetics' | 'vaultSave' | 'hibernation' | 'customizations';
+export type ModuleId = 'gpc' | 'safeBrowsing' | 'cosmetics' | 'vaultSave' | 'hibernation' | 'customizations';
 
 export interface ModuleInfo { id: ModuleId; name: string; description: string; enabled: boolean }
 
@@ -605,6 +642,11 @@ export interface PopoverItem {
   tooltip?: string;
   icon?: { kind: 'svg'; d: string } | { kind: 'img'; src: string } | { kind: 'mark'; text: string; color: string };
   toggle?: boolean;
+  /** Menus de contexto: linha divisória, item desativado, marcado (✓) e item que abre um submenu. */
+  separator?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  submenu?: boolean;
 }
 
 export type UiCommand =
@@ -685,7 +727,9 @@ export type UiCommand =
   | { type: 'split:open'; tabId: string }
   | { type: 'split:close' }
   | { type: 'split:swap' }
-  | { type: 'split:ratio'; ratio: number }
+  | { type: 'split:ratio'; ratio?: number; rowRatio?: number }
+  | { type: 'split:remove'; tabId: string }
+  | { type: 'split:layout'; layout: 'columns' | 'grid' }
   /** Modo leitura da aba ativa: entra/sai. */
   | { type: 'reader:toggle' }
   | { type: 'reader:style'; style: import('../reader/template').ReaderStyle }
@@ -756,6 +800,29 @@ export type UiCommand =
   | { type: 'settings:spellcheck'; mode: SpellcheckMode }
   | { type: 'settings:memory-limit'; mb: number }
   | { type: 'tab:hibernate-others'; tabId: string }
+  | { type: 'tab:mute'; tabId: string; muted: boolean }
+  /** Silencia (ou devolve o som de) todas as abas de todos os workspaces. */
+  | { type: 'tabs:mute-all'; muted: boolean }
+  /** Fecha as cópias da mesma página no workspace atual (fica uma de cada). */
+  | { type: 'tabs:close-duplicates' }
+  /** Velocidade (0,25–3×) ou volume (1 = normal, até 5 = 500%) do vídeo da aba ativa. */
+  | { type: 'video:rate'; rate: number }
+  | { type: 'video:volume'; gain: number }
+  /** Confere as senhas do cofre (fracas, repetidas; vazadas se `online`). */
+  | { type: 'vault:health'; online: boolean }
+  /** Seletor de elementos na aba ativa (clicar esconde) / mostrar de novo os escondidos do site. */
+  | { type: 'page:pick-element' }
+  | { type: 'page:unhide-elements' }
+  /** Prévia de link: onde fica o miolo da moldura; fechar; levar para uma aba. */
+  | { type: 'preview:bounds'; x: number; y: number; width: number; height: number }
+  | { type: 'preview:close' }
+  /** Instala o site da aba como aplicativo (janela própria + atalho no sistema); abre; remove. */
+  | { type: 'app:install'; tabId: string }
+  /** Leva a página da aba para uma mini janela sempre por cima (clicar na aba traz de volta). */
+  | { type: 'tab:mini'; tabId: string }
+  | { type: 'app:open'; appId: string }
+  | { type: 'app:remove'; appId: string }
+  | { type: 'preview:open-tab' }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */
@@ -857,6 +924,8 @@ export type UiCommand =
 export interface PageShot { url: string; x: number; y: number; width: number; height: number }
 
 export type UiEvent =
+  /** Camadas flutuantes à mostra: a interface tira a área de arrastar a janela debaixo delas. */
+  | { type: 'drag-holes'; rects: { x: number; y: number; width: number; height: number }[] }
   /** Janela aberta no meio: fotos das páginas para ficarem desfocadas atrás dela. */
   | { type: 'page-shot'; token: number; shots: PageShot[] }
   | { type: 'focus-address' }

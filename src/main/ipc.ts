@@ -15,6 +15,7 @@ import { READER_SIZES } from '../reader/template';
 import { AI_PROVIDERS } from '../shared/ai';
 import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
 import { SPEECH_RATES } from '../shared/types';
+import { VIDEO_GAINS, VIDEO_RATES } from '../shared/video';
 import { voiceById } from './tts/voices';
 import { isAssistant } from './ai/sites';
 
@@ -188,6 +189,22 @@ export function parseCommand(raw: unknown): UiCommand | null {
         && (c.groupId === undefined || c.groupId === null || id(c.groupId)) ? (c as UiCommand) : null;
     case 'tab:pin': return id(c.tabId) && typeof c.pinned === 'boolean' ? (c as UiCommand) : null;
     case 'tab:keep-awake': return id(c.tabId) && typeof c.keepAwake === 'boolean' ? (c as UiCommand) : null;
+    case 'tab:mute': return id(c.tabId) && typeof c.muted === 'boolean' ? { type: c.type, tabId: c.tabId as string, muted: c.muted } : null;
+    case 'tabs:mute-all': return typeof c.muted === 'boolean' ? { type: c.type, muted: c.muted } : null;
+    case 'tabs:close-duplicates': return { type: c.type };
+    case 'preview:bounds': return [c.x, c.y, c.width, c.height].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 100_000)
+      ? { type: c.type, x: c.x as number, y: c.y as number, width: c.width as number, height: c.height as number } : null;
+    case 'tab:mini': return id(c.tabId) ? { type: c.type, tabId: c.tabId as string } : null;
+    case 'app:install': return id(c.tabId) ? { type: c.type, tabId: c.tabId as string } : null;
+    case 'app:open':
+    case 'app:remove': return typeof c.appId === 'string' && /^[a-z0-9-]{1,40}$/.test(c.appId) ? { type: c.type, appId: c.appId } : null;
+    case 'preview:close':
+    case 'preview:open-tab': return { type: c.type };
+    case 'page:pick-element':
+    case 'page:unhide-elements': return { type: c.type };
+    case 'vault:health': return typeof c.online === 'boolean' ? { type: c.type, online: c.online } : null;
+    case 'video:rate': return (VIDEO_RATES as readonly unknown[]).includes(c.rate) ? { type: c.type, rate: c.rate as number } : null;
+    case 'video:volume': return (VIDEO_GAINS as readonly unknown[]).includes(c.gain) ? { type: c.type, gain: c.gain as number } : null;
     case 'tab:duplicate':
     case 'tab:hibernate':
     case 'tab:reveal':
@@ -280,7 +297,13 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'split:open': return id(c.tabId) ? (c as UiCommand) : null;
     case 'split:close':
     case 'split:swap': return { type: c.type } as UiCommand;
-    case 'split:ratio': return typeof c.ratio === 'number' && c.ratio >= 0.15 && c.ratio <= 0.85 ? (c as UiCommand) : null;
+    case 'split:ratio': {
+      const ok = (r: unknown) => r === undefined || (typeof r === 'number' && r >= 0.15 && r <= 0.85);
+      return (c.ratio !== undefined || c.rowRatio !== undefined) && ok(c.ratio) && ok(c.rowRatio)
+        ? { type: c.type, ...(c.ratio !== undefined ? { ratio: c.ratio as number } : {}), ...(c.rowRatio !== undefined ? { rowRatio: c.rowRatio as number } : {}) } : null;
+    }
+    case 'split:remove': return id(c.tabId) ? { type: c.type, tabId: c.tabId as string } : null;
+    case 'split:layout': return c.layout === 'columns' || c.layout === 'grid' ? { type: c.type, layout: c.layout } : null;
     case 'reader:style': {
       const st = c.style as Record<string, unknown> | undefined;
       return st && READER_SIZES.includes(st.size as number) && (st.font === 'serif' || st.font === 'sans')
