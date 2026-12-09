@@ -2,7 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { PopoverItem } from '../shared/types';
 
-interface Data { title: string; items: PopoverItem[] }
+interface Data { title: string; items: PopoverItem[]; dense?: boolean }
 
 contextBridge.exposeInMainWorld('popover', {
   onItems: (cb: (data: Data) => void): void => { ipcRenderer.on('popover:items', (_e, d: Data) => cb(d)); },

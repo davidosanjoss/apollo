@@ -6,10 +6,12 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--text);
   font: 13px Inter, "Segoe UI", system-ui, sans-serif; }
-#box { height: 100%; padding: 8px; border-radius: 14px; background: var(--pop); border: 1px solid var(--line); overflow: hidden; }
+#box { height: 100%; padding: 8px; border-radius: 14px; background: var(--pop); border: 1px solid var(--line); overflow: hidden;
+  display: flex; flex-direction: column; }
+#title[hidden] { display: none; }
 #title { display: flex; align-items: center; height: 34px; padding: 0 8px 4px; font-weight: 600; }
 #title .r { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
-#list { list-style: none; margin: 0; padding: 0; }
+#list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 li { display: flex; align-items: center; gap: 4px; height: 36px; }
 .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -19,6 +21,17 @@ li { display: flex; align-items: center; gap: 4px; height: 36px; }
 .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hint { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+/* Menus de contexto: linhas de 30px, divisória de 9px (POPOVER_ROW_DENSE/POPOVER_SEP), itens desativados e submenus. */
+body.dense #box { border-radius: 12px; }
+body.dense li { height: 30px; }
+body.dense .open { height: 30px; gap: 8px; border-radius: 7px; }
+body.no-icons .icon { display: none; }
+li.sep, body.dense li.sep { height: 9px; }
+li.sep::before { content: ''; flex: 1; height: 1px; margin: 0 8px; background: var(--line); }
+.open:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.open:disabled:hover { background: none; }
+.icon:empty { visibility: hidden; }
+.chevron { color: var(--muted); font-size: 15px; line-height: 1; flex-shrink: 0; }
 .switch { position: relative; width: 44px; height: 36px; flex-shrink: 0; border: 0; padding: 0; background: none; cursor: pointer; }
 .switch::before { content: ''; position: absolute; left: 7px; top: 9px; width: 30px; height: 18px; border-radius: 9px; background: var(--off); transition: background .15s; }
 .switch::after { content: ''; position: absolute; left: 9px; top: 11px; width: 14px; height: 14px; border-radius: 50%; background: #fff;

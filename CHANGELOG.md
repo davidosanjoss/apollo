@@ -18,6 +18,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Fechar abas duplicadas (botão direito na aba ou Ctrl+K): fecha as cópias da mesma página no workspace e mantém uma (a ativa, a fixada ou a primeira). Fixadas e páginas iniciais nunca fecham.
 - Benchmark de desempenho (`npm run bench`): abre o Apollo e mede abrir, memória, carregar página, trocar de aba e abrir janelas, e compara com a medição anterior. Cada versão passa a ter a tabela de desempenho nas notas (ver `benchmarks/README.md`).
 
+### Alterado
+- Os menus do botão direito (na página, na aba, nos grupos, nos painéis, nas permissões e nas pastas de favoritos) agora seguem o visual do Apollo, como os menus das pastas e do "⋯", em vez do menu do sistema. Mostram ✓ nas opções marcadas e os atalhos à direita. Os submenus abrem no lugar, com "Voltar", e funcionam pelo teclado (setas, → entra, ← volta, Esc fecha).
+
 ### Corrigido
 
 - O botão Pausar da janela de Proteção só respondia na parte de baixo: a parte sobre a barra de cima arrastava a janela do Apollo. O mesmo valia para os outros botões das janelas e menus que ficam sobre a barra.

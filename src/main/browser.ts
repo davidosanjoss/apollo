@@ -1,7 +1,7 @@
 import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, desktopCapturer, Menu, nativeImage, nativeTheme, net, WebContentsView, session, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, nativeImage, nativeTheme, net, screen, WebContentsView, session, webContents, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
 import type { Bookmark, SavedTab, Store, Tab, TabGroup, Workspace } from './store';
 import { withNavigation, type TabHistory } from './history';
 import { AddressPopup } from './address-popup';
@@ -124,6 +124,10 @@ import { duplicateTabIds } from '../shared/duplicates';
 import { FaviconCache, dataUrlBytes, decodeFavicon } from './favicon-image';
 import { AppWindows } from './app-windows';
 import { MiniWindows } from './mini-window';
+import { BACK_ID, buildMenuModel, type MenuModel } from './app-menu';
+
+/** Id do menu (botão direito, aba, pastas…) no menu por cima da página. */
+const APP_MENU_ID = 'app-menu';
 import { appName, parseApps, removeShortcut, type WebApp } from './web-apps';
 
 
@@ -3099,8 +3103,56 @@ export class Browser {
   /** Sem x/y: onde está o cursor (ex.: aberto pelo menu do botão direito na página). */
   private popup(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
     this.lastMenu = items;
-    if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items).popup(x === undefined || y === undefined ? { window: this.win } : { window: this.win, x: Math.round(x), y: Math.round(y) });
+    this.showAppMenu(items, x, y);
+  }
+
+  /** Menu aberto no estilo do Apollo (o modelo, o nível à mostra e quem tinha o foco). */
+  private appMenu: { model: MenuModel; level: string; at: { x: number; y: number }; focus: WebContents | null } | null = null;
+
+  /**
+   * Os menus (botão direito na página, na aba, nas pastas…) no visual do Apollo: o mesmo menu
+   * por cima da página das pastas e do "⋯", em vez do menu nativo do sistema.
+   * Testes: só com APOLLO_TEST_MENUS (o menu tomaria o foco no meio da automação).
+   */
+  private showAppMenu(items: MenuItemConstructorOptions[], x?: number, y?: number): void {
+    if (process.env.APOLLO_TEST_HOOKS && !process.env.APOLLO_TEST_MENUS) return;
+    let at: { x: number; y: number };
+    if (x !== undefined && y !== undefined) at = { x: Math.round(x), y: Math.round(y) };
+    else {
+      const p = screen.getCursorScreenPoint();
+      const c = this.win.getContentBounds();
+      at = { x: p.x - c.x, y: p.y - c.y };
+    }
+    const model = buildMenuModel(items, (icon) => {
+      const img = icon as Electron.NativeImage;
+      return typeof img?.toDataURL === 'function' && !img.isEmpty() ? img.toDataURL() : null;
+    });
+    if (!model.levels.get('')?.items.length) return;
+    this.closeSuggestions();
+    this.appMenu = { model, level: '', at, focus: webContents.getFocusedWebContents() ?? null };
+    const top = model.levels.get('')!;
+    this.popover.show(APP_MENU_ID, at, top.title, top.items);
+  }
+
+  /** Clique numa linha do menu: abre o submenu (ou volta) no lugar, ou fecha e faz a ação. */
+  private pickAppMenu(itemId: string): void {
+    const m = this.appMenu;
+    if (!m) return;
+    const level = itemId === BACK_ID ? m.model.parents.get(m.level) : m.model.levels.has(itemId) ? itemId : null;
+    if (level !== null && level !== undefined) {
+      m.level = level;
+      const l = m.model.levels.get(level)!;
+      this.popover.show(APP_MENU_ID, m.at, l.title, l.items);
+      return;
+    }
+    const action = m.model.actions.get(itemId);
+    const row = m.model.levels.get(m.level)?.items.find((it) => it.id === itemId);
+    if (!action || row?.disabled) return;
+    this.appMenu = null;
+    this.popover.hide();
+    // O teclado volta para quem o tinha (Copiar/Colar agem na página que estava em foco).
+    if (m.focus && !m.focus.isDestroyed()) m.focus.focus();
+    action();
   }
 
   // ------------------------------------------------------------ menu de contexto das páginas
@@ -3128,10 +3180,9 @@ export class Browser {
         return true;
       },
     };
-    if (process.env.APOLLO_TEST_HOOKS) return; // testes: o menu nativo bloquearia a automação
-    Menu.buildFromTemplate(items.map((it) => it.type === 'separator'
+    this.showAppMenu(items.map((it) => it.type === 'separator'
       ? { type: 'separator' as const }
-      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) })).popup({ window: this.win });
+      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) }));
   }
 
   private runPageAction(wc: Electron.WebContents, params: Electron.ContextMenuParams, workspaceId: string,
@@ -3715,13 +3766,17 @@ export class Browser {
   }
 
   get popover(): Popover {
-    return (this.menuPopover ??= new Popover(this.win, (menuId) => this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false })));
+    return (this.menuPopover ??= new Popover(this.win, (menuId) => {
+      if (menuId === APP_MENU_ID) { this.appMenu = null; return; }
+      this.emit({ type: 'popover-pick', menuId, itemId: null, action: 'open', newTab: false });
+    }));
   }
   /** Clique num menu por cima da página: a UI decide o que fazer. */
   pickPopover(pick: { itemId: string; action: 'open' | 'toggle'; newTab: boolean } | null): void {
     const menuId = this.popover.openMenu;
     if (!menuId) return;
     if (!pick) return this.popover.hide();
+    if (menuId === APP_MENU_ID) return this.pickAppMenu(pick.itemId);
     if (pick.action === 'open') {
       this.emit({ type: 'popover-pick', menuId, itemId: pick.itemId, action: 'open', newTab: pick.newTab });
       this.popover.hide();

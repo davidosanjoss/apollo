@@ -642,6 +642,11 @@ export interface PopoverItem {
   tooltip?: string;
   icon?: { kind: 'svg'; d: string } | { kind: 'img'; src: string } | { kind: 'mark'; text: string; color: string };
   toggle?: boolean;
+  /** Menus de contexto: linha divisória, item desativado, marcado (✓) e item que abre um submenu. */
+  separator?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  submenu?: boolean;
 }
 
 export type UiCommand =
