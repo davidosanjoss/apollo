@@ -6,6 +6,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ### Adicionado
 
+- Silenciar aba: um alto-falante aparece na aba que toca som; clicar nele silencia (ou devolve o som). Também por Ctrl+M (como no Firefox), pelo botão direito na aba e pelo Ctrl+K, que tem ainda "Silenciar todas as abas" e "Reativar o som de todas as abas". A aba continua silenciada se hibernar e acordar.
+- Fechar abas duplicadas (botão direito na aba ou Ctrl+K): fecha as cópias da mesma página no workspace e mantém uma (a ativa, a fixada ou a primeira). Fixadas e páginas iniciais nunca fecham.
 - Benchmark de desempenho (`npm run bench`): abre o Apollo e mede abrir, memória, carregar página, trocar de aba e abrir janelas, e compara com a medição anterior. Cada versão passa a ter a tabela de desempenho nas notas (ver `benchmarks/README.md`).
 
 ### Corrigido

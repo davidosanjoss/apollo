@@ -58,6 +58,9 @@ export async function startSite(): Promise<TestSite> {
     };
     switch (u.pathname) {
       case '/page': return html('ok', u.searchParams.get('title') ?? 'Teste');
+      // Toca um som contínuo (oscilador do Web Audio), para a aba "tocando som".
+      case '/beep': return html(`<script>const c = new AudioContext(); const o = c.createOscillator(); const g = c.createGain(); g.gain.value = 0.05;
+        o.connect(g).connect(c.destination); o.start(); window.__ctx = c;</script>`, u.searchParams.get('title') ?? 'Beep');
       case '/blocktest':
         // Página em 127.0.0.1 que carrega um "anúncio" e um "rastreador" de localhost (terceiros).
         return html(`<script src="http://localhost:${port}/ads/banner.js"></script>

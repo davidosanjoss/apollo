@@ -179,7 +179,10 @@ function createTabEl(tabId: string): HTMLElement {
   img.onerror = () => { img.hidden = true; letter.hidden = !item.classList.contains('pinned'); };
   const close = el('button', { className: 'close', textContent: '×', title: 'Fechar (Ctrl+W)' });
   close.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:close', tabId }); };
-  item.append(img, letter, el('span', { className: 'title' }), close);
+  // Alto-falante: aparece quando a aba toca som (ou está silenciada); clicar liga/desliga o som.
+  const audio = el('button', { className: 'audio', hidden: true });
+  audio.onclick = (e) => { e.stopPropagation(); send({ type: 'tab:mute', tabId, muted: !item.classList.contains('muted') }); };
+  item.append(img, letter, el('span', { className: 'title' }), audio, close);
   item.onclick = () => send({ type: 'tab:activate', tabId });
   item.onauxclick = (e) => { if (e.button === 1) send({ type: 'tab:close', tabId }); };
   item.oncontextmenu = (e) => { e.preventDefault(); send({ type: 'tab:menu', tabId, x: e.clientX, y: e.clientY }); };
@@ -195,7 +198,14 @@ function createTabEl(tabId: string): HTMLElement {
 function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, activeTabId: string | null): void {
   const t = i.tab;
   item.className = ['tab', t.id === activeTabId && 'active', t.dormant && 'dormant', t.loading && 'loading',
-    t.pinned && 'pinned', i.group && 'grouped'].filter(Boolean).join(' ');
+    t.pinned && 'pinned', i.group && 'grouped', t.muted && 'muted', (t.audible || t.muted) && 'sound'].filter(Boolean).join(' ');
+  const audio = item.querySelector<HTMLButtonElement>('.audio')!;
+  audio.hidden = !t.audible && !t.muted;
+  if (!audio.hidden) {
+    const icon = t.muted ? 'volume-off' : 'volume';
+    if (audio.dataset.icon !== icon) { audio.dataset.icon = icon; audio.replaceChildren(speakerIcon(t.muted)); }
+    audio.title = t.muted ? 'Reativar o som (Ctrl+M)' : 'Silenciar a aba (Ctrl+M)';
+  }
   item.hidden = i.hidden;
   item.style.setProperty('--group-color', i.group?.color ?? 'transparent');
   item.title = `${t.title || t.url}${t.keepAwake ? '\n(sempre ativa)' : ''}`;
@@ -211,6 +221,20 @@ function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, 
   const letter = item.querySelector<HTMLElement>('.letter')!;
   letter.textContent = (t.title || t.url).trim().charAt(0).toUpperCase();
   letter.hidden = !t.pinned || !img.hidden;
+}
+
+/** Alto-falante (com um X quando silenciado), desenhado em SVG. */
+function speakerIcon(muted: boolean): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  const path = (d: string) => { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); svg.append(p); };
+  path('M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z');
+  if (muted) path('M11 6l3.5 4M14.5 6l-3.5 4');
+  else { path('M10.8 5.7a3.2 3.2 0 0 1 0 4.6'); path('M12.6 3.9a5.8 5.8 0 0 1 0 8.2'); }
+  return svg;
 }
 
 function createGroupChip(groupId: string): HTMLElement {

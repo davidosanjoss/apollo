@@ -117,6 +117,7 @@ import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
 import type { MemoryReport, PageShot, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
+import { duplicateTabIds } from '../shared/duplicates';
 import { FaviconCache } from './favicon-image';
 
 
@@ -165,6 +166,8 @@ export class Browser {
   private readonly lastSeen = new Map<string, number>();
   /** Abas tocando áudio/vídeo. */
   private readonly playing = new Set<string>();
+  /** Abas silenciadas (vale enquanto o Apollo está aberto, também depois de hibernar e acordar). */
+  private readonly muted = new Set<string>();
   /** Abas cuja página recusou sair (beforeunload) — não tentar de novo até serem vistas. */
   private readonly unloadBlocked = new Set<string>();
   private hibernationTimer: NodeJS.Timeout | null = null;
@@ -520,6 +523,7 @@ export class Browser {
     this.views.set(tab.id, view);
     this.tabByWebContents.set(wc.id, tab.id);
     this.wireTab(tab.id, tab.workspaceId, wc);
+    if (this.muted.has(tab.id)) wc.setAudioMuted(true);
     applyUserAgent(wc, app.userAgentFallback); // antes de carregar: com as client hints
     void this.loadTab(tab, wc);
     return view;
@@ -673,6 +677,7 @@ export class Browser {
     wc.on('dom-ready', () => this.applyCustomizations(wc));
     wc.on('media-started-playing', () => { this.playing.add(tabId); this.checkVideo(wc, tabId); });
     wc.on('media-paused', () => { this.playing.delete(tabId); });
+    wc.on('audio-state-changed', () => this.push());
     wc.on('did-stop-loading', () => { this.loading.delete(tabId); this.push(); });
 
     // Sem isso, um erro de rede deixa a aba em branco.
@@ -2166,6 +2171,7 @@ export class Browser {
     this.usernameSteps.delete(tabId);
     this.pipTabs.delete(tabId);
     this.videoTabs.delete(tabId);
+    this.muted.delete(tabId);
     this.readerAvailable.delete(tabId);
     this.readerActive.delete(tabId);
     if (this.speech.tabId === tabId) this.speech.stop();
@@ -2913,6 +2919,9 @@ export class Browser {
       { label: 'Hibernar agora', enabled: this.views.has(tabId) && tabId !== this.attachedTabId,
         click: this.run({ type: 'tab:hibernate', tabId }) },
       { label: 'Hibernar outras abas', click: this.run({ type: 'tab:hibernate-others', tabId }) },
+      { label: this.muted.has(tabId) ? 'Reativar o som da aba' : 'Silenciar a aba', click: this.run({ type: 'tab:mute', tabId, muted: !this.muted.has(tabId) }) },
+      { label: 'Fechar abas duplicadas', enabled: duplicateTabIds(tabs, this.activeTab()?.id ?? null).length > 0,
+        click: this.run({ type: 'tabs:close-duplicates' }) },
       { type: 'separator' },
       ...(() => {
         const split = this.splitOf(tab.workspaceId);
@@ -3011,8 +3020,23 @@ export class Browser {
 
   // ------------------------------------------------------------ atalhos e comandos
 
+  /** Liga ou desliga o som da aba (lembrado se ela hibernar e acordar). */
+  private muteTab(tabId: string, muted: boolean): void {
+    if (muted) this.muted.add(tabId); else this.muted.delete(tabId);
+    const wc = this.views.get(tabId)?.webContents;
+    if (wc && !wc.isDestroyed()) wc.setAudioMuted(muted);
+    this.push();
+  }
+
+  /** Fecha as cópias da mesma página no workspace atual (fica a ativa, a fixada ou a primeira). */
+  private closeDuplicateTabs(): void {
+    const ids = duplicateTabIds(this.store.listTabs(this.activeWorkspaceId), this.activeTab()?.id ?? null);
+    for (const id of ids) this.closeTab(id);
+  }
+
   runShortcut(action: ShortcutAction): void {
     switch (action) {
+      case 'mute-tab': { const t = this.activeTab(); if (t) this.muteTab(t.id, !this.muted.has(t.id)); break; }
       case 'new-tab': this.createTab(this.activeWorkspaceId, null, { activate: true }); break;
       case 'reopen-tab': this.reopenClosedTab(); break;
       case 'close-tab': { const t = this.activeTab(); if (t) this.closeTab(t.id); break; }
@@ -3178,6 +3202,13 @@ export class Browser {
         for (const t of this.store.listTabs(this.activeWorkspaceId)) if (t.id !== cmd.tabId) this.hibernateTab(t.id, true);
         break;
       case 'tab:close-others': this.closeOtherTabs(cmd.tabId, false); break;
+      case 'tab:mute': if (this.store.getTab(cmd.tabId)) this.muteTab(cmd.tabId, cmd.muted); break;
+      case 'tabs:mute-all': {
+        const audible = [...this.views].filter(([, v]) => !v.webContents.isDestroyed() && v.webContents.isCurrentlyAudible()).map(([id]) => id);
+        for (const id of cmd.muted ? audible : [...this.muted]) this.muteTab(id, cmd.muted);
+        break;
+      }
+      case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'tab:close-right': this.closeOtherTabs(cmd.tabId, true); break;
       case 'tab:menu': this.showTabMenu(cmd.tabId, cmd.x, cmd.y); break;
       case 'group:create': this.createGroup(cmd.tabId); break;
@@ -4035,6 +4066,8 @@ export class Browser {
         pinned: t.pinned,
         keepAwake: t.keepAwake,
         groupId: t.groupId,
+        audible: Boolean(alive && wc.isCurrentlyAudible()),
+        muted: this.muted.has(t.id),
       };
     });
     const active = this.activeTab();

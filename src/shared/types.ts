@@ -100,6 +100,10 @@ export interface TabInfo {
   /** Nunca hiberna. */
   keepAwake: boolean;
   groupId: string | null;
+  /** Tocando som agora. */
+  audible: boolean;
+  /** Som da aba desligado pelo usuário. */
+  muted: boolean;
 }
 
 export interface GroupInfo {
@@ -756,6 +760,11 @@ export type UiCommand =
   | { type: 'settings:spellcheck'; mode: SpellcheckMode }
   | { type: 'settings:memory-limit'; mb: number }
   | { type: 'tab:hibernate-others'; tabId: string }
+  | { type: 'tab:mute'; tabId: string; muted: boolean }
+  /** Silencia (ou devolve o som de) todas as abas de todos os workspaces. */
+  | { type: 'tabs:mute-all'; muted: boolean }
+  /** Fecha as cópias da mesma página no workspace atual (fica uma de cada). */
+  | { type: 'tabs:close-duplicates' }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */

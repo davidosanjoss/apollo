@@ -188,6 +188,9 @@ export function parseCommand(raw: unknown): UiCommand | null {
         && (c.groupId === undefined || c.groupId === null || id(c.groupId)) ? (c as UiCommand) : null;
     case 'tab:pin': return id(c.tabId) && typeof c.pinned === 'boolean' ? (c as UiCommand) : null;
     case 'tab:keep-awake': return id(c.tabId) && typeof c.keepAwake === 'boolean' ? (c as UiCommand) : null;
+    case 'tab:mute': return id(c.tabId) && typeof c.muted === 'boolean' ? { type: c.type, tabId: c.tabId as string, muted: c.muted } : null;
+    case 'tabs:mute-all': return typeof c.muted === 'boolean' ? { type: c.type, muted: c.muted } : null;
+    case 'tabs:close-duplicates': return { type: c.type };
     case 'tab:duplicate':
     case 'tab:hibernate':
     case 'tab:reveal':

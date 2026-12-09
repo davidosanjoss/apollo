@@ -322,6 +322,16 @@ body.side-collapsed #bookmark-bar .empty { display: none; }
 .tab .close { border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 5px; width: 20px; height: 20px; padding: 0; opacity: 0; }
 .tab:hover .close, .tab.active .close { opacity: 1; }
 .tab .close:hover { background: var(--sel); color: var(--text); }
+.tab .audio { border: 0; background: none; color: var(--icon); cursor: pointer; border-radius: 5px; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center; flex-shrink: 0; }
+.tab .audio[hidden] { display: none; }
+.tab .audio:hover { background: var(--sel); color: var(--text); }
+.tab .audio svg { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.tab.muted .audio { color: var(--muted); }
+/* Fixada (só o ícone): o alto-falante fica no canto, por cima do ícone. */
+.tab.pinned { position: relative; }
+.tab.pinned .audio { position: absolute; right: -2px; bottom: -3px; width: 16px; height: 16px; background: var(--panel); border-radius: 50%; }
+.tab.pinned .audio svg { width: 11px; height: 11px; }
 .tab[hidden] { display: none; }
 
 /* fixadas: compactas, só o ícone */
