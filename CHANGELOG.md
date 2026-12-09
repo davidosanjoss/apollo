@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Corrigido
+- No formulário do workspace, o resultado de um teste de proxy antigo voltava a aparecer e cobria a mensagem nova (ex.: "informe a porta"), inclusive ao reabrir o formulário.
+
 ## [1.2.1] - 2026-12-09
 
 ### Adicionado
