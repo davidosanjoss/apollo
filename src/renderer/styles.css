@@ -973,3 +973,7 @@ dialog.card .list-card:empty { display: none; }
 body.mac #window-controls { display: none; }
 /* Recolhida, a barra ainda precisa caber os três botões do semáforo. */
 body.mac.side-collapsed #sidebar { width: 84px; }
+
+/* Buracos na área de arrastar a janela, debaixo das janelas e menus flutuantes (nativos, por cima). */
+#drag-holes { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+#drag-holes > div { position: absolute; -webkit-app-region: no-drag; app-region: no-drag; }

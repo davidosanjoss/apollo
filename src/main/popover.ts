@@ -6,6 +6,7 @@ import path from 'node:path';
 import { WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron';
 import type { PopoverItem } from '../shared/types';
 import { themeWebContents } from './theme-css';
+import { trackFloatingView } from './drag-holes';
 
 export const POPOVER_URL = 'apollo://popover/index.html';
 /** Medidas iguais ao CSS de src/pages/popover. */
@@ -56,6 +57,7 @@ export class Popover {
     });
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
+    trackFloatingView(view);
     const wc = view.webContents;
     themeWebContents(wc);
     wc.on('will-navigate', (e) => e.preventDefault());

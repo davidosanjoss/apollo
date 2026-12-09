@@ -100,6 +100,7 @@ import { normalizeUrl } from '../shared/url';
 import { DownloadManager } from './downloads';
 import { countBookmarks, detectSources, readSource, type ImportSource } from './import/bookmarks';
 import { applyUserAgent, setGoogleCompat } from './user-agent';
+import { onFloatingRects } from './drag-holes';
 import { clampRatio, joinSpread, parseSplits, partnerOf, splitBounds, SPLIT_JOIN_MS, type Split } from './split';
 import { parseReaderStyle, type ReaderStyle } from '../reader/template';
 import { KdePipKeeper } from './kde-pip';
@@ -224,6 +225,7 @@ export class Browser {
     const watchClicks = (wc: WebContents) => wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') this.outsideClick(wc); });
     watchClicks(win.webContents);
     app.on('web-contents-created', (_e, wc) => watchClicks(wc));
+    onFloatingRects((rects) => this.emit({ type: 'drag-holes', rects }));
     this.downloads = new DownloadManager({
       dir: () => process.env.APOLLO_TEST_DOWNLOADS_DIR || app.getPath('downloads'),
       ask: () => this.store.getKv('download-ask') === '1',
@@ -954,7 +956,9 @@ export class Browser {
   private outsideClick(target: WebContents): void {
     const closed: [Sheet | null, SheetKind | null][] = [[this.siteSheetView, this.siteSheetKind], [this.vaultSheetView, 'vault']];
     for (const [sheet, kind] of closed) {
-      if (sheet && kind && sheet.closeOnOutsideClick(target)) this.sheetClosedByClick = { kind, at: Date.now() };
+      if (!sheet || !kind || !sheet.closeOnOutsideClick(target)) continue;
+      // Só um clique na interface pode ser o do botão da própria folha (na página, não).
+      this.sheetClosedByClick = target === this.win.webContents ? { kind, at: Date.now() } : null;
     }
   }
 
@@ -2134,6 +2138,10 @@ export class Browser {
 
   /** Foco na interface do navegador (para a paleta/diálogos receberem o teclado). */
   private focusUi(): void {
+    // O teclado vai de propósito para a interface (uma janela dela vai abrir): as folhas que fecham ao
+    // clicar fora fecham antes, senão a da chave o pegaria de volta (ver Sheet.blurred).
+    this.siteSheetView?.hide();
+    this.vaultSheetView?.hide();
     this.win.webContents.focus();
   }
 
@@ -3989,6 +3997,9 @@ export class Browser {
   }
 
   private emit(event: UiEvent): void {
+    // Regressão: "Desbloquear…" pela chave abria o Bitwarden com o teclado ainda na folha da chave
+    // (ou na página): o campo da senha mestra tinha o cursor, mas digitar não ia para ele.
+    if (event.type === 'open-vault') this.focusUi();
     if (!this.win.isDestroyed()) this.win.webContents.send('ui:event', event);
   }
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron';
 import type { SheetModel } from '../shared/types';
 import { themeWebContents } from './theme-css';
+import { trackFloatingView } from './drag-holes';
 
 export const SHEET_URL = 'apollo://sheet/index.html';
 
@@ -65,6 +66,7 @@ export class Sheet {
     });
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
+    trackFloatingView(view);
     const wc = view.webContents;
     themeWebContents(wc);
     wc.on('will-navigate', (e) => e.preventDefault());

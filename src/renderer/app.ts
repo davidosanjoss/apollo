@@ -2153,10 +2153,18 @@ function renderVault(s: UiState): void {
 
 function openVault(): void {
   if (!state) return;
-  vaultDialog.showModal();
+  if (!vaultDialog.open) vaultDialog.showModal();
   renderVault(state);
   const focus = state.vault.status === 'locked' ? '#vault-password' : state.vault.status === 'disconnected' ? '#vault-client-id' : null;
-  if (focus) $(focus).focus();
+  if (!focus) return;
+  $(focus).focus();
+  // Vindo da chave (ou da página), o teclado chega à interface um instante depois, e o navegador
+  // devolve o cursor para onde ele estava antes: põe de novo no campo.
+  if (!document.hasFocus()) {
+    window.addEventListener('focus', () => {
+      if (vaultDialog.open && (document.activeElement === document.body || document.activeElement === null)) $(focus).focus();
+    }, { once: true });
+  }
 }
 
 $('#vault-btn').onclick = openVault;
@@ -3143,7 +3151,15 @@ window.apollo.onState((next) => {
 });
 
 window.apollo.onEvent((event) => {
-  if (event.type === 'page-shot') {
+  if (event.type === 'drag-holes') {
+    // Regressão: a parte de um botão das janelas flutuantes sobre a barra de cima virava "arrastar a
+    // janela" e não recebia o clique. Um buraco sem arrastar sobre cada uma.
+    $('#drag-holes').replaceChildren(...event.rects.map((r) => {
+      const d = el('div');
+      Object.assign(d.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+      return d;
+    }));
+  } else if (event.type === 'page-shot') {
     void showPageShots(event.token, event.shots);
   } else if (event.type === 'open-palette') {
     openPalette();
@@ -3152,7 +3168,7 @@ window.apollo.onEvent((event) => {
   } else if (event.type === 'totp-codes') {
     if (totpDialog.open) { totpItems = event.items; renderTotpList(); }
   } else if (event.type === 'open-vault') {
-    if (!vaultDialog.open) openVault();
+    openVault(); // já aberta: só leva o cursor para o campo
   } else if (event.type === 'open-find') {
     openFind();
   } else if (event.type === 'edit-bookmark') {

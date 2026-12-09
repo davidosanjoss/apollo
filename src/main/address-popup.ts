@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron';
 import type { Suggestion } from '../shared/suggest';
+import { trackFloatingView } from './drag-holes';
 
 export const SUGGEST_URL = 'apollo://suggest/index.html';
 /** Altura de cada linha e margem da lista (iguais ao CSS de src/pages/suggest). */
@@ -42,6 +43,7 @@ export class AddressPopup {
     });
     view.setBackgroundColor('#00000000');
     view.setVisible(false);
+    trackFloatingView(view);
     const wc = view.webContents;
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));

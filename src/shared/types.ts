@@ -857,6 +857,8 @@ export type UiCommand =
 export interface PageShot { url: string; x: number; y: number; width: number; height: number }
 
 export type UiEvent =
+  /** Camadas flutuantes à mostra: a interface tira a área de arrastar a janela debaixo delas. */
+  | { type: 'drag-holes'; rects: { x: number; y: number; width: number; height: number }[] }
   /** Janela aberta no meio: fotos das páginas para ficarem desfocadas atrás dela. */
   | { type: 'page-shot'; token: number; shots: PageShot[] }
   | { type: 'focus-address' }

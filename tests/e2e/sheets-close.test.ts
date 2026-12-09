@@ -46,6 +46,11 @@ describe('janelas por cima da página fecham ao clicar fora', () => {
     await open('#site-btn', 'Permissões do site');
     await clickPage();
     await waitFor(async () => (await title(siteSheet)) === '', 'fechou (permissões)');
+    // Regressão: logo depois de fechar clicando na página, o botão da mesma janela era ignorado
+    // (como se fosse o clique de "fechar pelo próprio botão").
+    await open('#site-btn', 'Permissões do site');
+    await clickPage();
+    await waitFor(async () => (await title(siteSheet)) === '', 'fechou de novo');
   });
 
   it('o mesmo botão fecha; o botão da outra troca de janela', async () => {
@@ -65,6 +70,25 @@ describe('janelas por cima da página fecham ao clicar fora', () => {
     await app.until((s) => !app.activeTab(s).loading, 'recarregou');
     await clickPage();
     await waitFor(async () => (await title(siteSheet)) === '', 'fechou com um clique');
+  });
+
+  // Regressão: a parte do botão "Pausar" (e de outros) que fica sobre a barra de cima virava "arrastar
+  // a janela" e não recebia o clique. A interface tira a área de arrastar debaixo da janela.
+  it('sem área de arrastar a janela debaixo da janela da proteção', async () => {
+    await open('#shield-btn', 'Proteção');
+    // A janela ajusta a altura ao conteúdo depois de aparecer: mede de novo a cada tentativa.
+    const size = { w: 0, h: 0 };
+    const measure = async () => Object.assign(size, await siteSheet.eval<{ w: number; h: number }>(`({ w: innerWidth, h: innerHeight })`));
+    const holes = () => app.ui.eval<{ x: number; y: number; w: number; h: number; region: string }[]>(`[...document.querySelectorAll('#drag-holes > div')].map((d) => {
+      const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, region: getComputedStyle(d).getPropertyValue('app-region') }; })`);
+    await waitFor(async () => { await measure(); return (await holes()).some((h) => h.w === size.w && h.h === size.h); }, 'buraco do tamanho da janela');
+    const hole = (await holes()).find((h) => h.w === size.w && h.h === size.h)!;
+    const shield = await app.ui.eval<{ x: number; bottom: number }>(`(() => { const r = document.getElementById('shield-btn').getBoundingClientRect(); return { x: r.x, bottom: r.bottom }; })()`);
+    expect(Math.abs(hole.x - shield.x)).toBeLessThan(40); // logo abaixo do escudo
+    expect(hole.y).toBeLessThan(shield.bottom + 20); // e começa sobre a barra (onde arrastava)
+    expect(hole.region).toBe('no-drag');
+    await clickPage();
+    await waitFor(async () => (await holes()).length === 0, 'buraco removido ao fechar');
   });
 
   it('a da chave (Bitwarden) também', async () => {

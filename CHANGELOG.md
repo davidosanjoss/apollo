@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 ## [Não lançado]
 
 ### Corrigido
+- O botão Pausar da janela de Proteção só respondia na parte de baixo: a parte sobre a barra de cima arrastava a janela do Apollo. O mesmo valia para os outros botões das janelas e menus que ficam sobre a barra.
+- "Desbloquear…" pela chave na barra do endereço já abre o Bitwarden com o cursor na senha mestra, pronto para digitar.
 - As janelas do Bitwarden, da proteção e das permissões às vezes não fechavam, nem clicando fora nem em outro botão. Agora qualquer clique fora fecha, e clicar de novo no mesmo botão também.
 - O botão "Vídeo flutuante" em cima do vídeo não aparecia no YouTube (e em outros sites que exigem Trusted Types).
 
