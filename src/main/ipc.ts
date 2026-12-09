@@ -192,6 +192,10 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'tab:mute': return id(c.tabId) && typeof c.muted === 'boolean' ? { type: c.type, tabId: c.tabId as string, muted: c.muted } : null;
     case 'tabs:mute-all': return typeof c.muted === 'boolean' ? { type: c.type, muted: c.muted } : null;
     case 'tabs:close-duplicates': return { type: c.type };
+    case 'preview:bounds': return [c.x, c.y, c.width, c.height].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 100_000)
+      ? { type: c.type, x: c.x as number, y: c.y as number, width: c.width as number, height: c.height as number } : null;
+    case 'preview:close':
+    case 'preview:open-tab': return { type: c.type };
     case 'page:pick-element':
     case 'page:unhide-elements': return { type: c.type };
     case 'vault:health': return typeof c.online === 'boolean' ? { type: c.type, online: c.online } : null;

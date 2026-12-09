@@ -58,6 +58,7 @@ export async function startSite(): Promise<TestSite> {
     };
     switch (u.pathname) {
       case '/page': return html('ok', u.searchParams.get('title') ?? 'Teste');
+      case '/preview-links': return html(`<p style="padding:40px"><a id="l" href="/page?title=Destino">Destino</a></p>`, 'Links');
       case '/hide-me': return html(`<div class="topo" style="height:60px">Topo</div>
         <div class="anuncio-chato" style="width:300px;height:120px;background:#fc0">Compre já</div><p id="texto">Texto</p>`, u.searchParams.get('title') ?? 'Esconder');
       // Toca um som contínuo (oscilador do Web Audio), para a aba "tocando som".

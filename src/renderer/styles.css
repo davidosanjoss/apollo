@@ -954,6 +954,17 @@ input.switch:disabled { opacity: .5; cursor: default; }
 
 /* ---------- janelas no visual novo (class="card"): cabeçalho com ícone, corpo que rola, rodapé fixo ---------- */
 dialog.card { padding: 0; overflow: hidden; }
+/* Prévia de link: quase a área toda; o miolo é a página da prévia (processo principal). */
+#preview-dialog { width: min(1200px, 88vw); height: 86vh; max-width: none; max-height: none; }
+#preview-dialog[open] { display: flex; flex-direction: column; }
+.preview-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.preview-head .mbadge { width: 30px; height: 30px; }
+.preview-head strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.preview-head .msub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#preview-tab { border: 1px solid var(--accent); border-radius: 8px; height: 32px; padding: 0 14px; background: var(--accent); color: #fff;
+  cursor: pointer; font: inherit; font-weight: 500; flex-shrink: 0; }
+#preview-close { font-size: 20px; width: 32px; height: 32px; color: var(--icon); flex-shrink: 0; }
+#preview-frame { flex: 1; min-height: 0; background: var(--page); }
 dialog.card > form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
 .mhead { display: flex; align-items: center; gap: 12px; padding: 20px 20px 14px; flex-shrink: 0; }
 .mbadge { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;

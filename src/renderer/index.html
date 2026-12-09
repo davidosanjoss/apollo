@@ -699,6 +699,17 @@
     </form>
   </dialog>
 
+  <!-- Prévia de link: a página da prévia é desenhada pelo processo principal no #preview-frame. -->
+  <dialog id="preview-dialog" class="card">
+    <header class="preview-head">
+      <span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></span>
+      <span class="mhead-txt"><strong id="preview-title">Prévia</strong><span class="msub" id="preview-url"></span></span>
+      <button type="button" id="preview-tab" class="primary">Abrir em aba</button>
+      <button type="button" id="preview-close" class="icon-btn" title="Fechar (Esc)" aria-label="Fechar">×</button>
+    </header>
+    <div id="preview-frame"></div>
+  </dialog>
+
   <dialog id="qr-dialog" class="card">
     <form method="dialog">
       <header class="mhead"><span class="mbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 2h10v20H7zM11 18h2"/></svg></span><span class="mhead-txt"><h2>Abrir no celular</h2><span class="msub">Aponte a câmera do celular para o código</span></span></header>

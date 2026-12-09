@@ -53,6 +53,18 @@ if (window === window.top && /^https?:/.test(location.href)) {
 installPipButton();
 installElementPicker();
 
+// Shift+Alt+clique num link: prévia por cima da página (como no Firefox), sem abrir aba.
+if (window === window.top) {
+  window.addEventListener('click', (e) => {
+    if (!e.isTrusted || e.button !== 0 || !e.shiftKey || !e.altKey || e.ctrlKey || e.metaKey) return;
+    const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!a || !/^https?:/i.test(a.href)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    ipcRenderer.send('apollo:link-preview', a.href);
+  }, true);
+}
+
 // Atalhos que a página recebe primeiro (Ctrl+R, Ctrl+F, Ctrl+K…): se ela não usou a tecla,
 // o Apollo age. Ouvimos depois dela (bolha no window) e só teclas de verdade (isTrusted):
 // um site não consegue mandar o Apollo recarregar ou imprimir sozinho.

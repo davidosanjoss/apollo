@@ -67,6 +67,9 @@ export interface ProxySettings {
   username: string;
 }
 
+/** Prévia de link aberta (por cima da página). */
+export interface PreviewInfo { url: string; title: string; loading: boolean }
+
 /** Login no relatório de saúde das senhas (nunca a senha). */
 export interface PasswordHealthItem { id: string; name: string; username: string | null; url: string | null }
 
@@ -416,6 +419,7 @@ export interface UiState {
   passwordHealth: PasswordHealthReport | null;
   /** Elementos escondidos no site da aba ativa (null = não é um site). */
   hiddenElements: number | null;
+  preview: PreviewInfo | null;
   /** Ler depois: lista do workspace ativo (não lidos primeiro, mais novos no topo). */
   readingList: ReadingItem[];
   /** A página da aba ativa está na lista "Ler depois". */
@@ -795,6 +799,10 @@ export type UiCommand =
   /** Seletor de elementos na aba ativa (clicar esconde) / mostrar de novo os escondidos do site. */
   | { type: 'page:pick-element' }
   | { type: 'page:unhide-elements' }
+  /** Prévia de link: onde fica o miolo da moldura; fechar; levar para uma aba. */
+  | { type: 'preview:bounds'; x: number; y: number; width: number; height: number }
+  | { type: 'preview:close' }
+  | { type: 'preview:open-tab' }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */

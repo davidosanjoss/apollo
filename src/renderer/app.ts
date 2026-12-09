@@ -147,6 +147,7 @@ function render(): void {
   applyTheme(s.settings.appearance);
   renderAppearance(s);
   renderSettings(s);
+  renderPreview(s);
   renderVault(s);
   renderPanels(s);
   renderModules(s);
@@ -1849,6 +1850,34 @@ $('#settings-open-history').onclick = () => openHistory();
 $('#settings-manage-bookmarks').onclick = () => openBookmarkManager();
 $('#settings-import-bookmarks').onclick = () => openImport();
 $('#settings-open-vault').onclick = () => openVault();
+
+// ------------------------------------------------------------ prévia de link
+// O estado diz se há prévia; a moldura é este diálogo e o miolo (#preview-frame) é onde o
+// processo principal desenha a página da prévia.
+const previewDialog = $<HTMLDialogElement>('#preview-dialog');
+const sendPreviewBounds = () => {
+  if (!previewDialog.open) return;
+  const r = $('#preview-frame').getBoundingClientRect();
+  send({ type: 'preview:bounds', x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+};
+new ResizeObserver(sendPreviewBounds).observe($('#preview-frame'));
+previewDialog.addEventListener('close', () => { if (state?.preview) send({ type: 'preview:close' }); });
+$('#preview-close').onclick = () => previewDialog.close();
+$('#preview-tab').onclick = () => send({ type: 'preview:open-tab' });
+
+function renderPreview(s: UiState): void {
+  const p = s.preview;
+  if (!p) { if (previewDialog.open) previewDialog.close(); return; }
+  $('#preview-title').textContent = p.title || (p.loading ? 'Carregando…' : readableUrl(p.url));
+  $('#preview-url').textContent = readableUrl(p.url);
+  if (!previewDialog.open) {
+    previewDialog.showModal();
+    $('#preview-tab').focus();
+    // Depois da animação de abrir (o tamanho final), e de novo por garantia.
+    requestAnimationFrame(sendPreviewBounds);
+    setTimeout(sendPreviewBounds, 250);
+  }
+}
 $('#health-run').onclick = () => send({ type: 'vault:health', online: $<HTMLInputElement>('#health-online').checked });
 
 /** Saúde das senhas: grupos (vazadas, repetidas, fracas) com o login e "Abrir o site" para trocar a senha. */

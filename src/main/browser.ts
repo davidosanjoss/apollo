@@ -16,6 +16,7 @@ import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { DANGER_CONTINUE_PREFIX, SafeBrowsing, dangerWarningUrl, type Threat } from './privacy/safe-browsing';
 import { checkPasswords, type HealthEntry } from './vault/health';
+import { LinkPreview } from './link-preview';
 import { SiteDataCleaner } from './privacy/clear-on-close';
 import { isSameProxy, parseTrace, proxyConfig } from './proxy';
 import QRCode from 'qrcode';
@@ -1610,6 +1611,34 @@ export class Browser {
     this.moduleCache = m;
   }
 
+  // ------------------------------------------------------------ prévia de link
+
+  private previewInstance: LinkPreview | null = null;
+  get preview(): LinkPreview {
+    this.previewInstance ??= new LinkPreview(this.win, {
+      session: (ws) => this.sessionFor(ws),
+      preload: path.join(__dirname, 'tab-preload.js'),
+      onChange: () => this.push(),
+      openTab: (ws, url) => { this.preview.close(); this.createTab(ws, url, { activate: true }); },
+    });
+    return this.previewInstance;
+  }
+
+  /** Abre a prévia (Shift+Alt+clique ou botão direito no link). */
+  openPreview(url: string, workspaceId: string): void {
+    if (!this.store.getWorkspace(workspaceId)) return;
+    this.focusUi(); // a moldura é um diálogo da interface
+    this.preview.open(url, workspaceId);
+  }
+
+  /** Workspace da página (aba ou painel) que pediu algo. */
+  workspaceOfPage(wc: WebContents): string | null {
+    const tabId = this.tabIdOf(wc);
+    if (tabId) return this.store.getTab(tabId)?.workspaceId ?? null;
+    const panelId = this.panelIdOf(wc);
+    return panelId ? this.store.getPanel(panelId)?.workspaceId ?? null : null;
+  }
+
   // ------------------------------------------------------------ elementos escondidos
 
   private hiddenCache: Record<string, string[]> | null = null;
@@ -2968,6 +2997,7 @@ export class Browser {
       case 'capture': void this.ai.startCapture(); break;
       case 'speak': void this.startSpeech(a.text); break;
       case 'pick-element': wc.send('apollo:pick-element', { x: params.x, y: params.y }); break;
+      case 'preview': this.openPreview(a.url, workspaceId); break;
       case 'unhide-elements': this.unhideElements(wc); break;
     }
   }
@@ -3285,6 +3315,15 @@ export class Browser {
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
       case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
+      case 'preview:bounds': this.preview.setBounds(cmd); break;
+      case 'preview:close': this.preview.close(); break;
+      case 'preview:open-tab': {
+        const p = this.preview.current;
+        const ws = this.preview.workspace;
+        this.preview.close();
+        if (p && ws && this.store.getWorkspace(ws)) { this.switchWorkspace(ws); this.createTab(ws, p.url, { activate: true }); }
+        break;
+      }
       case 'page:pick-element': this.withActiveView((wc) => { wc.focus(); wc.send('apollo:pick-element', null); }); break;
       case 'page:unhide-elements': this.withActiveView((wc) => this.unhideElements(wc)); break;
       case 'video:volume': this.withActiveView((wc) => wc.send('apollo:video-control', { gain: cmd.gain })); break;
@@ -4238,6 +4277,7 @@ export class Browser {
       // Com o cofre bloqueado, o relatório (nomes e usuários dos logins) some da tela.
       passwordHealth: this.vaultProvider?.status() === 'unlocked' ? this.passwordHealth : null,
       hiddenElements: siteOf(active?.url) ? this.hiddenSelectors(active!.url).length : null,
+      preview: this.preview.current,
       readingList: this.store.listReading(ws.id),
       readingSaved: Boolean(active && /^https?:/i.test(active.url) && this.store.readingByUrl(ws.id, active.url)),
       darkSite: (() => { const site = siteOf(active?.url); return site ? { site, on: this.darkSet().has(site) } : null; })(),

@@ -294,6 +294,12 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
     if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
     b.pipFromPage(event.sender);
   });
+  // Shift+Alt+clique num link: prévia (só do frame principal de uma aba ou painel).
+  ipcMain.on('apollo:link-preview', (event, url: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
+    const ws = b.workspaceOfPage(event.sender);
+    if (typeof url === 'string' && url.length < 8192 && /^https?:/i.test(url) && ws) b.openPreview(url, ws);
+  });
   // Seletor de elementos: o que o usuário escolheu esconder (só do frame principal de uma aba).
   ipcMain.on('apollo:element-picked', (event, selector: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame || !b.isPageWebContents(event.sender)) return;
