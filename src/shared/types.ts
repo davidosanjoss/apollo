@@ -610,7 +610,7 @@ export interface PanelInfo {
   hibernateMin: number | null;
 }
 
-export type ModuleId = 'gpc' | 'safeBrowsing' | 'cosmetics' | 'vaultSave' | 'hibernation' | 'customizations';
+export type ModuleId = 'gpc' | 'safeBrowsing' | 'cosmetics' | 'vaultSave' | 'hibernation' | 'freezing' | 'customizations';
 
 export interface ModuleInfo { id: ModuleId; name: string; description: string; enabled: boolean }
 

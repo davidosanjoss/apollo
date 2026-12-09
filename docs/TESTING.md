@@ -4,7 +4,7 @@
 |---|---|---|
 | `npm test` | Unitários (`tests/unit`): Node puro, sem abrir o Electron | ~1 s |
 | `npm run test:watch` | Unitários em modo observação | — |
-| `npm run test:e2e` | Integração (`tests/e2e`): compila e abre o Apollo de verdade | ~5 s |
+| `npm run test:e2e` | Integração (`tests/e2e`): compila e abre o Apollo de verdade | ~1 min |
 | `npm run test:interop` | Compatibilidade com o Bitwarden real (`tests/interop`): Vaultwarden em Docker + CLI oficial | ~1 min |
 | `npm run typecheck` | Tipos de `src/` e `tests/` | — |
 
@@ -53,8 +53,15 @@ Cobre PBKDF2 e Argon2id. Precisa de `docker` e `openssl`; roda no CI (Linux).
 
 No Linux os testes de integração rodam **sem abrir janelas** (`--ozone-platform=headless`: o Chromium desenha em memória), então dá para continuar usando o computador enquanto rodam.
 
+Eles também não mexem no resto do computador (Linux, fora do CI; `tests/e2e/global-setup.ts`):
+
+- **Sem som**: o áudio vai para uma saída falsa (`--disable-audio-output`). O Apollo continua vendo que a aba toca. `APOLLO_E2E_SOUND=1` deixa o som sair.
+- **D-Bus só dos testes**, sem serviços que sobem sozinhos e sem acesso à tela (`WAYLAND_DISPLAY`/`DISPLAY` apagados): as notificações e o seletor de compartilhar a tela não aparecem, nada é carregado no KWin e nada é gravado no chaveiro (KWallet). Os segredos ficam numa caixa de teste com chave fixa (`APOLLO_TEST_SECRET_BOX`). O CI continua usando um chaveiro de verdade (`scripts/ci-e2e.sh`).
+- `APOLLO_E2E_SHOW=1` usa a sessão de verdade (janelas, notificações e KWin), para depurar.
+
 - `APOLLO_E2E_SHOW=1 npm run test:e2e` mostra as janelas (útil para depurar).
 - `APOLLO_E2E_LOG=1 npm run test:e2e` mostra o log do Electron.
+- Os arquivos rodam em paralelo (metade dos núcleos, até 6; no CI, um por vez): com 12 núcleos, a bateria inteira leva menos de 1 min em vez de 4. `APOLLO_E2E_WORKERS=1` volta a rodar um por vez, para investigar um teste instável; `APOLLO_E2E_WORKERS=N` escolhe quantos.
 - Opcionais, com internet (baixam modelos de verdade): `APOLLO_E2E_REAL_TRANSLATE=1` (tradução, ~22 MB) e `APOLLO_E2E_REAL_TTS=1` (leitura em voz alta, ~81 MB; com `APOLLO_E2E_VOICES_DIR=<pasta>` usa arquivos já baixados em vez de baixar).
 
 ### Variáveis só para testes

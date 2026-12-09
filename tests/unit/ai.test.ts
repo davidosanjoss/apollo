@@ -1,7 +1,7 @@
 // Painel de IA: provedores (contra um servidor falso), serviço da conversa e validação.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startAiServer, type AiServer } from '../fixtures/ai-server';
-import { defaultModel, friendlyError, listModels, openaiChatModel, sseData, streamChat, type ProviderDeps } from '../../src/main/ai/providers';
+import { defaultModel, friendlyError, listModels, openaiChatModel, sdkLoaded, sseData, streamChat, type ProviderDeps } from '../../src/main/ai/providers';
 import { AiService, pageTextForAi, PAGE_TEXT_LIMIT } from '../../src/main/ai/service';
 import { validAiPageCommand, type AiMessage, type AiProvider } from '../../src/shared/ai';
 import { parseCommand } from '../../src/main/ipc';
@@ -31,6 +31,16 @@ const question: AiMessage[] = [{
 }];
 
 describe('provedores', () => {
+  // Primeiro teste do arquivo: nada ainda conversou com a IA.
+  it('os SDKs só carregam na primeira conversa (não pesam no início do Apollo)', async () => {
+    expect(sdkLoaded()).toEqual({ anthropic: false, openai: false });
+    expect(friendlyError(new TypeError('fetch failed'))).toMatchObject({ kind: 'network' });
+    await chat('gemini', [{ role: 'user', text: 'x' }]);
+    expect(sdkLoaded()).toEqual({ anthropic: false, openai: false });
+    await chat('anthropic', [{ role: 'user', text: 'x' }]);
+    expect(sdkLoaded()).toEqual({ anthropic: true, openai: false });
+  });
+
   for (const provider of ['anthropic', 'openai', 'gemini'] as const) {
     it(`${provider}: resposta em streaming, com o sistema, a página e a imagem no pedido`, async () => {
       const { end, text } = await chat(provider, question);

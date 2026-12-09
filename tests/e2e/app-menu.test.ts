@@ -43,7 +43,9 @@ describe('menus no estilo do Apollo', () => {
   it('botão direito na página: menu compacto por cima da página; Copiar age na página', async () => {
     await page.eval(`(() => { const c = document.getElementById('campo'); c.focus(); c.select(); return true; })()`);
     await page.mouseClick('#campo', 'right');
-    const m = await waitFor(() => shown(), 'menu aberto');
+    // Regressão (teste instável em paralelo): o menu já constava como aberto antes de a view
+    // desenhar as linhas; lido nesse meio-tempo, vinha vazio e sem o estilo compacto.
+    const m = await waitFor(async () => { const x = await shown(); return x?.rows.length ? x : null; }, 'menu aberto');
     expect(m.dense).toBe(true);
     expect(m.rows).toContain('Copiar');
     expect(m.rows).toContain('—');
@@ -78,7 +80,7 @@ describe('menus no estilo do Apollo', () => {
     await app.until((x) => app.activeTab(x).groupId === null, 'fora do grupo');
     await waitFor(() => closed(), 'fechado');
     await app.send({ type: 'tab:menu', tabId: s.activeTabId!, x: 200, y: 60 });
-    const m = await waitFor(() => shown(), 'menu da aba');
+    const m = await waitFor(async () => { const x = await shown(); return x?.rows.includes('Mover para o grupo ›') ? x : null; }, 'menu da aba');
     expect(m.rows).toContain('Manter sempre ativa (não hibernar)'); // caixa desmarcada: sem ✓
     expect(m.rows).toContain('(x) Hibernar agora'); // desativado
     expect(m.rows).toContain('Mover para o grupo ›');

@@ -2,8 +2,10 @@
 // Claude e OpenAI pelos SDKs oficiais; Gemini pela API REST (o SDK do Google traz
 // google-auth-library e protobuf, pesados demais para o que usamos aqui).
 // A rede passa pelo `fetch` recebido (no app: net.fetch do Chromium, com o DNS seguro).
-import Anthropic from '@anthropic-ai/sdk';
-import OpenAI from 'openai';
+// Os SDKs só carregam na primeira conversa: somam ~0,85 MB que todo início do Apollo
+// avaliaria mesmo sem usar a IA. Os tipos vêm de `import type` (somem do build).
+import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { AiAttachment, AiMessage, AiModelOption, AiProvider } from '../../shared/ai';
 
 export interface ProviderDeps {
@@ -27,6 +29,22 @@ export type ChatEnd = 'done' | 'truncated' | 'refused';
 
 export class AiError extends Error {
   constructor(message: string, readonly kind: 'auth' | 'quota' | 'network' | 'model' | 'other') { super(message); }
+}
+
+let anthropicSdk: typeof Anthropic | null = null;
+let openaiSdk: typeof OpenAI | null = null;
+
+async function loadAnthropic(): Promise<typeof Anthropic> {
+  return anthropicSdk ??= (await import('@anthropic-ai/sdk')).default;
+}
+
+async function loadOpenai(): Promise<typeof OpenAI> {
+  return openaiSdk ??= (await import('openai')).default;
+}
+
+/** Se algum SDK já foi carregado (só para testes). */
+export function sdkLoaded(): { anthropic: boolean; openai: boolean } {
+  return { anthropic: anthropicSdk !== null, openai: openaiSdk !== null };
 }
 
 const MAX_TOKENS = 32_000;
@@ -61,7 +79,8 @@ export function claudeMessages(messages: AiMessage[]): Anthropic.MessageParam[] 
 }
 
 async function claudeChat(req: ChatRequest, deps: ProviderDeps): Promise<ChatEnd> {
-  const client = new Anthropic({ apiKey: req.apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 2 });
+  const Sdk = await loadAnthropic();
+  const client = new Sdk({ apiKey: req.apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 2 });
   const params = { model: req.model, max_tokens: MAX_TOKENS, system: req.system, messages: claudeMessages(req.messages) };
   const stream = CLAUDE_FALLBACK.test(req.model)
     ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: req.signal })
@@ -75,7 +94,8 @@ async function claudeChat(req: ChatRequest, deps: ProviderDeps): Promise<ChatEnd
 }
 
 async function claudeModels(apiKey: string, deps: ProviderDeps): Promise<AiModelOption[]> {
-  const client = new Anthropic({ apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 1 });
+  const Sdk = await loadAnthropic();
+  const client = new Sdk({ apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 1 });
   const out: AiModelOption[] = [];
   for await (const m of client.models.list({ limit: 100 })) out.push({ provider: 'anthropic', id: m.id, label: m.display_name || m.id });
   return out;
@@ -93,7 +113,8 @@ export function openaiInput(messages: AiMessage[]): OpenAI.Responses.ResponseInp
 }
 
 async function openaiChat(req: ChatRequest, deps: ProviderDeps): Promise<ChatEnd> {
-  const client = new OpenAI({ apiKey: req.apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 2 });
+  const Sdk = await loadOpenai();
+  const client = new Sdk({ apiKey: req.apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 2 });
   const stream = await client.responses.create(
     { model: req.model, instructions: req.system, input: openaiInput(req.messages), stream: true, store: false },
     { signal: req.signal });
@@ -114,7 +135,8 @@ export function openaiChatModel(id: string): boolean {
 }
 
 async function openaiModels(apiKey: string, deps: ProviderDeps): Promise<AiModelOption[]> {
-  const client = new OpenAI({ apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 1 });
+  const Sdk = await loadOpenai();
+  const client = new Sdk({ apiKey, fetch: deps.fetch, baseURL: deps.baseUrl, maxRetries: 1 });
   const all: { id: string; created: number }[] = [];
   for await (const m of client.models.list()) all.push({ id: m.id, created: m.created });
   return all.filter((m) => openaiChatModel(m.id)).sort((a, b) => b.created - a.created)
@@ -206,12 +228,14 @@ function httpError(status: number | undefined, detail: string): AiError {
 /** Erros dos SDKs em mensagens para o usuário (aborto vira null: foi o próprio usuário). */
 export function friendlyError(err: unknown): AiError | null {
   if (err instanceof AiError) return err;
-  if (err instanceof Anthropic.APIUserAbortError || err instanceof OpenAI.APIUserAbortError) return null;
+  // Um erro de SDK só existe se o SDK já carregou (ele nasce dentro dele).
+  const A = anthropicSdk, O = openaiSdk;
+  const is = (k: 'APIUserAbortError' | 'APIConnectionError' | 'APIError') =>
+    (A !== null && err instanceof A[k]) || (O !== null && err instanceof O[k]);
+  if (is('APIUserAbortError')) return null;
   if ((err as Error)?.name === 'AbortError') return null;
-  if (err instanceof Anthropic.APIConnectionError || err instanceof OpenAI.APIConnectionError) {
-    return new AiError('Sem conexão com o provedor. Confira a internet.', 'network');
-  }
-  if (err instanceof Anthropic.APIError || err instanceof OpenAI.APIError) return httpError(err.status, err.message);
+  if (is('APIConnectionError')) return new AiError('Sem conexão com o provedor. Confira a internet.', 'network');
+  if (is('APIError')) return httpError((err as { status?: number }).status, (err as Error).message);
   if (err instanceof TypeError) return new AiError('Sem conexão com o provedor. Confira a internet.', 'network');
   return new AiError(`Erro inesperado: ${(err as Error)?.message ?? String(err)}`, 'other');
 }
