@@ -571,7 +571,8 @@ export class Apollo {
   ui!: Cdp;
   private mainCdp: Cdp | null = null;
   private inspectPort: number | null = null;
-  private constructor(private proc: ChildProcess, private port: number, readonly userData: string) {}
+  private port = 0;
+  private constructor(private proc: ChildProcess, readonly userData: string) {}
 
   /**
    * Processo principal (inspetor do Node). Só com env APOLLO_TEST_HOOKS=1 no launch:
@@ -590,25 +591,32 @@ export class Apollo {
 
   /** Abre o Apollo (build/) num perfil. Rode `npm run build` antes. */
   static async launch(userData: string, env: Record<string, string> = {}, args: string[] = []): Promise<Apollo> {
-    const port = await freePort();
+    // Porta 0: o Chromium escolhe uma livre e a anota em <perfil>/DevToolsActivePort.
+    // Regressão: com os testes em paralelo, um Apollo não abriu ("fetch failed" na porta).
+    // Escolher a porta aqui (freePort) e só depois o Electron abri-la deixa uma janela em que
+    // outro teste pode pegá-la; com a porta 0 não há essa janela.
+    try { fs.rmSync(path.join(userData, 'DevToolsActivePort')); } catch { /* não existia */ }
     // Sem janelas na tela (Linux): o Chromium desenha em memória. APOLLO_E2E_SHOW=1 mostra as janelas.
     // Tela virtual do tamanho de um monitor comum (o padrão do modo headless é pequeno demais).
     const headless = process.platform === 'linux' && !process.env.APOLLO_E2E_SHOW
       ? ['--ozone-platform=headless', '--ozone-override-screen-size=1600,1000'] : [];
     const inspectPort = env.APOLLO_TEST_HOOKS ? await freePort() : null;
     const inspect = inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : [];
-    const proc = spawn(electronBin, [...inspect, ROOT, `--remote-debugging-port=${port}`, ...headless, ...args], {
+    const proc = spawn(electronBin, [...inspect, ROOT, '--remote-debugging-port=0', ...headless, ...args], {
       // APOLLO_SUGGEST_API vazio: os testes nunca pedem sugestões ao Google de verdade.
       // Assistentes do painel de IA: página em branco no lugar dos sites reais (sem internet).
       env: { ...process.env, APOLLO_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0', APOLLO_SUGGEST_API: '',
         APOLLO_TEST_AI_SITES: JSON.stringify({ claude: 'about:blank#claude', chatgpt: 'about:blank#chatgpt', gemini: 'about:blank#gemini' }), ...env },
       stdio: ['ignore', 'ignore', process.env.APOLLO_E2E_LOG ? 'inherit' : 'ignore'],
     });
-    const app = new Apollo(proc, port, userData);
+    const app = new Apollo(proc, userData);
     app.inspectPort = inspectPort;
     running.add(proc);
     proc.once('exit', () => running.delete(proc));
     try {
+      app.port = await waitFor(() => {
+        try { return Number(fs.readFileSync(path.join(userData, 'DevToolsActivePort'), 'utf8').split('\n')[0]) || null; } catch { return null; }
+      }, 'porta de depuração do Apollo', 20_000);
       const ui = await waitFor(async () => (await app.targets()).find((t) => t.url.startsWith('apollo://ui')), 'janela do Apollo', 20_000);
       app.ui = await Cdp.connect(ui.webSocketDebuggerUrl);
       // A janela aparece antes de o preload expor window.apollo: espera.
