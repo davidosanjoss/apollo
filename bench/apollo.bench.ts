@@ -206,7 +206,8 @@ function save(): void {
   const electron = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/electron/package.json'), 'utf8')) as { version: string };
   const dirty = git(['status', '--porcelain', '--untracked-files=no']) !== '';
   const result = {
-    version: pkg.version,
+    // npm run release mede antes de subir a versão: BENCH_VERSION diz qual versão está sendo medida.
+    version: process.env.BENCH_VERSION || pkg.version,
     commit: git(['rev-parse', '--short', 'HEAD']) + (dirty ? '-local' : ''),
     date: new Date().toISOString(),
     electron: electron.version,
