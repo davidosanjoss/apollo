@@ -12,14 +12,20 @@ export function isKdeWayland(env = process.env, platform = process.platform): bo
   return platform === 'linux' && /KDE/i.test(env.XDG_CURRENT_DESKTOP ?? '') && (env.XDG_SESSION_TYPE === 'wayland' || Boolean(env.WAYLAND_DISPLAY));
 }
 
+/** Fim do título das mini janelas (o script do KWin as reconhece por ele). */
+export const MINI_SUFFIX = '— mini janela';
+
 /** Script do KWin (JavaScript do próprio KWin) para as janelas do processo `pid`. */
 export function kwinScript(pid: number, above: boolean): string {
   return `// Apollo: vídeo flutuante ${above ? 'sempre por cima' : 'normal'} (processo ${pid}).
 const PID = ${Math.trunc(pid)};
 const PIP = /picture[\\s-]*in[\\s-]*picture/i;
+// Mini janela de uma aba: sempre por cima (é para isso que ela existe).
+const MINI = /${MINI_SUFFIX}$/;
 function apply(w) {
-  if (!w || w.pid !== PID || !PIP.test(w.caption)) return;
-  w.keepAbove = ${above ? 'true' : 'false'};
+  if (!w || w.pid !== PID) return;
+  if (MINI.test(w.caption)) w.keepAbove = true;
+  else if (PIP.test(w.caption)) w.keepAbove = ${above ? 'true' : 'false'};
 }
 function watch(w) { apply(w); if (w && w.pid === PID) w.captionChanged.connect(() => apply(w)); }
 workspace.windowAdded.connect(watch);

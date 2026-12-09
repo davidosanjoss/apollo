@@ -200,7 +200,7 @@ function createTabEl(tabId: string): HTMLElement {
 function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, activeTabId: string | null): void {
   const t = i.tab;
   item.className = ['tab', t.id === activeTabId && 'active', t.dormant && 'dormant', t.loading && 'loading',
-    t.pinned && 'pinned', i.group && 'grouped', t.muted && 'muted', (t.audible || t.muted) && 'sound'].filter(Boolean).join(' ');
+    t.pinned && 'pinned', i.group && 'grouped', t.muted && 'muted', (t.audible || t.muted) && 'sound', t.mini && 'mini'].filter(Boolean).join(' ');
   const audio = item.querySelector<HTMLButtonElement>('.audio')!;
   audio.hidden = !t.audible && !t.muted;
   if (!audio.hidden) {
@@ -210,7 +210,7 @@ function updateTabEl(item: HTMLElement, i: Extract<StripItem, { kind: 'tab' }>, 
   }
   item.hidden = i.hidden;
   item.style.setProperty('--group-color', i.group?.color ?? 'transparent');
-  item.title = `${t.title || t.url}${t.keepAwake ? '\n(sempre ativa)' : ''}`;
+  item.title = `${t.title || t.url}${t.keepAwake ? '\n(sempre ativa)' : ''}${t.mini ? '\n(na mini janela — clique para trazer de volta)' : ''}`;
   const img = item.querySelector('img')!;
   if (t.favicon) {
     if (img.getAttribute('src') !== t.favicon) { img.hidden = false; img.src = t.favicon; }

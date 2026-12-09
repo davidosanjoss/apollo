@@ -124,6 +124,7 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
     a('group', 'Adicionar esta aba a um novo grupo', cmd({ type: 'group:create', tabId: active.id }));
     a('close', 'Fechar esta aba', cmd({ type: 'tab:close', tabId: active.id }), 'Ctrl+W');
     a('hibernate-others', 'Hibernar as outras abas', cmd({ type: 'tab:hibernate-others', tabId: active.id }));
+    if (!active.url.startsWith('apollo:')) a('mini', 'Abrir esta aba em mini janela (sempre por cima)', cmd({ type: 'tab:mini', tabId: active.id }));
     a('mute', active.muted ? 'Reativar o som desta aba' : 'Silenciar esta aba', cmd({ type: 'tab:mute', tabId: active.id, muted: !active.muted }), 'Ctrl+M');
   }
   // Som de todas as abas (todos os workspaces); só aparece quando há o que silenciar ou reativar.

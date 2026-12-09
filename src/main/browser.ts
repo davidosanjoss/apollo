@@ -123,6 +123,7 @@ import { APOLLO_HOME, isHomeUrl } from '../shared/types';
 import { duplicateTabIds } from '../shared/duplicates';
 import { FaviconCache, dataUrlBytes, decodeFavicon } from './favicon-image';
 import { AppWindows } from './app-windows';
+import { MiniWindows } from './mini-window';
 import { appName, parseApps, removeShortcut, type WebApp } from './web-apps';
 
 
@@ -820,6 +821,7 @@ export class Browser {
     this.captureHistory(tabId);
     this.gestures.delete(tabId);
     this.pendingMenus.delete(tabId);
+    if (this.minis.has(tabId)) this.minis.release(tabId);
     const wc = view.webContents;
     const wcId = wc.id;
     const forget = () => {
@@ -1613,6 +1615,43 @@ export class Browser {
     this.moduleCache = m;
   }
 
+  // ------------------------------------------------------------ mini janela
+
+  private minisInstance: MiniWindows | null = null;
+  get minis(): MiniWindows {
+    this.minisInstance ??= new MiniWindows({
+      onOpened: () => void this.pipKeeper.ensure(this.pipOnTop()),
+      // Fechou pelo X: a aba volta a ser a ativa (se o workspace dela está na tela).
+      onClosed: (tabId) => {
+        if (this.win.isDestroyed()) return;
+        const tab = this.store.getTab(tabId);
+        if (tab && tab.workspaceId === this.activeWorkspaceId) this.activateTab(tabId);
+        else this.push();
+      },
+    });
+    return this.minisInstance;
+  }
+
+  /** Leva a página da aba para uma mini janela; na janela principal fica outra aba ativa. */
+  private toMiniWindow(tabId: string): void {
+    const tab = this.tabInActiveWorkspace(tabId);
+    if (!tab || isHomeUrl(tab.url) || this.minis.has(tabId)) return;
+    const split = this.splitOf(tab.workspaceId);
+    if (split && (split.a === tabId || split.b === tabId)) this.handleCommand({ type: 'split:close' });
+    const view = this.ensureView(tab);
+    if (this.attachedTabId === tabId) {
+      this.win.contentView.removeChildView(view);
+      this.attachedTabId = null;
+      const tabs = this.store.listTabs(tab.workspaceId).filter((t) => t.id !== tabId && !this.minis.has(t.id));
+      const idx = this.store.listTabs(tab.workspaceId).findIndex((t) => t.id === tabId);
+      const next = tabs[idx] ?? tabs[idx - 1] ?? null;
+      if (next) this.store.setActiveTab(tab.workspaceId, next.id);
+      else this.store.setActiveTab(tab.workspaceId, this.createTab(tab.workspaceId, null, { activate: false }).id);
+    }
+    this.minis.show(tabId, view, tab.title);
+    this.showActive();
+  }
+
   // ------------------------------------------------------------ sites como aplicativo
 
   /** Atalho no menu do sistema (o index sabe como chamar o Apollo). null = sem atalho (Mac). */
@@ -2121,7 +2160,8 @@ export class Browser {
         id: tabId,
         workspaceId: tab.workspaceId,
         alive: true,
-        visible: tabId === this.attachedTabId || tabId === this.secondaryTabId,
+        // Na mini janela a página está à mostra (nunca hiberna).
+        visible: tabId === this.attachedTabId || tabId === this.secondaryTabId || this.minis.has(tabId),
         keepAwake: tab.keepAwake,
         playingMedia: this.playing.has(tabId) || wc.isCurrentlyAudible() || wc.isBeingCaptured() || this.pipTabs.has(tabId),
         unloadBlocked: this.unloadBlocked.has(tabId),
@@ -2286,6 +2326,8 @@ export class Browser {
       }
     }
     if (tab) {
+      // Aba que estava na mini janela: a página volta para cá (a mini janela fecha).
+      if (this.minis.has(tab.id)) this.minis.release(tab.id);
       const view = this.ensureView(tab);
       if (this.attachedTabId !== tab.id) {
         this.win.contentView.addChildView(view);
@@ -3113,6 +3155,7 @@ export class Browser {
         click: this.run({ type: 'tab:hibernate', tabId }) },
       { label: 'Hibernar outras abas', click: this.run({ type: 'tab:hibernate-others', tabId }) },
       ...(/^https?:/i.test(tab.url) ? [{ label: 'Instalar o site como aplicativo', click: this.run({ type: 'app:install', tabId }) }] : []),
+      ...(!isHomeUrl(tab.url) && !this.minis.has(tabId) ? [{ label: 'Abrir em mini janela (sempre por cima)', click: this.run({ type: 'tab:mini', tabId }) }] : []),
       { label: this.muted.has(tabId) ? 'Reativar o som da aba' : 'Silenciar a aba', click: this.run({ type: 'tab:mute', tabId, muted: !this.muted.has(tabId) }) },
       { label: 'Fechar abas duplicadas', enabled: duplicateTabIds(tabs, this.activeTab()?.id ?? null).length > 0,
         click: this.run({ type: 'tabs:close-duplicates' }) },
@@ -3405,6 +3448,7 @@ export class Browser {
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
       case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
       case 'vault:health': void this.checkPasswordHealth(cmd.online); break;
+      case 'tab:mini': this.toMiniWindow(cmd.tabId); break;
       case 'app:install': void this.installApp(cmd.tabId); break;
       case 'app:open': this.openApp(cmd.appId); break;
       case 'app:remove': this.removeApp(cmd.appId); break;
@@ -4310,6 +4354,7 @@ export class Browser {
         keepAwake: t.keepAwake,
         groupId: t.groupId,
         audible: Boolean(alive && wc.isCurrentlyAudible()),
+        mini: this.minis.has(t.id),
         muted: this.muted.has(t.id),
       };
     });

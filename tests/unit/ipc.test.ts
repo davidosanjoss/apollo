@@ -32,6 +32,7 @@ describe('parseCommand (validação dos comandos da UI)', () => {
       { type: 'tab:mute', tabId: 't', muted: true },
       { type: 'tabs:mute-all', muted: false },
       { type: 'tabs:close-duplicates' },
+      { type: 'tab:mini', tabId: 't' },
       { type: 'video:rate', rate: 1.5 },
       { type: 'video:volume', gain: 5 },
       { type: 'tab:reveal', tabId: 't' },

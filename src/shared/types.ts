@@ -129,6 +129,8 @@ export interface TabInfo {
   audible: boolean;
   /** Som da aba desligado pelo usuário. */
   muted: boolean;
+  /** A página está numa mini janela (sempre por cima). */
+  mini: boolean;
 }
 
 export interface GroupInfo {
@@ -808,6 +810,8 @@ export type UiCommand =
   | { type: 'preview:close' }
   /** Instala o site da aba como aplicativo (janela própria + atalho no sistema); abre; remove. */
   | { type: 'app:install'; tabId: string }
+  /** Leva a página da aba para uma mini janela sempre por cima (clicar na aba traz de volta). */
+  | { type: 'tab:mini'; tabId: string }
   | { type: 'app:open'; appId: string }
   | { type: 'app:remove'; appId: string }
   | { type: 'preview:open-tab' }

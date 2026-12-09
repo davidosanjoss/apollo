@@ -206,6 +206,7 @@ function createWindow(store: Store, box: SecretBox | null): { win: BrowserWindow
   // Antes de a janela (e as abas) sumirem: grava histórico e posição.
   win.on('close', () => {
     if (!quitting && b.appWindows.count > 0) return;
+    b.minis.closeAll(win);
     b.flushHistory();
     const { x, y, width, height } = win.getNormalBounds();
     store.setKv('window', JSON.stringify({ x, y, width, height, maximized: win.isMaximized() }));
