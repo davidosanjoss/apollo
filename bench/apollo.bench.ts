@@ -211,6 +211,10 @@ function save(): void {
     date: new Date().toISOString(),
     electron: electron.version,
     runs: RUNS,
+    // Mede o build de produção (minificado, sem mapa de código), o que o usuário roda. O de
+    // desenvolvimento carrega ~100 MB a mais no processo principal (código aberto e o mapa
+    // embutido) e não se compara com ele. Medições antigas, sem o campo, eram de desenvolvimento.
+    build: 'prod' as 'prod' | 'dev',
     machine: machine(),
     metrics,
   };
@@ -218,7 +222,7 @@ function save(): void {
   fs.mkdirSync(dir, { recursive: true });
   const previous = fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as typeof result)
-    .filter((r) => r.machine.id === result.machine.id)
+    .filter((r) => r.machine.id === result.machine.id && (r.build ?? 'dev') === result.build)
     .sort((x, y) => x.date.localeCompare(y.date)).at(-1) ?? null;
   const file = `${result.date.slice(0, 10)}-v${result.version}-${result.commit.replace(/[^\w-]/g, '')}.json`;
   fs.writeFileSync(path.join(dir, file), JSON.stringify(result, null, 2) + '\n');
@@ -227,7 +231,7 @@ function save(): void {
     `## Desempenho — v${result.version} (${result.commit})`,
     '',
     `${result.date.slice(0, 10)} · Electron ${result.electron} · ${result.machine.cpu}, ${result.machine.cores} núcleos, ${result.machine.memGb} GB · ${result.machine.os} · mediana de ${RUNS}+ medidas`,
-    previous ? `Comparado com v${previous.version} (${previous.commit}, ${previous.date.slice(0, 10)}) na mesma máquina.` : 'Primeira medição nesta máquina (sem comparação).',
+    previous ? `Comparado com v${previous.version} (${previous.commit}, ${previous.date.slice(0, 10)}) na mesma máquina.` : 'Primeira medição do build de produção nesta máquina (sem comparação).',
     '',
     '| Medida | Resultado | Antes | Diferença |',
     '|---|---:|---:|---:|',

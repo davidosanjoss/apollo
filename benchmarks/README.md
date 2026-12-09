@@ -1,6 +1,6 @@
 # Benchmark
 
-`npm run bench` compila o Apollo e abre o navegador de verdade (sem janela na tela, perfil
+`npm run bench` compila o Apollo como vai no instalador (minificado, sem o mapa de código) e abre o navegador de verdade (sem janela na tela, perfil
 temporário, sem internet: as páginas vêm de um servidor local) para medir o que o usuário sente.
 Cada medida repete várias vezes (`BENCH_RUNS`, padrão 5) e vale a mediana. Leva cerca de 1 minuto.
 
