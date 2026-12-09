@@ -11,6 +11,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'cosmetics', name: 'Filtros cosméticos e scriptlets', description: 'Esconde espaços de anúncio e bloqueia anúncios dentro de sites como o YouTube.' },
   { id: 'vaultSave', name: 'Oferecer salvar senhas', description: 'Ao fazer login num site, pergunta se quer salvar/atualizar no Bitwarden.' },
   { id: 'hibernation', name: 'Hibernação automática', description: 'Libera a memória de abas paradas (as regras de cada workspace continuam valendo).' },
+  { id: 'freezing', name: 'Congelar abas paradas', description: 'Pausa o JavaScript das abas fora da tela há 5 minutos (economiza processador e bateria). A página fica na memória e volta na hora, sem recarregar. Abas tocando som, com notificações liberadas ou marcadas como sempre ativas nunca congelam.' },
   { id: 'customizations', name: 'Personalizações', description: 'Aplica o seu CSS e JavaScript nos sites escolhidos.' },
 ];
 

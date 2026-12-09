@@ -12,6 +12,7 @@ import { vaultSheet } from './vault/sheet';
 import { GOOGLE_SUGGEST_API, SearchSuggester } from './search-suggest';
 import { buildSuggestions, inlineCompletion, type InlineCompletion, type Suggestion } from '../shared/suggest';
 import { effectiveTimeout, pickTabsToHibernate, type HibernationCandidate } from './hibernation';
+import { FREEZE_AFTER_MIN, pickTabsToFreeze, pickTabsToThaw, type FreezeCandidate } from './freezing';
 import { memoryBreakdown, parseSmapsRollup } from './memory';
 import { HttpsUpgrades, httpsWarningUrl } from './privacy/https-only';
 import { DANGER_CONTINUE_PREFIX, SafeBrowsing, dangerWarningUrl, type Threat } from './privacy/safe-browsing';
@@ -180,6 +181,8 @@ export class Browser {
   private readonly muted = new Set<string>();
   /** Abas cuja página recusou sair (beforeunload) — não tentar de novo até serem vistas. */
   private readonly unloadBlocked = new Set<string>();
+  /** Abas congeladas (JavaScript parado, página na memória; ver freezing.ts). */
+  private readonly frozen = new Set<string>();
   private hibernationTimer: NodeJS.Timeout | null = null;
 
   // Privacidade
@@ -514,7 +517,8 @@ export class Browser {
 
   private ensureView(tab: Tab): WebContentsView {
     const existing = this.views.get(tab.id);
-    if (existing) return existing;
+    // Toda aba que vai aparecer passa por aqui: congelada, volta antes de desenhar.
+    if (existing) { this.thaw(tab.id); return existing; }
 
     const view = new WebContentsView({
       webPreferences: {
@@ -826,6 +830,7 @@ export class Browser {
     this.gestures.delete(tabId);
     this.pendingMenus.delete(tabId);
     if (this.minis.has(tabId)) this.minis.release(tabId);
+    this.thaw(tabId); // congelada, a página não responderia ao beforeunload
     const wc = view.webContents;
     const wcId = wc.id;
     const forget = () => {
@@ -848,6 +853,7 @@ export class Browser {
       this.httpsWarn.delete(tabId);
       this.loading.delete(tabId);
       this.playing.delete(tabId);
+      this.frozen.delete(tabId);
       this.push();
     };
     if (wc.isDestroyed()) return forget();
@@ -2178,6 +2184,7 @@ export class Browser {
 
   /** Uma rodada: decide e hiberna. Barata quando não há abas em segundo plano. */
   hibernationTick(now = Date.now()): string[] {
+    this.freezeTick(now);
     if (!this.isModuleOn('hibernation')) return [];
     this.hibernateClosedPanels(now);
     if (this.views.size <= 1) return [];
@@ -2194,6 +2201,63 @@ export class Browser {
     for (const id of ids) this.hibernateTab(id);
     if (limit) void this.refreshPss(); // números atuais para a próxima rodada
     return ids;
+  }
+
+  // ------------------------------------------------------------ congelar abas paradas
+
+  private freezeCandidates(now: number): FreezeCandidate[] {
+    const out: FreezeCandidate[] = [];
+    for (const [tabId, view] of this.views) {
+      const tab = this.store.getTab(tabId);
+      const wc = view.webContents;
+      if (!tab || wc.isDestroyed()) continue;
+      const origin = originOf(tab.url);
+      out.push({
+        id: tabId,
+        alive: true,
+        visible: tabId === this.attachedTabId || this.secondaryTabIds.includes(tabId) || this.minis.has(tabId)
+          || this.sharedTabs.has(tabId),
+        keepAwake: tab.keepAwake,
+        playingMedia: this.playing.has(tabId) || wc.isCurrentlyAudible() || wc.isBeingCaptured() || this.pipTabs.has(tabId),
+        notifies: origin !== null && this.permissions.notificationState(tab.workspaceId, origin) === 'allow',
+        frozen: this.frozen.has(tabId),
+        lastSeenAt: this.lastSeen.get(tabId) ?? now,
+      });
+    }
+    return out;
+  }
+
+  /** Uma rodada: congela as paradas há tempo e descongela as que voltaram a precisar rodar. */
+  freezeTick(now = Date.now()): string[] {
+    const tabs = this.freezeCandidates(now);
+    for (const id of pickTabsToThaw(tabs)) this.thaw(id);
+    if (!this.isModuleOn('freezing')) {
+      for (const id of [...this.frozen]) this.thaw(id);
+      return [];
+    }
+    const ids = pickTabsToFreeze(tabs, now, FREEZE_AFTER_MIN, minuteMs());
+    for (const id of ids) this.setLifecycle(id, 'frozen');
+    return ids;
+  }
+
+  private thaw(tabId: string): void {
+    if (this.frozen.has(tabId)) this.setLifecycle(tabId, 'active');
+  }
+
+  /** Congela/descongela pelo protocolo do DevTools (o mesmo que o Chrome usa nas abas em segundo plano). */
+  private setLifecycle(tabId: string, state: 'frozen' | 'active'): void {
+    const wc = this.views.get(tabId)?.webContents;
+    if (state === 'active') this.frozen.delete(tabId);
+    if (!wc || wc.isDestroyed()) return;
+    try {
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+    } catch {
+      return; // DevTools aberto: fica como está
+    }
+    if (state === 'frozen') this.frozen.add(tabId);
+    void wc.debugger.sendCommand('Page.setWebLifecycleState', { state }).catch(() => {
+      if (state === 'frozen') this.frozen.delete(tabId); // a página recusou (ex.: está à mostra)
+    });
   }
 
   /** Mostra a aba ativa do workspace ativo (criando a view se preciso). */
@@ -3422,6 +3486,8 @@ export class Browser {
   }
 
   handleCommand(cmd: UiCommand): void {
+    // Qualquer ação numa aba (silenciar, recarregar, ler, traduzir…) precisa da página rodando.
+    if ('tabId' in cmd && typeof cmd.tabId === 'string') this.thaw(cmd.tabId);
     if (cmd.type.startsWith('ai:') || cmd.type.startsWith('capture:') || cmd.type === 'settings:ai-assistants') {
       void this.ai.handleUiCommand(cmd).catch((err) => console.error(`[apollo] ${cmd.type} falhou:`, err));
       return;

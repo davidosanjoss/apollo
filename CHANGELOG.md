@@ -4,6 +4,12 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Adicionado
+- Congelar abas paradas (ligado por padrão, Configurações → Módulos): a aba fora da tela há 5 minutos tem o JavaScript pausado, como o Chrome faz, e para de gastar processador e bateria. A página continua na memória e volta na hora ao clicar, sem recarregar. Abas tocando som, usando câmera ou microfone, com notificações liberadas (chats, e-mail) ou marcadas como sempre ativas nunca congelam.
+
+### Desempenho
+- A IA (Claude e OpenAI) só carrega na primeira conversa, em vez de em todo início do Apollo.
+
 ## [1.2.0] - 2026-12-09
 
 ### Adicionado
