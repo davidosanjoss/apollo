@@ -765,6 +765,9 @@ export type UiCommand =
   | { type: 'tabs:mute-all'; muted: boolean }
   /** Fecha as cópias da mesma página no workspace atual (fica uma de cada). */
   | { type: 'tabs:close-duplicates' }
+  /** Velocidade (0,25–3×) ou volume (1 = normal, até 5 = 500%) do vídeo da aba ativa. */
+  | { type: 'video:rate'; rate: number }
+  | { type: 'video:volume'; gain: number }
   | { type: 'tab:close-others'; tabId: string }
   | { type: 'tab:close-right'; tabId: string }
   /** Abre o menu de contexto nativo da aba em (x, y) da janela. */

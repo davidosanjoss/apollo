@@ -15,6 +15,7 @@ import { READER_SIZES } from '../reader/template';
 import { AI_PROVIDERS } from '../shared/ai';
 import { FOCUS_MAX_SITES, parseFocusSettings } from './focus';
 import { SPEECH_RATES } from '../shared/types';
+import { VIDEO_GAINS, VIDEO_RATES } from '../shared/video';
 import { voiceById } from './tts/voices';
 import { isAssistant } from './ai/sites';
 
@@ -191,6 +192,8 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'tab:mute': return id(c.tabId) && typeof c.muted === 'boolean' ? { type: c.type, tabId: c.tabId as string, muted: c.muted } : null;
     case 'tabs:mute-all': return typeof c.muted === 'boolean' ? { type: c.type, muted: c.muted } : null;
     case 'tabs:close-duplicates': return { type: c.type };
+    case 'video:rate': return (VIDEO_RATES as readonly unknown[]).includes(c.rate) ? { type: c.type, rate: c.rate as number } : null;
+    case 'video:volume': return (VIDEO_GAINS as readonly unknown[]).includes(c.gain) ? { type: c.type, gain: c.gain as number } : null;
     case 'tab:duplicate':
     case 'tab:hibernate':
     case 'tab:reveal':

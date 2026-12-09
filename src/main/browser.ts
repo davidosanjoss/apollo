@@ -3209,6 +3209,8 @@ export class Browser {
         break;
       }
       case 'tabs:close-duplicates': this.closeDuplicateTabs(); break;
+      case 'video:rate': this.withActiveView((wc) => wc.send('apollo:video-control', { rate: cmd.rate })); break;
+      case 'video:volume': this.withActiveView((wc) => wc.send('apollo:video-control', { gain: cmd.gain })); break;
       case 'tab:close-right': this.closeOtherTabs(cmd.tabId, true); break;
       case 'tab:menu': this.showTabMenu(cmd.tabId, cmd.x, cmd.y); break;
       case 'group:create': this.createGroup(cmd.tabId); break;

@@ -295,6 +295,18 @@ export async function startSite(): Promise<TestSite> {
         return html(`<input id="campo"><script>
           addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });
         </script>`, 'Formulário');
+      // Vídeo com som num blob: (como o YouTube, que usa MSE): grava 1,5 s de canvas + oscilador e
+      // toca em loop. Velocidade e reforço de volume funcionam nele (numa stream ao vivo, não).
+      case '/video-sound':
+        return html(`<canvas width="64" height="64"></canvas><video autoplay loop style="width: 480px; height: 270px"></video><script>
+          const c = document.querySelector('canvas'); const g = c.getContext('2d'); let n = 0;
+          setInterval(() => { g.fillStyle = n++ % 2 ? '#c33' : '#33c'; g.fillRect(0, 0, 64, 64); }, 50);
+          const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start();
+          const s = c.captureStream(20); s.addTrack(d.stream.getAudioTracks()[0]);
+          const rec = new MediaRecorder(s); const parts = [];
+          rec.ondataavailable = (e) => parts.push(e.data);
+          rec.onstop = () => { o.stop(); document.querySelector('video').src = URL.createObjectURL(new Blob(parts, { type: rec.mimeType })); };
+          rec.start(); setTimeout(() => rec.stop(), 1500);</script>`, 'Video com som');
       case '/video':
         // Vídeo tocando (gerado no próprio navegador, sem arquivo nem som).
         return html(`<canvas width="64" height="64"></canvas><video muted autoplay style="width: 480px; height: 270px"></video><script>

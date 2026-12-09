@@ -1,6 +1,7 @@
 // Paleta de comandos: busca tolerante e montagem dos itens (puro, testável).
 import type { UiCommand, UiState } from '../shared/types';
 import { duplicateTabIds } from '../shared/duplicates';
+import { VIDEO_GAINS, VIDEO_RATES, gainLabel, rateLabel } from '../shared/video';
 
 export type PaletteAction =
   | { kind: 'command'; command: UiCommand }
@@ -128,6 +129,11 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
   // Som de todas as abas (todos os workspaces); só aparece quando há o que silenciar ou reativar.
   if (s.tabs.some((t) => t.audible && !t.muted)) a('mute-all', 'Silenciar todas as abas', cmd({ type: 'tabs:mute-all', muted: true }));
   if (s.tabs.some((t) => t.muted)) a('unmute-all', 'Reativar o som de todas as abas', cmd({ type: 'tabs:mute-all', muted: false }));
+  // Vídeo na aba (também com ele flutuando): velocidade e volume, como nos controles sobre o vídeo.
+  if (s.pip.available) {
+    for (const r of VIDEO_RATES) a(`video-rate-${r}`, `Velocidade do vídeo: ${rateLabel(r)}`, cmd({ type: 'video:rate', rate: r }));
+    for (const g of VIDEO_GAINS) a(`video-volume-${g}`, `Volume do vídeo: ${gainLabel(g)}`, cmd({ type: 'video:volume', gain: g }), g > 1 ? 'reforço' : '');
+  }
   const dups = duplicateTabIds(s.tabs, s.activeTabId).length;
   if (dups) a('close-duplicates', `Fechar abas duplicadas (${dups})`, cmd({ type: 'tabs:close-duplicates' }));
   if (active && !active.url.startsWith('apollo:')) {
