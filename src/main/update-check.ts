@@ -2,13 +2,21 @@
 // depois de atualizar, mostra as novidades uma vez. Vale para qualquer instalação
 // (AppImage/Windows instalam sozinhos; tar.gz/pacotes recebem o link de download).
 // A consulta não leva nada do usuário: só o endereço público da API do GitHub.
+// A API sem login aceita 60 consultas por hora por endereço de internet (contando tudo o que
+// sai daquele endereço); esgotada, a versão vem do latest.yml da última release e as notas do
+// CHANGELOG da tag (o mesmo texto que o lançamento publica), que não entram nessa conta.
 import { net, shell } from 'electron';
 import type { UpdateAbout, UpdateNotice } from '../shared/types';
-import { compareVersions, parseNotes } from '../shared/release-notes';
+import { changelogSection, compareVersions, parseNotes } from '../shared/release-notes';
 import type { Store } from './store';
 
 export const RELEASES_API = 'https://api.github.com/repos/davidosanjoss/apollo';
 const RELEASES_PAGE = 'https://github.com/davidosanjoss/apollo/releases/';
+/** Sem a API: o manifesto da última release (só a versão) e o CHANGELOG da tag. */
+const MIRROR = {
+  latest: `${RELEASES_PAGE}latest/download/latest.yml`,
+  changelog: (tag: string) => `https://raw.githubusercontent.com/davidosanjoss/apollo/${tag}/CHANGELOG.md`,
+};
 const FIRST_CHECK_DELAY = 15_000;
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 
@@ -52,15 +60,44 @@ export class UpdateCheck {
     return this.notice;
   }
 
-  private async fetchRelease(path: string): Promise<Release | null> {
-    const res = await net.fetch(`${this.opts.api}${path}`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Apollo' },
-      signal: AbortSignal.timeout(15_000),
-    });
+  private async get(url: string, accept: string): Promise<Response | null> {
+    const res = await net.fetch(url, { headers: { accept, 'user-agent': 'Apollo' }, signal: AbortSignal.timeout(15_000) });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const r = await res.json() as Release;
-    return typeof r?.tag_name === 'string' ? r : null;
+    return res;
+  }
+
+  /** A release (`tag` null = a última publicada). A API primeiro; falhou (ex.: limite de consultas), o espelho. */
+  private async release(tag: string | null): Promise<Release | null> {
+    try {
+      const res = await this.get(`${this.opts.api}${tag ? `/releases/tags/${tag}` : '/releases/latest'}`, 'application/vnd.github+json');
+      if (!res) return null;
+      const r = await res.json() as Release;
+      return typeof r?.tag_name === 'string' ? r : null;
+    } catch (err) {
+      console.warn('[apollo] API de releases falhou, usando o manifesto e o CHANGELOG:', (err as Error).message);
+      return this.fromMirror(tag);
+    }
+  }
+
+  private mirror() {
+    if (this.opts.api === RELEASES_API) return MIRROR;
+    const base = `${this.opts.api}/mirror`; // API de teste
+    return { latest: `${base}/latest.yml`, changelog: (tag: string) => `${base}/${tag}/CHANGELOG.md` };
+  }
+
+  private async fromMirror(want: string | null): Promise<Release | null> {
+    const m = this.mirror();
+    let tag = want;
+    if (!tag) {
+      const yml = await (await this.get(m.latest, 'text/yaml, text/plain, */*'))?.text();
+      const v = yml?.match(/^version:\s*['"]?(\d+\.\d+\.\d+[\w.+-]*)/m)?.[1];
+      if (!v) return null;
+      tag = `v${v}`;
+    }
+    const md = await (await this.get(m.changelog(tag), 'text/plain, */*'))?.text();
+    if (want && md === undefined) return null; // tag sem CHANGELOG: não existe
+    return { tag_name: tag, body: md ? changelogSection(md, tag.replace(/^v/i, '')) : null, html_url: `${RELEASES_PAGE}tag/${tag}` };
   }
 
   /** Página da release: só a do repositório oficial (ou a da API de teste). */
@@ -77,7 +114,7 @@ export class UpdateCheck {
     this.checking = true;
     this.opts.onChange();
     try {
-      const r = await this.fetchRelease('/releases/latest');
+      const r = await this.release(null);
       this.failed = false;
       this.checked = Date.now();
       if (!r || r.draft || r.prerelease) return;
@@ -104,7 +141,7 @@ export class UpdateCheck {
     store.setKv('last-version', current);
     if (!last || compareVersions(current, last) <= 0) return; // instalação nova ou a mesma versão
     try {
-      const r = await this.fetchRelease(`/releases/tags/v${current}`);
+      const r = await this.release(`v${current}`);
       if (!r || this.notice?.kind === 'available') return;
       this.notice = { kind: 'whats-new', version: current, notes: parseNotes(r.body ?? ''), url: this.safeUrl(r.html_url, current), canInstall: false };
       this.opts.onChange();

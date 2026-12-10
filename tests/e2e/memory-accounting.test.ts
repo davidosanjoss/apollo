@@ -2,8 +2,8 @@
 // (somava o RSS de cada processo, contando várias vezes a memória compartilhada). O total
 // agora é a soma do PSS, que bate com o uso real.
 import fs from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Apollo, startSite, tempProfile, type Cdp, type TestSite } from './harness';
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { Apollo, startSite, tempProfile, waitFor, type Cdp, type TestSite } from './harness';
 
 let site: TestSite;
 let app: Apollo;
@@ -36,13 +36,21 @@ const sumKb = (pids: number[], field: 'Pss' | 'Rss') => pids.reduce((acc, pid) =
 describe.skipIf(process.platform !== 'linux')('contabilidade de memória', () => {
   it('total do monitor ≈ soma do PSS dos processos (e bem abaixo da soma do RSS)', async () => {
     await app.send({ type: 'memory:toggle', open: true });
-    const s = await app.until((x) => x.memory !== null && x.memory.totalMb > 0, 'monitor');
+    await app.until((x) => x.memory !== null && x.memory.totalMb > 0, 'monitor');
     const pids = await main.eval<number[]>(`process.mainModule.require('electron').app.getAppMetrics().map((m) => m.pid)`);
-    const pssMb = sumKb(pids, 'Pss') / 1024;
-    const rssMb = sumKb(pids, 'Rss') / 1024;
-    process.stderr.write(`[memória] monitor=${s.memory!.totalMb} MB · PSS=${Math.round(pssMb)} MB · RSS somado=${Math.round(rssMb)} MB\n`);
-    expect(Math.abs(s.memory!.totalMb - pssMb) / pssMb).toBeLessThan(0.15);
-    expect(s.memory!.totalMb).toBeLessThan(rssMb * 0.9);
+    // Regressão (teste instável em paralelo): o monitor é uma leitura de alguns instantes antes;
+    // com a máquina ocupada, as páginas ainda crescem no meio e a diferença passava de 15%.
+    // Compara de novo até as duas leituras se alinharem (somar o RSS dá mais que o dobro).
+    let last = '';
+    await waitFor(async () => {
+      const s = await app.state();
+      const pssMb = sumKb(pids, 'Pss') / 1024;
+      const rssMb = sumKb(pids, 'Rss') / 1024;
+      const total = s.memory!.totalMb;
+      last = `monitor=${total} MB · PSS=${Math.round(pssMb)} MB · RSS somado=${Math.round(rssMb)} MB`;
+      return Math.abs(total - pssMb) / pssMb < 0.15 && total < rssMb * 0.9;
+    }, 'monitor ≈ PSS', 15_000).catch((e) => { throw new Error(`${(e as Error).message} (${last})`); });
+    process.stderr.write(`[memória] ${last}\n`);
     await app.send({ type: 'memory:toggle', open: false });
   });
 });

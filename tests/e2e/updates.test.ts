@@ -12,6 +12,8 @@ let apiUrl: string;
 let main: Cdp;
 let current = '';
 const calls: string[] = [];
+/** A API responde 403 (limite de consultas esgotado, como o GitHub sem login). */
+let limited = false;
 
 const NOTES = '### Adicionado\n- **Barra de favoritos** com pastas\n- Janela de histórico\n\n### Corrigido\n- <script>alert(1)</script>Vídeo em tela cheia'
   + '\n\n### Desempenho\n\n| Medida | Resultado |\n|---|---:|\n| Abrir o Apollo | 388.7 ms |\n\n- Abas\n  - congelar\n\n[Detalhes](https://example.com/x) e [ruim](javascript:alert(1))';
@@ -20,6 +22,15 @@ beforeAll(async () => {
   api = http.createServer((req, res) => {
     calls.push(req.url ?? '');
     const json = (body: object) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (limited && req.url?.startsWith('/releases/')) {
+      res.writeHead(403, { 'content-type': 'application/json', 'x-ratelimit-remaining': '0' });
+      return res.end(JSON.stringify({ message: 'API rate limit exceeded' }));
+    }
+    if (req.url === '/mirror/latest.yml') { res.writeHead(200, { 'content-type': 'text/yaml' }); return res.end("version: 99.1.0\nfiles:\n  - url: x.exe\n"); }
+    if (req.url === '/mirror/v99.1.0/CHANGELOG.md') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      return res.end('# Changelog\n\n## [Não lançado]\n\n## [99.1.0] - 2026-12-10\n\n### Corrigido\n- Pelo espelho\n\n## [99.0.0]\n\n- Antiga\n');
+    }
     if (req.url === '/releases/latest') return json({ tag_name: 'v99.0.0', body: NOTES, html_url: 'https://phishing.example/x' });
     if (req.url?.startsWith('/releases/tags/v')) return json({ tag_name: req.url.split('/').pop(), body: '### Adicionado\n- Coisa nova', html_url: `${apiUrl}/r` });
     res.writeHead(404).end();
@@ -118,6 +129,29 @@ describe('instalado pelo AUR', () => {
     } finally {
       await app.quit();
       profile2.cleanup();
+    }
+  });
+});
+
+describe('limite de consultas da API do GitHub', () => {
+  // Regressão: com o limite de 60 consultas por hora esgotado (403), "Verificar atualizações"
+  // dizia "sem conexão?" e não achava a versão nova.
+  it('com a API em 403, a versão e as notas vêm do manifesto e do CHANGELOG', async () => {
+    limited = true;
+    const profile3 = tempProfile();
+    app = await Apollo.launch(profile3.dir, { APOLLO_UPDATES_API: apiUrl, APOLLO_TEST_UPDATE_DELAY_MS: '300', APOLLO_TEST_HOOKS: '1' });
+    try {
+      await waitFor(dialogOpen, 'janela de versão nova');
+      expect(await ui<string>(`document.getElementById('update-dialog-title').textContent`)).toBe('Apollo 99.1.0 disponível');
+      expect(await ui<string[]>(`[...document.querySelectorAll('#update-notes h4, #update-notes li')].map((e) => e.textContent)`)).toEqual(['Corrigido', 'Pelo espelho']);
+      const s = await app.state();
+      expect(s.updateAbout.failed).toBe(false);
+      expect(s.updateNotice!.url).toBe('https://github.com/davidosanjoss/apollo/releases/tag/v99.1.0');
+      expect(calls).toContain('/mirror/latest.yml');
+    } finally {
+      limited = false;
+      await app.quit();
+      profile3.cleanup();
     }
   });
 });
