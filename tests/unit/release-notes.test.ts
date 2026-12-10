@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, inlineText, parseInline, parseNotes, type NoteBlock } from '../../src/shared/release-notes';
+import { changelogSection, compareVersions, inlineText, parseInline, parseNotes, type NoteBlock } from '../../src/shared/release-notes';
 
 describe('comparar versões', () => {
   it('numérico (0.10 > 0.9), com ou sem "v"', () => {
@@ -88,5 +88,22 @@ describe('notas de versão (markdown)', () => {
     const md = readFileSync('CHANGELOG.md', 'utf8');
     const text = JSON.stringify(parseNotes(md));
     expect(text).not.toMatch(/\|---|\*\*/);
+  });
+});
+
+describe('seção do CHANGELOG', () => {
+  const md = '# Changelog\n\n## [Não lançado]\n\n## [1.2.2] - 2026-12-10\n\n### Corrigido\n- Menu\n\n## [1.2.1] - 2026-12-09\n\n- Antiga\n';
+  it('só a versão pedida, sem o título (como o lançamento publica)', () => {
+    expect(changelogSection(md, '1.2.2')).toBe('### Corrigido\n- Menu');
+    expect(changelogSection(md, '1.2.1')).toBe('- Antiga');
+    expect(changelogSection(md, '1.2')).toBe('');
+    expect(changelogSection(md, '9.9.9')).toBe('');
+  });
+  it('a seção do CHANGELOG do projeto bate com o que o workflow publica', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { execFileSync } = await import('node:child_process');
+    const v = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
+    const awk = execFileSync('awk', [`/^## \\[${v.replace(/\./g, '\\.')}\\]/{f=1;next} /^## \\[/{f=0} f`, 'CHANGELOG.md'], { encoding: 'utf8' });
+    expect(changelogSection(readFileSync('CHANGELOG.md', 'utf8'), v)).toBe(awk.trim());
   });
 });

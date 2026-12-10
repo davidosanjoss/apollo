@@ -221,6 +221,15 @@ function parseBlocks(lines: string[], depth: number, budget: { n: number }): Not
   return out;
 }
 
+/** A seção `## [versão]` do CHANGELOG (sem o título), como o lançamento publica nas notas. */
+export function changelogSection(md: string, version: string): string {
+  const lines = md.replace(/\r/g, '').split('\n');
+  const start = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('## ['));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim();
+}
+
 export function parseNotes(md: string): NoteBlock[] {
   const lines = stripHtml(md.replace(/\r/g, '')).split('\n');
   return parseBlocks(lines, 0, { n: MAX_BLOCKS });

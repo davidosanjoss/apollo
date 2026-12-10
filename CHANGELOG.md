@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Corrigido
+- "Verificar atualizações" dizia "Não foi possível verificar agora (sem conexão?)" quando o GitHub limitava as consultas (60 por hora por endereço de internet, contando tudo o que sai dele). Agora, nesse caso, a versão nova e as notas vêm do arquivo de atualização da release e do CHANGELOG, que não entram nesse limite.
+
 ## [1.2.2] - 2026-12-10
 
 ### Alterado
