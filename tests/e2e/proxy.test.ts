@@ -76,6 +76,11 @@ describe('proxy por workspace', () => {
     expect(await ui<string>(`document.getElementById('ws-proxy-scheme').value`)).toBe('http');
     expect(await ui<boolean>(`document.getElementById('ws-proxy-fields').hidden`)).toBe(false);
     expect(await ui<string>(`document.getElementById('ws-proxy-pass').placeholder`)).toContain('guardada');
+    // Regressão: o resultado do teste anterior ("recusou o usuário e a senha") reaparecia no
+    // formulário reaberto e cobria a mensagem nova.
+    await app.send({ type: 'tab:focus' }); // qualquer atualização do estado
+    await app.state();
+    expect(await ui<string>(`document.getElementById('ws-proxy-result').textContent`)).toBe('');
     await ui(`(() => { const sel = document.getElementById('ws-proxy-scheme'); sel.value = 'direct'; sel.dispatchEvent(new Event('change')); return true; })()`);
     expect(await ui<boolean>(`document.getElementById('ws-proxy-fields').hidden`)).toBe(true);
     await ui(`(() => { const sel = document.getElementById('ws-proxy-scheme'); sel.value = 'socks5'; sel.dispatchEvent(new Event('change'));

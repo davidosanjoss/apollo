@@ -84,7 +84,8 @@ describe('leitura em voz alta', () => {
     page.close();
     await main.eval(`globalThis.__apolloTest.browser.runShortcut('speech'); true`);
     await app.until((x) => x.speech !== null, 'lendo a seleção');
-    expect(await sentences()).toEqual(['Cálculo I, cálculo II e CÁLCULO III.']);
+    // O estado "lendo" chega antes de a leitura guardar as frases (instável em paralelo).
+    expect(await waitFor(() => sentences(), 'frases da seleção')).toEqual(['Cálculo I, cálculo II e CÁLCULO III.']);
     await main.eval(`globalThis.__apolloTest.browser.runShortcut('speech'); true`);
     await app.until((x) => x.speech === null, 'parou');
   });

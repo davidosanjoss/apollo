@@ -42,8 +42,10 @@ describe('paleta de comandos', () => {
     await type('planil');
     await waitFor(async () => (await titles())[0] === 'Planilha', 'Planilha no topo');
     await enter();
-    const s = await app.until((x) => x.activeWorkspaceId === principal && app.activeTab(x).title === 'Planilha', 'foi para a aba');
-    expect(s.paletteTabs).toBeNull(); // fechou
+    await app.until((x) => x.activeWorkspaceId === principal && app.activeTab(x).title === 'Planilha', 'foi para a aba');
+    // Regressão (instável em paralelo): a troca de workspace chega antes do fechamento da paleta;
+    // conferir no mesmo estado às vezes pegava a paleta ainda aberta.
+    await app.until((x) => x.paletteTabs === null, 'paleta fechada');
     expect(await app.ui.eval(`document.getElementById('palette').open`)).toBe(false);
   });
 

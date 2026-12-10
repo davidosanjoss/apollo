@@ -9,7 +9,7 @@ import type { PasswordHealthItem } from '../shared/types';
 import { GENERATOR_LENGTHS, GROUP_COLORS, HIDDEN_HIBERNATE_OPTIONS_MIN, PANEL_DEFAULT_WIDTH, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_SUGGESTIONS, HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS, PRIVACY_LABELS, isHomeUrl } from '../shared/types';
 import { normalizeUrl, SEARCH_URL } from '../shared/url';
 import { dayLabel, downloadFraction, downloadStatus } from '../shared/format';
-import { compareVersions } from '../shared/release-notes';
+import { compareVersions, type Inline, type NoteBlock } from '../shared/release-notes';
 import { nextReaderSize, type ReaderStyle } from '../reader/template';
 import { clampRatio, splitCells, splitDividers, SPLIT_GAP, SPLIT_MAX } from '../main/split';
 import { splitCandidate } from './palette';
@@ -1173,6 +1173,61 @@ function renderSavePrompt(s: UiState): void {
 const updateDialog = $<HTMLDialogElement>('#update-dialog');
 let shownNotice = '';
 
+/** Markdown das notas → elementos (só textContent; links abrem numa aba nova). */
+function renderInline(xs: Inline[]): Node[] {
+  return xs.map((x): Node => {
+    switch (x.t) {
+      case 'text': return document.createTextNode(x.text);
+      case 'code': return el('code', { textContent: x.text });
+      case 'strong': case 'em': { const e = el(x.t === 'strong' ? 'strong' : 'em'); e.append(...renderInline(x.children)); return e; }
+      case 'link': {
+        const a = el('a', { href: x.url, title: x.url });
+        a.append(...renderInline(x.children));
+        a.onclick = (e) => { e.preventDefault(); send({ type: 'tab:new', url: x.url }); updateDialog.close(); };
+        return a;
+      }
+    }
+  });
+}
+
+function renderNoteBlocks(blocks: NoteBlock[]): HTMLElement[] {
+  return blocks.map((b): HTMLElement => {
+    switch (b.type) {
+      case 'heading': { const h = el(b.level <= 2 ? 'h3' : b.level === 3 ? 'h4' : 'h5'); h.append(...renderInline(b.inline)); return h; }
+      case 'paragraph': { const p = el('p'); p.append(...renderInline(b.inline)); return p; }
+      case 'rule': return el('hr');
+      case 'code': { const pre = el('pre'); pre.append(el('code', { textContent: b.text })); return pre; }
+      case 'quote': { const q = el('blockquote'); q.append(...renderNoteBlocks(b.blocks)); return q; }
+      case 'list': {
+        const l = b.ordered ? el('ol', { start: b.start }) : el('ul');
+        for (const it of b.items) {
+          const li = el('li');
+          // Item de uma linha só: o texto direto no <li> (sem a margem do parágrafo).
+          li.append(...(it.length === 1 && it[0].type === 'paragraph' ? renderInline(it[0].inline) : renderNoteBlocks(it)));
+          l.append(li);
+        }
+        return l;
+      }
+      case 'table': {
+        const wrap = el('div', { className: 'notes-table' });
+        const t = el('table');
+        const row = (cells: Inline[][], tag: 'th' | 'td') => {
+          const tr = el('tr');
+          cells.forEach((c, i) => { const cell = el(tag); if (b.align[i]) cell.style.textAlign = b.align[i]!; cell.append(...renderInline(c)); tr.append(cell); });
+          return tr;
+        };
+        const thead = el('thead');
+        thead.append(row(b.head, 'th'));
+        const tbody = el('tbody');
+        tbody.append(...b.rows.map((r) => row(r, 'td')));
+        t.append(thead, tbody);
+        wrap.append(t);
+        return wrap;
+      }
+    }
+  });
+}
+
 function renderUpdateNotice(s: UiState): void {
   const n = s.updateNotice;
   if (!n) { shownNotice = ''; if (updateDialog.open) updateDialog.close(); return; }
@@ -1186,18 +1241,7 @@ function renderUpdateNotice(s: UiState): void {
   $('#update-dialog-sub').textContent = fresh
     ? `Você está na versão ${s.updateAbout.version}. ${how}`
     : 'O Apollo foi atualizado. O que mudou:';
-  // Notas: só texto (textContent), agrupadas em listas.
-  const nodes: HTMLElement[] = [];
-  let list: HTMLElement | null = null;
-  for (const b of n.notes) {
-    if (b.type === 'item') {
-      if (!list) { list = el('ul'); nodes.push(list); }
-      list.append(el('li', { textContent: b.text }));
-    } else {
-      list = null;
-      nodes.push(el(b.type === 'heading' ? 'h4' : 'p', { textContent: b.text }));
-    }
-  }
+  const nodes = renderNoteBlocks(n.notes);
   $('#update-notes').replaceChildren(...(nodes.length ? nodes : [el('p', { textContent: 'Veja as mudanças na página da versão.' })]));
   $('#update-skip').hidden = !fresh;
   $('#update-dismiss').textContent = fresh ? 'Depois' : 'Fechar';
@@ -1632,7 +1676,15 @@ function renderAiSettings(s: UiState): void {
 const proxyScheme = $<HTMLSelectElement>('#ws-proxy-scheme');
 const proxyField = (id: string) => $<HTMLInputElement>(`#ws-proxy-${id}`);
 
+/**
+ * Resultado do teste de proxy já mostrado (null = nenhum teste pedido neste formulário).
+ * Regressão: o resultado de um teste antigo voltava a cada atualização do estado e cobria
+ * mensagens mais novas (ex.: "informe a porta"), inclusive ao reabrir o formulário.
+ */
+let shownProxyTest: string | null = null;
+
 function fillProxy(ws: WorkspaceInfo | null): void {
+  shownProxyTest = null;
   $('#ws-proxy').hidden = $('#ws-proxy-title').hidden = !ws;
   const p = ws?.proxy ?? null;
   proxyScheme.value = p?.scheme ?? '';
@@ -1681,12 +1733,16 @@ $('#ws-proxy-test').onclick = () => {
   send(cmd);
   proxyField('pass').value = '';
   send({ type: 'workspace:proxy-test', workspaceId: editing.id });
+  shownProxyTest = '';
   setProxyResult('Testando…', '');
 };
 
 function renderProxyTest(s: UiState): void {
   const t = s.proxyTest;
-  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id) return;
+  if (!dialog.open || !editing || !t || t.workspaceId !== editing.id || shownProxyTest === null) return;
+  const key = JSON.stringify(t);
+  if (key === shownProxyTest) return; // já mostrado: não cobre mensagens mais novas
+  shownProxyTest = key;
   if (t.status === 'testing') setProxyResult('Testando…', '');
   else if (t.status === 'ok') setProxyResult(`Funcionando: os sites veem o IP ${t.ip ?? '?'}${t.country ? ` (${t.country})` : ''}.`, 'ok');
   else setProxyResult(t.error ?? 'Falhou.', 'error');

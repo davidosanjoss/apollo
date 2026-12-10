@@ -55,7 +55,9 @@ describe('modo leitura', () => {
   });
 
   it('A+ / tema / fonte mudam a página e ficam salvos', async () => {
-    await app.ui.mouseClick('#reader-bigger');
+    // Clique pelo próprio botão: com os testes em paralelo, a barra ainda podia estar se
+    // posicionando e o clique por coordenada caía fora (instável).
+    await ui(`document.getElementById('reader-bigger').click(); true`);
     await ui(`(() => { const t = document.getElementById('reader-theme'); t.value = 'dark'; t.dispatchEvent(new Event('change')); return true; })()`);
     const s = await app.until((x) => x.reader.style.theme === 'dark' && x.reader.style.size === 21, 'estilo');
     expect(s.reader.style.font).toBe('serif');

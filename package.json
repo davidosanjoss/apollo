@@ -1,6 +1,6 @@
 {
   "name": "apollo",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Navegador pessoal com workspaces de sessão isolada",
   "main": "build/main.js",
   "private": true,

@@ -28,7 +28,7 @@ if (current === version) fail(`o package.json já está em ${version}`);
 
 console.log(`\n▶ Benchmark (build de produção)…`);
 const before = new Set(fs.readdirSync(path.join(ROOT, 'benchmarks/results')));
-run('npm', ['run', 'bench']);
+run('npm', ['run', 'bench'], { env: { ...process.env, BENCH_VERSION: version } });
 const bench = fs.readFileSync(path.join(ROOT, 'benchmarks/latest.md'), 'utf8');
 const slower = benchRegressions(bench);
 if (slower && !force) fail(`ficou mais lento: ${slower}\nInvestigue antes de lançar (ou rode de novo com --force e explique no CHANGELOG).`);
