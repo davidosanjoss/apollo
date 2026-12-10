@@ -58,6 +58,26 @@ describe('menus no estilo do Apollo', () => {
     expect(await closed()).toBe(true);
   });
 
+  it('o menu abre onde o botão direito foi clicado', async () => {
+    // Regressão: o ponto vinha da posição global do cursor, que o Wayland não informa (0, 0);
+    // o menu ficava preso no canto superior esquerdo da janela.
+    await page.eval(`(() => { const t = document.getElementById('texto'); t.style.marginLeft = '300px'; return true; })()`);
+    const at = await page.eval<{ x: number; y: number }>(`(() => { const r = document.getElementById('texto').getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+    await page.mouseClick('#texto', 'right');
+    await waitFor(() => shown(), 'menu aberto');
+    const r = await main.eval<{ menu: Electron.Rectangle; tab: Electron.Rectangle; win: number[] }>(`(() => { const b = ${B};
+      const tab = b.win.contentView.children.find((v) => v.webContents?.getURL?.().endsWith('/ctx'));
+      return { menu: b.popover.view.getBounds(), tab: tab.getBounds(), win: b.win.getContentSize() }; })()`);
+    const want = { x: r.tab.x + at.x, y: r.tab.y + at.y };
+    // Abre para a direita e para baixo do ponto; sem espaço, vira para o outro lado.
+    expect([want.x, want.x - r.menu.width]).toContain(r.menu.x);
+    expect([want.y, want.y - r.menu.height, r.win[1] - r.menu.height]).toContain(r.menu.y);
+    expect(r.menu.x).toBeGreaterThan(0);
+    await main.eval(`${B}.popover.view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); true`);
+    await waitFor(() => closed(), 'fechado');
+  });
+
   it('Esc fecha', async () => {
     await page.mouseClick('#texto', 'right');
     await waitFor(() => shown(), 'menu aberto');

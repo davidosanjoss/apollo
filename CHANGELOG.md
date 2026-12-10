@@ -6,6 +6,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ### Corrigido
 - No formulário do workspace, o resultado de um teste de proxy antigo voltava a aparecer e cobria a mensagem nova (ex.: "informe a porta"), inclusive ao reabrir o formulário.
+- O menu do botão direito na página abria preso no canto superior esquerdo da janela (no Wayland); agora abre onde foi o clique.
 
 ## [1.2.1] - 2026-12-09
 

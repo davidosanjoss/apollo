@@ -3244,9 +3244,22 @@ export class Browser {
         return true;
       },
     };
+    const at = this.pagePoint(wc, params);
     this.showAppMenu(items.map((it) => it.type === 'separator'
       ? { type: 'separator' as const }
-      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) }));
+      : { label: it.label, enabled: it.enabled !== false, click: () => act(it.action) }), at?.x, at?.y);
+  }
+
+  /**
+   * O ponto do clique na página, em coordenadas da janela (a página informa o ponto dentro
+   * dela; soma-se onde a view está). Sem isso, a posição global do cursor, que o Wayland não
+   * informa: o menu ia para o canto superior esquerdo.
+   */
+  private pagePoint(wc: WebContents, p: { x: number; y: number }): { x: number; y: number } | null {
+    const view = this.win.contentView.children.find((v): v is WebContentsView => v instanceof WebContentsView && v.webContents === wc);
+    if (!view) return null;
+    const b = view.getBounds();
+    return { x: b.x + p.x, y: b.y + p.y };
   }
 
   private runPageAction(wc: Electron.WebContents, params: Electron.ContextMenuParams, workspaceId: string,
@@ -3274,7 +3287,7 @@ export class Browser {
       case 'print': this.print(wc); break;
       case 'pip': void this.togglePip(wc, tabId); break;
       case 'inspect': wc.inspectElement(params.x, params.y); break;
-      case 'vault': if (a.op === 'autofill') this.autofill(); else if (a.op === 'wallet') this.showWalletMenu(); else this.generate(true); break;
+      case 'vault': if (a.op === 'autofill') this.autofill(); else if (a.op === 'wallet') this.showWalletMenu(this.pagePoint(wc, params)); else this.generate(true); break;
       case 'read-later': if (this.store.getWorkspace(workspaceId)) this.addReading(workspaceId, a.url, a.title); break;
       case 'dark': this.toggleDark(wc.getURL()); break;
       case 'qr': void this.showQr(wc.getURL()); break;
@@ -4239,11 +4252,11 @@ export class Browser {
   }
 
   /** Botão direito num campo: só os cartões e endereços. */
-  private showWalletMenu(): void {
+  private showWalletMenu(at: { x: number; y: number } | null = null): void {
     const v = this.vaultProvider?.vault();
     if (!v) return;
     const items = walletMenu(v, securePage(this.liveUrl() ?? this.activeTab()?.url ?? ''));
-    this.popup(this.toTemplate(items.length ? items : [{ kind: 'info', label: 'Nenhum cartão ou endereço no cofre' }]));
+    this.popup(this.toTemplate(items.length ? items : [{ kind: 'info', label: 'Nenhum cartão ou endereço no cofre' }]), at?.x, at?.y);
   }
 
   /** Página ativa (frame principal) para preencher cartão/endereço; o cartão só em página segura. */
