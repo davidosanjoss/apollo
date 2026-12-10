@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, parseNotes } from '../../src/shared/release-notes';
+import { compareVersions, inlineText, parseInline, parseNotes, type NoteBlock } from '../../src/shared/release-notes';
 
 describe('comparar versões', () => {
   it('numérico (0.10 > 0.9), com ou sem "v"', () => {
@@ -14,17 +14,79 @@ describe('comparar versões', () => {
   });
 });
 
-describe('notas de versão', () => {
-  it('títulos, itens (com continuação) e texto; sem marcação', () => {
-    expect(parseNotes('### Adicionado\n- **Favoritos** com `pastas`\n  e subpastas\n\nVeja [o site](https://x.com).\n'))
-      .toEqual([
-        { type: 'heading', text: 'Adicionado' },
-        { type: 'item', text: 'Favoritos com pastas e subpastas' },
-        { type: 'text', text: 'Veja o site.' },
-      ]);
+describe('notas de versão (markdown)', () => {
+  const t = (s: string) => ({ t: 'text', text: s });
+  /** O texto de cada bloco, para conferir a estrutura sem a marcação. */
+  const outline = (bs: NoteBlock[]): unknown[] => bs.map((b) => {
+    switch (b.type) {
+      case 'heading': return `h${b.level} ${inlineText(b.inline)}`;
+      case 'paragraph': return inlineText(b.inline);
+      case 'list': return { [b.ordered ? `ol${b.start}` : 'ul']: b.items.map(outline) };
+      case 'table': return { table: [b.head.map(inlineText), ...b.rows.map((r) => r.map(inlineText))], align: b.align };
+      case 'code': return { code: b.text };
+      case 'quote': return { quote: outline(b.blocks) };
+      case 'rule': return '---';
+    }
   });
-  it('HTML e imagens somem (a interface só mostra texto)', () => {
-    expect(parseNotes('- <img src=x onerror=alert(1)>Oi ![a](b.png)')).toEqual([{ type: 'item', text: 'Oi' }]);
-    expect(parseNotes('- <script>alert(1)</script>Vídeo <style>b{}</style>ok')).toEqual([{ type: 'item', text: 'Vídeo ok' }]);
+
+  it('títulos, itens (com continuação) e parágrafos', () => {
+    expect(outline(parseNotes('### Adicionado\n- **Favoritos** com `pastas`\n  e subpastas\n\nVeja [o site](https://x.com).\n'))).toEqual([
+      'h3 Adicionado', { ul: [['Favoritos com pastas e subpastas']] }, 'Veja o site.',
+    ]);
+  });
+
+  it('negrito, itálico, código e link viram marcação (não somem)', () => {
+    expect(parseInline('**a** e *b* com `c` em [d](https://x.com/y)')).toEqual([
+      { t: 'strong', children: [t('a')] }, t(' e '), { t: 'em', children: [t('b')] }, t(' com '), { t: 'code', text: 'c' }, t(' em '),
+      { t: 'link', url: 'https://x.com/y', children: [t('d')] },
+    ]);
+    expect(parseInline('nome_de_arquivo e 2*3*4')).toEqual([t('nome_de_arquivo e 2'), { t: 'em', children: [t('3')] }, t('4')]);
+  });
+
+  // Regressão: a tabela de desempenho do CHANGELOG aparecia como linhas de "|" e "---" na janela de novidades.
+  it('tabela, com alinhamento', () => {
+    const md = '### Desempenho\n\nComparado com v1.2.0.\n\n| Medida | Resultado | Antes |\n|---|---:|:---:|\n| Abrir o **Apollo** | 388.7 ms | 395 ms |\n| Trocar de aba | 2.7 ms |\n\nNenhuma pior.';
+    expect(outline(parseNotes(md))).toEqual([
+      'h3 Desempenho', 'Comparado com v1.2.0.',
+      { table: [['Medida', 'Resultado', 'Antes'], ['Abrir o Apollo', '388.7 ms', '395 ms'], ['Trocar de aba', '2.7 ms', '']], align: [null, 'right', 'center'] },
+      'Nenhuma pior.',
+    ]);
+  });
+
+  // Regressão: sublistas e listas numeradas viravam uma lista só, sem recuo.
+  it('listas dentro de listas, numeradas e com parágrafo', () => {
+    const md = '- Abas\n  - congelar\n  - hibernar\n- Menus\n\n1. um\n2. dois\n   mais\n\n3) três';
+    expect(outline(parseNotes(md))).toEqual([
+      { ul: [['Abas', { ul: [['congelar'], ['hibernar']] }], ['Menus']] },
+      { ol1: [['um'], ['dois mais']] },
+      { ol3: [['três']] },
+    ]);
+  });
+
+  it('código, citação, divisória e parágrafo em várias linhas', () => {
+    expect(outline(parseNotes('linha um\nlinha dois\n\n```sh\nnpm run check\n  x\n```\n\n> cuidado\n> aqui\n\n---\n\n# Fim'))).toEqual([
+      'linha um\nlinha dois', { code: 'npm run check\n  x' }, { quote: ['cuidado aqui'] }, '---', 'h1 Fim',
+    ]);
+  });
+
+  it('HTML e imagens somem; link só http(s)', () => {
+    expect(outline(parseNotes('- <img src=x onerror=alert(1)>Oi ![a](b.png)'))).toEqual([{ ul: [['Oi']] }]);
+    expect(outline(parseNotes('- <script>alert(1)</script>Vídeo <style>b{}</style>ok'))).toEqual([{ ul: [['Vídeo ok']] }]);
+    expect(parseInline('[clique](javascript:alert(1))')).toEqual([t('clique')]);
+    expect(JSON.stringify(parseNotes('[a](data:text/html,x) <a href="javascript:x">b</a>'))).not.toMatch(/javascript|data:/);
+  });
+
+  it('markdown enorme ou muito aninhado não trava', () => {
+    expect(parseNotes('- a\n'.repeat(5000)).length).toBeLessThanOrEqual(400);
+    const deep = Array.from({ length: 50 }, (_, i) => `${'  '.repeat(i)}- n${i}`).join('\n');
+    expect(() => parseNotes(deep)).not.toThrow();
+    expect(() => parseInline('*'.repeat(5000) + 'x' + '*'.repeat(5000))).not.toThrow();
+  });
+
+  it('o CHANGELOG do projeto vira blocos sem "|" nem "**" soltos', async () => {
+    const { readFileSync } = await import('node:fs');
+    const md = readFileSync('CHANGELOG.md', 'utf8');
+    const text = JSON.stringify(parseNotes(md));
+    expect(text).not.toMatch(/\|---|\*\*/);
   });
 });

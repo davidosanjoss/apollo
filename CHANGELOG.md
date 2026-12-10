@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Alterado
+- A janela de versão nova e de novidades mostra as notas formatadas: tabelas (como a de desempenho), listas dentro de listas, listas numeradas, negrito, itálico, código e links (abrem numa aba nova). Antes, a tabela aparecia como linhas de "|" e "---".
+
 ### Corrigido
 - No formulário do workspace, o resultado de um teste de proxy antigo voltava a aparecer e cobria a mensagem nova (ex.: "informe a porta"), inclusive ao reabrir o formulário.
 - O menu do botão direito na página abria preso no canto superior esquerdo da janela (no Wayland); agora abre onde foi o clique.

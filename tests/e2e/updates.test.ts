@@ -13,7 +13,8 @@ let main: Cdp;
 let current = '';
 const calls: string[] = [];
 
-const NOTES = '### Adicionado\n- **Barra de favoritos** com pastas\n- Janela de histórico\n\n### Corrigido\n- <script>alert(1)</script>Vídeo em tela cheia';
+const NOTES = '### Adicionado\n- **Barra de favoritos** com pastas\n- Janela de histórico\n\n### Corrigido\n- <script>alert(1)</script>Vídeo em tela cheia'
+  + '\n\n### Desempenho\n\n| Medida | Resultado |\n|---|---:|\n| Abrir o Apollo | 388.7 ms |\n\n- Abas\n  - congelar\n\n[Detalhes](https://example.com/x) e [ruim](javascript:alert(1))';
 
 beforeAll(async () => {
   api = http.createServer((req, res) => {
@@ -47,9 +48,18 @@ describe('versão nova', () => {
   it('janela com as notas (só texto) e o link para baixar', async () => {
     await waitFor(dialogOpen, 'janela de versão nova');
     expect(await ui<string>(`document.getElementById('update-dialog-title').textContent`)).toBe('Apollo 99.0.0 disponível');
-    expect(await ui<string[]>(`[...document.querySelectorAll('#update-notes h4, #update-notes li')].map((e) => e.textContent)`))
-      .toEqual(['Adicionado', 'Barra de favoritos com pastas', 'Janela de histórico', 'Corrigido', 'Vídeo em tela cheia']);
+    expect(await ui<string[]>(`[...document.querySelectorAll('#update-notes > h4, #update-notes > ul > li')].map((e) => e.textContent)`))
+      .toEqual(['Adicionado', 'Barra de favoritos com pastas', 'Janela de histórico', 'Corrigido', 'Vídeo em tela cheia', 'Desempenho', 'Abascongelar']);
     expect(await ui<number>(`document.querySelectorAll('#update-notes script, #update-notes b').length`)).toBe(0);
+    // Regressão: o markdown vinha como texto cru (tabela em linhas de "|", sublista achatada, negrito sumido).
+    expect(await ui<unknown>(`(() => { const n = document.getElementById('update-notes');
+      const td = n.querySelectorAll('table tbody td');
+      return { strong: n.querySelector('li strong')?.textContent, th: [...n.querySelectorAll('table th')].map((e) => e.textContent),
+        td: [...td].map((e) => e.textContent), right: td[1]?.style.textAlign, nested: n.querySelector('ul > li > ul > li')?.textContent,
+        pipes: n.textContent.includes('|'), links: [...n.querySelectorAll('a')].map((a) => a.href) }; })()`)).toEqual({
+      strong: 'Barra de favoritos', th: ['Medida', 'Resultado'], td: ['Abrir o Apollo', '388.7 ms'], right: 'right', nested: 'congelar',
+      pipes: false, links: ['https://example.com/x'],
+    });
     // Esta cópia não se instala sozinha: botão abre a página (e nunca um link de fora do repositório).
     expect(await ui<string>(`document.getElementById('update-go').textContent`)).toBe('Abrir a página de download');
     const s = await app.state();
