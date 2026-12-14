@@ -204,6 +204,11 @@ export async function startSite(): Promise<TestSite> {
         return res.end(`<!doctype html><html lang="pt-BR"><title>Português</title><body>
           <p>O navegador é rápido e não envia seus dados para ninguém. Você pode usar com as suas contas, e isso
           também vale para os sites da faculdade. Foi feito para ser leve, mas com tudo que é preciso para o dia a dia.</p></body></html>`);
+      case '/pwa-header':
+        // Como o Azure Portal e o Azure DevOps: cabeçalho marcado como "arrastar a janela" (para o
+        // modo aplicativo/PWA), com a busca dentro.
+        return html(`<style>header { -webkit-app-region: drag !important; app-region: drag !important; height: 48px; background: #0078d4; }
+          #busca { margin: 8px; }</style><header id="topo"><input id="busca" placeholder="Pesquisar"></header><p>Conteúdo</p>`, 'Portal');
       case '/ctx':
         // Menu de contexto: link, imagem, campo com palavra errada, texto.
         return html(`<p id="texto">Universidade Federal</p>

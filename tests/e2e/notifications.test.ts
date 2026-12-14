@@ -70,7 +70,12 @@ describe('notificações', () => {
     // Sai para outro workspace; a aba da notificação fica em segundo plano.
     await app.send({ type: 'workspace:create', name: 'Outro', color: '#22aa66', home: '' });
     await app.until((x) => x.workspaces.length === 2 && x.activeWorkspaceId !== s0.activeWorkspaceId, 'outro workspace');
-    await page.mouseClick('#simular'); // ativação real na página da notificação
+    // Ativação real na página da notificação, como o Chromium dá ao clicar na notificação.
+    // Regressão (teste instável no CI): era um clique de mouse na página que acabou de ir para
+    // segundo plano; quando ela já estava escondida, o Chromium descartava o clique. O gesto do
+    // usuário pelo DevTools não depende de a página estar à mostra.
+    expect(await page.call<{ result: { value: boolean } }>('Runtime.evaluate', { returnByValue: true, userGesture: true,
+      expression: `document.getElementById('simular').click(); navigator.userActivation.isActive` })).toMatchObject({ result: { value: true } });
     await app.until((x) => x.activeWorkspaceId === s0.activeWorkspaceId && x.activeTabId === target, 'voltou para a aba');
   });
 });
