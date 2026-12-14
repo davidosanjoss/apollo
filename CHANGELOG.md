@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Corrigido
+- No Azure Portal e no Azure DevOps (e em outros sites que marcam o cabeçalho para o modo aplicativo), a barra de pesquisa não recebia o clique e o duplo clique minimizava a janela: o cabeçalho do site virava área de arrastar a janela. Agora só a interface do Apollo arrasta a janela.
+
 ## [1.2.3] - 2026-12-10
 
 ### Corrigido

@@ -15,6 +15,13 @@ import { PageTranslator, sampleText } from './translate';
 import { WEBAUTHN_CANCEL, WEBAUTHN_REQUEST, WEBAUTHN_RESPONSE, webauthnShim } from './webauthn';
 import { PAGE_FIRST, shortcutFor } from '../main/shortcuts';
 
+// Só a interface do Apollo define onde se arrasta a janela. Sites como o Azure Portal e o Azure
+// DevOps marcam o cabeçalho com app-region: drag (para quando instalados como aplicativo); o
+// Chromium ignora isso numa aba, mas no Electron a área valia para a janela: a busca no cabeçalho
+// não recebia o clique e o duplo clique minimizava a janela. CSS de origem "user" com !important
+// vence até o !important do site.
+if (window === window.top) webFrame.insertCSS('* { -webkit-app-region: no-drag !important; app-region: no-drag !important; }', { cssOrigin: 'user' });
+
 // Proteção contra impressão digital (ver ./fingerprint): antes de qualquer script do site.
 if (window === window.top && /^https?:/.test(location.href)) {
   const seed = ipcRenderer.sendSync('apollo:fingerprint') as number | null;
