@@ -230,9 +230,11 @@ export async function startSite(): Promise<TestSite> {
       }
       case '/passkeys':
         // Como um site com passkeys: recebe as opções do servidor (JSON) e devolve a resposta (JSON).
+        // Regressão: como o GitHub (modo estrito), troca o toJSON da credencial antes de usar.
         return html(`<script>
+          'use strict';
           window.resultado = null;
-          const fim = (p, criar) => p.then((c) => { window.resultado = JSON.stringify({ ok: c.toJSON(),
+          const fim = (p, criar) => p.then((c) => { const proprio = c.toJSON; c.toJSON = () => proprio.call(c); window.resultado = JSON.stringify({ ok: c.toJSON(),
               instancia: c instanceof PublicKeyCredential && c.response instanceof (criar ? AuthenticatorAttestationResponse : AuthenticatorAssertionResponse) }); })
             .catch((e) => { window.resultado = JSON.stringify({ erro: e.name }); });
           window.criar = (o) => { window.resultado = null; fim(navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(o) }), true); return true; };
