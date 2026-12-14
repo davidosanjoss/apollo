@@ -38,7 +38,9 @@ export function webauthnShim(): string {
     }, { once: true });
     document.dispatchEvent(new CustomEvent('${WEBAUTHN_REQUEST}', { detail: JSON.stringify({ ...req, id }) }));
   });
-  const own = (o, props) => { for (const k in props) Object.defineProperty(o, k, { value: props[k], enumerable: true, configurable: true }); return o; };
+  // Graváveis como as do navegador: o GitHub troca o toJSON da credencial (cred.toJSON = ...)
+  // e, em modo estrito, propriedade só de leitura lança TypeError ("Passkey registration failed").
+  const own = (o, props) => { for (const k in props) Object.defineProperty(o, k, { value: props[k], enumerable: true, configurable: true, writable: true }); return o; };
   const credential = (r, create) => {
     const rawId = buf(r.id);
     const json = { id: r.id, rawId: r.id, type: 'public-key', authenticatorAttachment: 'platform', clientExtensionResults: create ? { credProps: { rk: r.rk } } : {} };

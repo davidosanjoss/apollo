@@ -1,7 +1,8 @@
 // Build: TypeScript → build/ com esbuild. Checagem de tipos fica no `npm run typecheck`.
 import { build } from 'esbuild';
-import { cpSync, rmSync, mkdirSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { buildFilters } from './build-filters.mjs';
+import { patchTranslatorWorker } from './translate-worker.mjs';
 
 const prod = process.argv.includes('--prod');
 rmSync('build', { recursive: true, force: true });
@@ -146,11 +147,14 @@ cpSync('src/renderer/index.html', 'build/pages/ui/index.html');
 cpSync('src/renderer/styles.css', 'build/pages/ui/styles.css');
 cpSync('src/pages', 'build/pages', { recursive: true });
 
-// Tradução local: o motor Bergamot (WASM) roda num worker com os arquivos do pacote como vieram.
+// Tradução local: o motor Bergamot (WASM) roda num worker com os arquivos do pacote; o
+// translator-worker.js ganha o caminho do .wasm certo no Windows (ver translate-worker.mjs).
 mkdirSync('build/translate', { recursive: true });
-for (const f of ['translator-worker.js', 'bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
+for (const f of ['bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
   cpSync(`node_modules/@browsermt/bergamot-translator/worker/${f}`, `build/translate/${f}`);
 }
+writeFileSync('build/translate/translator-worker.js',
+  patchTranslatorWorker(readFileSync('node_modules/@browsermt/bergamot-translator/worker/translator-worker.js', 'utf8')));
 
 // Leitura em voz alta: o fonemizador (espeak-ng) e o motor ONNX em WASM, como vieram dos pacotes.
 // Os dados (espeak-ng e as vozes) são baixados na primeira leitura.
