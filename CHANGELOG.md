@@ -4,6 +4,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Corrigido
+- Passkeys no GitHub: criar uma passkey dava "Passkey registration failed" e entrar com as passkeys do Bitwarden também falhava. O GitHub ajusta a credencial que o navegador devolve, e a do Apollo não deixava.
+- Tradução de páginas no Windows: o motor não abria (erro ENOENT em "C:\C:\...\bergamot-translator-worker.wasm") por causa do caminho do arquivo montado pelo pacote do tradutor.
+
 ## [1.2.4] - 2026-12-14
 
 ### Corrigido
