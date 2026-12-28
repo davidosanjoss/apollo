@@ -18,6 +18,8 @@ export interface WorkspaceInfo {
   privacy: Record<PrivacyFeature, boolean | null>;
   /** Sessão só em memória; some ao fechar o Apollo. */
   temporary: boolean;
+  /** O espaço Anônimo das abas anônimas (temporário; some ao fechar a última aba). */
+  incognito: boolean;
   /** Proxy do workspace (null = o do sistema, como antes). A senha nunca vem para a UI. */
   proxy: (ProxySettings & { hasPassword: boolean }) | null;
 }
@@ -652,6 +654,8 @@ export interface PopoverItem {
 export type UiCommand =
   /** `end`: no fim da barra e fora de qualquer grupo (botão +). */
   | { type: 'tab:new'; url?: string; end?: boolean }
+  /** Aba anônima (Ctrl+Shift+N): no espaço Anônimo, que some ao fechar a última. */
+  | { type: 'incognito:new'; url?: string }
   /** Bolinhas da janela (sem a barra de título do sistema). */
   | { type: 'window:minimize' } | { type: 'window:maximize' } | { type: 'window:close' }
   | { type: 'tab:reopen' }

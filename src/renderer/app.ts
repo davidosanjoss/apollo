@@ -71,7 +71,7 @@ function render(): void {
     };
     return b;
   }, (b, w, i) => {
-    b.className = 'ws-btn side-item' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '');
+    b.className = 'ws-btn side-item' + (w.id === ws.id ? ' active' : '') + (w.temporary ? ' temporary' : '') + (w.incognito ? ' incognito' : '');
     let mark = b.querySelector<HTMLElement>('.mark');
     let label = b.querySelector<HTMLElement>('.label');
     if (!mark || !label) {
@@ -83,7 +83,8 @@ function render(): void {
     mark.classList.toggle('has-icon', Boolean(w.icon));
     mark.style.background = w.icon ? 'transparent' : w.color;
     label.textContent = w.name;
-    b.title = `${w.name}${w.temporary ? ' (temporário)' : ''}${i < 9 ? ` (Ctrl+${i + 1})` : ''}\nClique direito para editar`;
+    b.title = w.incognito ? `Abas anônimas${i < 9 ? ` (Ctrl+${i + 1})` : ''}\nNada fica salvo: logins, cookies e histórico somem ao fechar a última aba anônima`
+      : `${w.name}${w.temporary ? ' (temporário)' : ''}${i < 9 ? ` (Ctrl+${i + 1})` : ''}\nClique direito para editar`;
   });
 
   // abas (com chips de grupo)

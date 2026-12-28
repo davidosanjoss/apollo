@@ -101,6 +101,7 @@ Workspace ─ abas fixadas, grupos (nome, cor, recolhido) ─ abas
 
 ### D8: Privacidade
 - **Padrões:** sem telemetria, permissões negadas por padrão, cookies de terceiros bloqueados (com exceções de SSO Microsoft/Google), EasyPrivacy, GPC, limpeza de URL, workspace temporário opcional.
+- **Abas anônimas:** o espaço Anônimo é um workspace temporário (partição só em memória) criado pela primeira aba anônima e apagado (`clearStorageData`) ao fechar a última. Não é gravado como workspace ativo; como todo temporário, some ao abrir o Apollo.
 - **Fora do alcance:** dados coletados pelos próprios serviços onde você está logado, fingerprinting completo, Safe Browsing (troca consciente).
 
 ### D9: Segurança do binário
