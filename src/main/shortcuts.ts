@@ -10,7 +10,7 @@ export interface KeyInput {
 }
 
 export type ShortcutAction =
-  | 'new-tab' | 'reopen-tab' | 'close-tab' | 'focus-address' | 'reload' | 'back' | 'forward'
+  | 'new-tab' | 'incognito-tab' | 'reopen-tab' | 'close-tab' | 'focus-address' | 'reload' | 'back' | 'forward'
   | 'next-tab' | 'prev-tab' | 'memory-monitor' | 'autofill' | 'palette' | 'bookmark' | 'find' | 'find-next' | 'find-prev'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'print' | 'fullscreen' | 'devtools' | 'bookmark-bar' | 'history' | 'reader' | 'capture' | 'speech' | 'mute-tab'
   | `workspace-${number}`;
@@ -32,6 +32,7 @@ export function shortcutFor(input: KeyInput): ShortcutAction | null {
   const k = input.key.toLowerCase();
   if (mod && !input.shift && k === 't') return 'new-tab';
   if (mod && input.shift && k === 't') return 'reopen-tab';
+  if (mod && input.shift && !input.alt && k === 'n') return 'incognito-tab'; // como no Chrome
   if (mod && !input.shift && k === 'w') return 'close-tab';
   if (mod && !input.shift && k === 'l') return 'focus-address';
   if (mod && !input.shift && k === 'k') return 'palette';

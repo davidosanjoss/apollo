@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Adicionado
+- Abas anônimas: Ctrl+Shift+N, "Nova aba anônima" no Ctrl+K ou "Abrir link em aba anônima" no botão direito de um link. Elas ficam no espaço Anônimo da barra lateral, que só aparece enquanto houver aba anônima aberta. Todas as abas anônimas dividem uma sessão só na memória, separada dos workspaces: nada vai para o histórico, a sincronização ou o disco. Ao fechar a última aba anônima, logins, cookies e cache somem, e o Apollo volta ao workspace de antes. Os downloads continuam salvos na pasta normal.
+
 ## [1.2.5] - 2026-12-14
 
 ### Corrigido

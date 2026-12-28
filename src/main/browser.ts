@@ -121,6 +121,10 @@ import { PAGE_FIRST, shortcutFor, type ShortcutAction } from './shortcuts';
 import type { MemoryReport, PageShot, PasswordHealthReport, SheetModel, ModuleId, PermissionDecision, PermissionKind, ScreenPickerInfo, ScreenSource, TotpCodeInfo, TotpSetupInfo, SpellcheckMode, PanelInfo, PrivacyFeature, ProxySettings, ProxyTestInfo, TranslateInfo, SettingsInfo, SitePrivacy, TabInfo, UiCommand, UiEvent, UiState, UpdateStatus, VaultStatusInfo } from '../shared/types';
 import { GROUP_COLORS, PANEL_DEFAULT_WIDTH, PANEL_HIBERNATE_OPTIONS_MIN, PERMISSION_LABELS } from '../shared/types';
 import { APOLLO_HOME, isHomeUrl } from '../shared/types';
+
+/** Cor e ícone do espaço Anônimo na barra lateral. */
+const INCOGNITO_COLOR = '#5f6368';
+const INCOGNITO_ICON = '🕶️';
 import { duplicateTabIds } from '../shared/duplicates';
 import { FaviconCache, dataUrlBytes, decodeFavicon } from './favicon-image';
 import { AppWindows } from './app-windows';
@@ -171,6 +175,10 @@ export class Browser {
   /** Abas com view criada esperando os cookies de sessão para carregar. */
   private readonly awaitingLoad = new Set<string>();
   private closedTabs: ClosedTab[] = [];
+  /** O espaço Anônimo aberto (só na memória: os temporários são apagados ao abrir o Apollo). */
+  private incognitoId: string | null = null;
+  /** Workspace de onde se abriu a aba anônima: volta para ele quando o Anônimo some. */
+  private incognitoFrom: string | null = null;
 
   // Hibernação
   /** Quando cada aba saiu da tela pela última vez. */
@@ -2522,6 +2530,11 @@ export class Browser {
     }
     this.store.deleteTab(tabId);
     this.siteCleaner.schedule(tab.workspaceId);
+    // Última aba anônima: o espaço Anônimo some e leva logins, cookies e cache (nada de aba nova).
+    if (tab.workspaceId === this.incognitoId && this.store.listTabs(tab.workspaceId).length === 0) {
+      void this.closeIncognito();
+      return;
+    }
 
     const ws = this.store.getWorkspace(tab.workspaceId)!;
     if (ws.activeTabId === tabId) {
@@ -3271,6 +3284,7 @@ export class Browser {
     };
     switch (a.kind) {
       case 'open-link': newTab(a.url, !a.background); break;
+      case 'open-incognito': this.openIncognito(a.url); break;
       case 'search': newTab(a.url, true); break;
       case 'copy-text': clipboard.writeText(a.text); break;
       case 'copy-image': wc.copyImageAt(params.x, params.y); break;
@@ -3386,7 +3400,8 @@ export class Browser {
     if (!this.store.getWorkspace(workspaceId) || workspaceId === this.activeWorkspaceId) return;
     this.scheduleHibernation();
     this.activeWorkspaceId = workspaceId;
-    this.store.setKv('activeWorkspaceId', workspaceId);
+    // O Anônimo não fica gravado: ao reabrir o Apollo, volta o workspace de antes.
+    if (workspaceId !== this.incognitoId) this.store.setKv('activeWorkspaceId', workspaceId);
     this.ensureHasTab(workspaceId);
     this.showActive();
     this.ai.layout(); // o assistente do painel de IA mostra o site com os logins do workspace novo
@@ -3399,6 +3414,34 @@ export class Browser {
     this.switchWorkspace(ws.id);
   }
 
+  /**
+   * Aba anônima: no espaço Anônimo, um workspace temporário (sessão só na memória, fora do
+   * histórico, da sincronização e das sugestões). Todas as abas anônimas dividem a sessão,
+   * como no Chrome; criado na primeira, apagado ao fechar a última.
+   */
+  openIncognito(url: string | null): void {
+    let id = this.incognitoId && this.store.getWorkspace(this.incognitoId) ? this.incognitoId : null;
+    if (!id) {
+      const ws = this.store.createWorkspace({ id: newId(), name: 'Anônimo', color: INCOGNITO_COLOR, home: APOLLO_HOME, temporary: true });
+      this.store.setWorkspaceIcon(ws.id, INCOGNITO_ICON);
+      id = this.incognitoId = ws.id;
+    }
+    if (this.activeWorkspaceId !== id) this.incognitoFrom = this.activeWorkspaceId;
+    this.createTab(id, url, { activate: true, atEnd: true });
+    this.switchWorkspace(id);
+  }
+
+  /** Fecha o espaço Anônimo: volta para o workspace de onde se veio e apaga a sessão. */
+  private async closeIncognito(): Promise<void> {
+    const id = this.incognitoId;
+    if (!id) return;
+    this.incognitoId = null;
+    const back = this.incognitoFrom && this.store.getWorkspace(this.incognitoFrom) ? this.incognitoFrom : null;
+    this.incognitoFrom = null;
+    if (back && this.activeWorkspaceId === id) this.switchWorkspace(back);
+    await this.deleteWorkspace(id);
+  }
+
   updateWorkspace(workspaceId: string, name: string, color: string, home: string, hibernateAfterMin?: number, hiddenHibernateMin?: number | null, icon?: string | null): void {
     this.store.updateWorkspace(workspaceId, { name, color, home: home || APOLLO_HOME, hibernateAfterMin, hiddenHibernateMin });
     if (icon !== undefined) this.store.setWorkspaceIcon(workspaceId, icon);
@@ -3408,6 +3451,7 @@ export class Browser {
   async deleteWorkspace(workspaceId: string): Promise<void> {
     const all = this.store.listWorkspaces();
     if (all.length <= 1 || !all.some((w) => w.id === workspaceId)) return;
+    if (workspaceId === this.incognitoId) this.incognitoId = null; // excluído pela janela de editar
 
     for (const tab of this.store.listTabs(workspaceId)) {
       this.permissions.cancelForTab(tab.id);
@@ -3452,6 +3496,7 @@ export class Browser {
     switch (action) {
       case 'mute-tab': { const t = this.activeTab(); if (t) this.muteTab(t.id, !this.muted.has(t.id)); break; }
       case 'new-tab': this.createTab(this.activeWorkspaceId, null, { activate: true }); break;
+      case 'incognito-tab': this.openIncognito(null); break;
       case 'reopen-tab': this.reopenClosedTab(); break;
       case 'close-tab': { const t = this.activeTab(); if (t) this.closeTab(t.id); break; }
       case 'focus-address': this.focusAddress(); break;
@@ -3507,6 +3552,7 @@ export class Browser {
     }
     switch (cmd.type) {
       case 'tab:new': this.createTab(this.activeWorkspaceId, cmd.url ?? null, { activate: true, atEnd: cmd.end }); break;
+      case 'incognito:new': this.openIncognito(cmd.url ?? null); break;
       case 'tab:reopen': this.reopenClosedTab(); break;
       case 'tab:close': this.closeTab(cmd.tabId); break;
       case 'tab:activate': this.activateTab(cmd.tabId); break;
@@ -4549,7 +4595,7 @@ export class Browser {
         const w = this.store.getPrivacyLayers(id, null).workspace;
         const full = this.store.getWorkspace(id)!;
         const proxy = this.store.getProxy(id);
-        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, icon: full.icon,
+        return { id, name, color, home, hibernateAfterMin, hiddenHibernateMin: full.hiddenHibernateMin, privacy: nullable(w), temporary: full.temporary, incognito: id === this.incognitoId, icon: full.icon,
           proxy: proxy ? { ...proxy.settings, hasPassword: Boolean(proxy.secret) } : null };
       }),
       activeWorkspaceId: ws.id,

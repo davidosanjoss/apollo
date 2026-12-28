@@ -85,6 +85,7 @@ export function parseCommand(raw: unknown): UiCommand | null {
     case 'window:maximize':
     case 'window:close': return c as UiCommand;
     case 'tab:new': return (c.url === undefined || url(c.url)) && (c.end === undefined || typeof c.end === 'boolean') ? (c as UiCommand) : null;
+    case 'incognito:new': return c.url === undefined || url(c.url) ? (c as UiCommand) : null;
     case 'tab:close':
     case 'tab:activate': return str(c.tabId, 64) ? (c as UiCommand) : null;
     case 'tab:navigate': return url(c.url) ? (c as UiCommand) : null;

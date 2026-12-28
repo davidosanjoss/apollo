@@ -25,6 +25,8 @@ describe('shortcutFor', () => {
     [key('9', { control: true }), 'workspace-9'],
     [key('t', { meta: true }), 'new-tab'],
     [key('T', { control: true, shift: true }), 'reopen-tab'],
+    [key('N', { control: true, shift: true }), 'incognito-tab'],
+    [key('n', { meta: true, shift: true }), 'incognito-tab'],
     [key('Escape', { shift: true }), 'memory-monitor'],
     [key('L', { control: true, shift: true }), 'autofill'],
     [key('k', { control: true }), 'palette'],

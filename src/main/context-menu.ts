@@ -34,6 +34,7 @@ export interface ContextState {
 
 export type ContextAction =
   | { kind: 'open-link'; url: string; background: boolean }
+  | { kind: 'open-incognito'; url: string }
   | { kind: 'copy-text'; text: string }
   | { kind: 'copy-image' }
   | { kind: 'save-url'; url: string }
@@ -86,6 +87,7 @@ export function buildContextMenu(p: ContextInfo, s: ContextState): ContextItem[]
     groups.push([
       item('Abrir link em nova aba', { kind: 'open-link', url: p.linkURL, background: false }),
       item('Abrir link em segundo plano', { kind: 'open-link', url: p.linkURL, background: true }),
+      ...(/^https?:/i.test(p.linkURL) ? [item('Abrir link em aba anônima', { kind: 'open-incognito', url: p.linkURL })] : []),
       ...(/^https?:/i.test(p.linkURL) ? [item('Prévia do link (Shift+Alt+clique)', { kind: 'preview', url: p.linkURL })] : []),
       ...(/^https?:/i.test(p.linkURL) ? [item('Ler depois', { kind: 'read-later', url: p.linkURL, title: p.linkText.trim() })] : []),
       item('Copiar endereço do link', { kind: 'copy-text', text: p.linkURL }),

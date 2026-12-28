@@ -126,6 +126,7 @@ export function buildItems({ state: s, query, openUrl }: PaletteContext): Palett
 
   const a = (id: string, title: string, action: PaletteAction, detail = '') => items.push({ id: `act:${id}`, title, detail, group: 'Ações', action });
   a('new-tab', 'Nova aba', cmd({ type: 'tab:new' }), 'Ctrl+T');
+  a('incognito', 'Nova aba anônima', cmd({ type: 'incognito:new' }), 'Ctrl+Shift+N');
   a('reopen', 'Reabrir aba fechada', cmd({ type: 'tab:reopen' }), 'Ctrl+Shift+T');
   if (active) {
     a('pin', active.pinned ? 'Desafixar esta aba' : 'Fixar esta aba', cmd({ type: 'tab:pin', tabId: active.id, pinned: !active.pinned }));
