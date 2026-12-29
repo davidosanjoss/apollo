@@ -52,6 +52,8 @@ class ApolloApp : Application() {
     fun saveHistorySoon() { main.removeCallbacks(saveHistoryNow); main.postDelayed(saveHistoryNow, 3000) }
     fun saveHistory() { main.removeCallbacks(saveHistoryNow); saveHistoryNow.run() }
 
+    val sync: SyncService by lazy { SyncService(this).also { it.start() } }
+
     /** Workspace excluído: some com os favoritos, o histórico e as permissões dele. */
     fun forgetWorkspace(id: String) {
         bookmarks.removeWorkspace(id); saveBookmarks()

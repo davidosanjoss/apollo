@@ -41,10 +41,10 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Sugestões na barra: histórico, favoritos, abas abertas e pesquisas do Google, e completar o endereço (casos em `tests/fixtures/suggest-cases.json`, os mesmos do computador)
 
 **Etapa 5: sincronização com o computador**
-- [ ] Mesma cifra do computador (scrypt + AES-256-GCM), testada com arquivos gerados pelo computador
-- [ ] Mesma mesclagem do computador (casos compartilhados)
-- [ ] Entrar no Google Drive ou no OneDrive
-- [ ] Workspaces, favoritos e preferências sincronizados
+- [x] Mesma cifra do computador (scrypt + AES-256-GCM), testada com arquivos gerados pelo computador (`tests/fixtures/sync-crypto.json`) e nos dois sentidos
+- [x] Mesma mesclagem do computador (casos compartilhados em `tests/fixtures/sync-merge-cases.json`)
+- [x] Entrar no Google Drive ou no OneDrive (mesmo ID de aplicativo do computador; login no navegador do sistema, que volta para 127.0.0.1; conexão cifrada pelo Keystore)
+- [x] Workspaces (nome, cor, ordem) e favoritos sincronizados; o resto do arquivo (painéis, personalizações, preferências e campos do computador) passa intacto
 - [ ] Abas abertas de cada aparelho: "Abas do computador" no celular e "Abas do celular" no computador
 
 **Etapa 6: o resto do computador**

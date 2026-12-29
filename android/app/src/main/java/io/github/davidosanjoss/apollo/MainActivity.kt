@@ -105,6 +105,32 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         }
         if (!openFromIntent(intent)) show()
+        app.sync.local = syncLocal
+    }
+
+    override fun onDestroy() {
+        if (app.sync.local === syncLocal) app.sync.local = null
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------ sincronização
+
+    /** O que a sincronização mexe aqui: o modelo e os favoritos, sempre na linha da tela. */
+    private val syncLocal = object : SyncEngine.Local {
+        override fun <T> onMain(block: () -> T): T = SyncService.onMainBlocking(block)
+        override val model get() = this@MainActivity.model
+        override val bookmarks get() = app.bookmarks
+        override fun deleteWorkspace(localId: String) {
+            if (gecko.session != null && model.tabsOf(localId).any { sessions[it.id] === gecko.session }) gecko.releaseSession()
+            apply(model.deleteWorkspace(localId))
+            app.forgetWorkspace(localId)
+        }
+        override fun changed() { save(); app.saveBookmarks(); if (!isFinishing) show() }
+    }
+
+    /** Enquanto o app está na frente: de minuto em minuto, sincroniza se algo mudou (ou a cada 5 min). */
+    private val syncTick = object : Runnable {
+        override fun run() { app.sync.maybeSync(); main.postDelayed(this, 60_000) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,6 +173,8 @@ class MainActivity : Activity() {
         super.onPause()
         save()
         app.saveHistory()
+        main.removeCallbacks(syncTick)
+        app.sync.maybeSync(Long.MAX_VALUE) // só o que mudou aqui
     }
 
     @Deprecated("Antes do Android 13")
@@ -445,6 +473,8 @@ class MainActivity : Activity() {
         super.onResume()
         // Volta das configurações: o tema pode ter mudado.
         if (::root.isInitialized) { paint(); show() }
+        main.removeCallbacks(syncTick)
+        main.postDelayed(syncTick, 3_000)
     }
 
     /** Mais de [MAX_OPEN] sessões abertas: fecha as menos usadas (reabrem pelo endereço). */

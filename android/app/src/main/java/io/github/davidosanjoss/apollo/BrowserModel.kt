@@ -114,6 +114,22 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
         if (i >= 0 && name.isNotBlank()) workspaces[i] = workspaces[i].copy(name = name.trim())
     }
 
+    /** Sincronização: cria (com o id que veio) ou atualiza nome e cor, sem trocar de workspace. */
+    fun putWorkspace(id: String, name: String, color: String) {
+        val i = workspaces.indexOfFirst { it.id == id }
+        if (i >= 0) { workspaces[i] = workspaces[i].copy(name = name, color = color); return }
+        val at = workspaces.indexOfFirst { it.id == incognitoId }.let { if (it < 0) workspaces.size else it }
+        workspaces.add(at, Workspace(id, name, color))
+        ensureTab(id)
+    }
+
+    /** Sincronização: ordem dos workspaces (os que não estão na lista ficam no fim; o Anônimo, por último). */
+    fun orderWorkspaces(ids: List<String>) {
+        val rank = ids.withIndex().associate { it.value to it.index }
+        val sorted = workspaces.sortedWith(compareBy({ it.temporary }, { rank[it.id] ?: Int.MAX_VALUE }))
+        workspaces.clear(); workspaces += sorted
+    }
+
     /** Exclui o workspace (sempre sobra um), com as abas e os logins. */
     fun deleteWorkspace(id: String): Effects {
         val ws = workspace(id) ?: return Effects()

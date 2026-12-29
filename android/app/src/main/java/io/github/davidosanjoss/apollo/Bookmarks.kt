@@ -82,6 +82,10 @@ class Bookmarks(items: Collection<Bookmark> = emptyList(), private val newId: ()
         renumber(b.workspaceId, b.parentId)
     }
 
+    /** Sincronização: grava o registro como veio (id, pasta e posição já resolvidos na mesclagem). */
+    fun put(b: Bookmark) { byId[b.id] = b }
+    fun deleteRow(id: String) { byId.remove(id) }
+
     fun removeWorkspace(workspaceId: String) { byId.values.removeAll { it.workspaceId == workspaceId } }
 
     private fun renumber(workspaceId: String, parentId: String?) {

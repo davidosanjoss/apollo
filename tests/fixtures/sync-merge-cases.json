@@ -1,0 +1,994 @@
+[
+  {
+    "name": "só o remoto mudou",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A2",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A2",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "a"
+        ]
+      },
+      "remove": {}
+    }
+  },
+  {
+    "name": "só o local mudou",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "Local",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "Local",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {},
+      "remove": {}
+    }
+  },
+  {
+    "name": "os dois mudaram: vence o local",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "L",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "R",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "L",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {},
+      "remove": {}
+    }
+  },
+  {
+    "name": "os dois mudaram: primeira vez, vence a nuvem",
+    "base": {
+      "v": 1,
+      "workspaces": {},
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "L",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "R",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "remote",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "R",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "a"
+        ]
+      },
+      "remove": {}
+    }
+  },
+  {
+    "name": "apagado de um lado, editado do outro: fica a edição",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {},
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "Editado",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "Editado",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "a"
+        ]
+      },
+      "remove": {}
+    }
+  },
+  {
+    "name": "apagado remoto sem edição local: some, com os favoritos",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        },
+        "b": {
+          "name": "B",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 1
+        }
+      },
+      "bookmarks": {
+        "x": {
+          "workspaceId": "a",
+          "parentId": null,
+          "folder": false,
+          "title": "X",
+          "url": "https://x.com/",
+          "position": 0
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        },
+        "b": {
+          "name": "B",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 1
+        }
+      },
+      "bookmarks": {
+        "x": {
+          "workspaceId": "a",
+          "parentId": null,
+          "folder": false,
+          "title": "X",
+          "url": "https://x.com/",
+          "position": 0
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "b": {
+          "name": "B",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "b": {
+          "name": "B",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "b"
+        ]
+      },
+      "remove": {
+        "workspaces": [
+          "a"
+        ],
+        "bookmarks": [
+          "x"
+        ]
+      }
+    }
+  },
+  {
+    "name": "posições iguais de lados diferentes: desempate pelo id",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "m": {
+          "name": "M",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "m": {
+          "name": "M",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        },
+        "z": {
+          "name": "Z",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 1
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "m": {
+          "name": "M",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        },
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 1
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "m": {
+          "name": "M",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        },
+        "z": {
+          "name": "Z",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 2
+        },
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 1
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "z",
+          "a"
+        ]
+      },
+      "remove": {}
+    }
+  },
+  {
+    "name": "favorito em pasta que sumiu sai",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {
+        "f": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": true,
+          "title": "Pasta",
+          "url": "",
+          "position": 0
+        },
+        "x": {
+          "workspaceId": "w",
+          "parentId": "f",
+          "folder": false,
+          "title": "X",
+          "url": "https://x.com/",
+          "position": 0
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {
+        "f": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": true,
+          "title": "Pasta",
+          "url": "",
+          "position": 0
+        },
+        "x": {
+          "workspaceId": "w",
+          "parentId": "f",
+          "folder": false,
+          "title": "X editado",
+          "url": "https://x.com/",
+          "position": 0
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {},
+      "remove": {
+        "bookmarks": [
+          "f",
+          "x"
+        ]
+      }
+    }
+  },
+  {
+    "name": "campos que o celular não conhece passam intactos",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0,
+          "icon": "🎓"
+        }
+      },
+      "bookmarks": {},
+      "panels": {
+        "p": {
+          "workspaceId": "a",
+          "url": "https://chat.com/",
+          "mobile": true,
+          "width": 400,
+          "hibernateMin": null,
+          "position": 0
+        }
+      },
+      "customizations": {},
+      "prefs": {
+        "spellcheck": "1"
+      }
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0,
+          "icon": "🎓"
+        }
+      },
+      "bookmarks": {},
+      "panels": {
+        "p": {
+          "workspaceId": "a",
+          "url": "https://chat.com/",
+          "mobile": true,
+          "width": 400,
+          "hibernateMin": null,
+          "position": 0
+        }
+      },
+      "customizations": {},
+      "prefs": {
+        "spellcheck": "1",
+        "history-off": "1"
+      }
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0,
+          "icon": "📚"
+        }
+      },
+      "bookmarks": {},
+      "panels": {
+        "p": {
+          "workspaceId": "a",
+          "url": "https://chat.com/",
+          "mobile": true,
+          "width": 520,
+          "hibernateMin": null,
+          "position": 0
+        }
+      },
+      "customizations": {},
+      "prefs": {
+        "spellcheck": "0"
+      }
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "a": {
+          "name": "A",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0,
+          "icon": "📚"
+        }
+      },
+      "bookmarks": {},
+      "panels": {
+        "p": {
+          "workspaceId": "a",
+          "url": "https://chat.com/",
+          "mobile": true,
+          "width": 520,
+          "hibernateMin": null,
+          "position": 0
+        }
+      },
+      "customizations": {},
+      "prefs": {
+        "spellcheck": "0",
+        "history-off": "1"
+      }
+    },
+    "diff": {
+      "upsert": {
+        "workspaces": [
+          "a"
+        ],
+        "panels": [
+          "p"
+        ],
+        "prefs": [
+          "spellcheck"
+        ]
+      },
+      "remove": {}
+    }
+  },
+  {
+    "name": "favoritos renumerados por pasta",
+    "base": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {},
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "local": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {
+        "b1": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "1",
+          "url": "https://1.com/",
+          "position": 5
+        },
+        "b2": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "2",
+          "url": "https://2.com/",
+          "position": 9
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "remote": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {
+        "b0": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "0",
+          "url": "https://0.com/",
+          "position": 5
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "prefer": "local",
+    "merged": {
+      "v": 1,
+      "workspaces": {
+        "w": {
+          "name": "W",
+          "color": "#7c5cff",
+          "home": "apollo://home",
+          "hibernateAfterMin": 30,
+          "hiddenHibernateMin": 10,
+          "position": 0
+        }
+      },
+      "bookmarks": {
+        "b1": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "1",
+          "url": "https://1.com/",
+          "position": 1
+        },
+        "b2": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "2",
+          "url": "https://2.com/",
+          "position": 2
+        },
+        "b0": {
+          "workspaceId": "w",
+          "parentId": null,
+          "folder": false,
+          "title": "0",
+          "url": "https://0.com/",
+          "position": 0
+        }
+      },
+      "panels": {},
+      "customizations": {},
+      "prefs": {}
+    },
+    "diff": {
+      "upsert": {
+        "bookmarks": [
+          "b1",
+          "b2",
+          "b0"
+        ]
+      },
+      "remove": {}
+    }
+  }
+]

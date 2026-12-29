@@ -34,6 +34,10 @@ O Google e a Microsoft só deixam um programa acessar o Drive/OneDrive com um "I
 4. *Permissões de API → Adicionar → Microsoft Graph → Permissões delegadas*: `Files.ReadWrite.AppFolder` e `offline_access`.
 5. Copie o **ID do aplicativo (cliente)** para o Apollo (o OneDrive não usa chave secreta).
 
+## No celular (Android)
+
+Configurações → Sincronização, com a **mesma nuvem, o mesmo ID de aplicativo e a mesma senha** do computador. O login abre no navegador do sistema e volta para o Apollo sozinho (endereço `127.0.0.1` no próprio celular). O celular sincroniza **workspaces (nome, cor e ordem) e favoritos**; o resto do arquivo (painéis, personalizações, preferências, ícones e hibernação dos workspaces) ele não usa e devolve intacto. A conexão fica cifrada pelo Keystore do Android.
+
 ## Desconectar
 
 Configurações → Sincronização → *Desconectar este computador*: o computador para de sincronizar; os dados locais e o arquivo na nuvem ficam. Para apagar da nuvem, apague o app nas permissões da sua conta Google/Microsoft (isso remove a pasta do app).

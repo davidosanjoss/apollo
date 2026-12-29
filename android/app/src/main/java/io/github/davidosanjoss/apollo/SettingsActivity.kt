@@ -143,6 +143,8 @@ class SettingsActivity : Activity() {
         list.addView(theme)
         note("O tema escuro também vale para os sites que têm versão escura.")
 
+        syncSection()
+
         section("Dados")
         action("Apagar cache de todos os sites", "Imagens e arquivos guardados para abrir mais rápido. Logins continuam.") {
             app.runtime.storageController.clearData(StorageController.ClearFlags.ALL_CACHES)
@@ -156,6 +158,82 @@ class SettingsActivity : Activity() {
         }
         note("Para sair das contas de um workspace: Workspaces… → toque e segure → Apagar cookies e dados.")
         note("Apollo ${packageManager.getPackageInfo(packageName, 0).versionName} · GeckoView ${org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION}")
+    }
+
+    // ------------------------------------------------------------ sincronização
+
+    private val onSync = { if (!isFinishing) render() }
+    override fun onResume() { super.onResume(); app.sync.listen(onSync); render() }
+    override fun onPause() { super.onPause(); app.sync.unlisten(onSync) }
+
+    private var syncProvider = SyncCloud.Provider.GOOGLE
+
+    private fun syncSection() {
+        val y = app.sync
+        section("Sincronização")
+        val connected = y.provider != null && y.status != SyncService.Status.OFF
+        val name = y.provider?.label ?: ""
+        if (y.status == SyncService.Status.CONNECTING) {
+            note("Esperando o login no navegador… Depois de entrar, volte ao Apollo.")
+            action("Cancelar", "Desiste deste login.") { y.cancelConnect() }
+            return
+        }
+        if (connected) {
+            val whenText = if (y.lastSync == 0L) "ainda não"
+                else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(y.lastSync))
+            note(when (y.status) {
+                SyncService.Status.SYNCING -> "Sincronizando com o $name…"
+                else -> "${y.error?.let { "$it " } ?: ""}Conectado ao $name. Última sincronização: $whenText."
+            })
+            action("Sincronizar agora", "Workspaces e favoritos com os computadores e outros celulares.") { y.syncNow() }
+            action("Desconectar este celular", "Para de sincronizar; os dados daqui e da nuvem ficam.") {
+                confirm("Desconectar a sincronização?") { y.disconnect() }
+            }
+            note("Sincroniza workspaces (nome, cor e ordem) e favoritos. Abas, histórico, logins e senhas não saem do celular.")
+            return
+        }
+        note(y.error?.let { "Não conectou: $it" } ?: "Desligada. Use a mesma nuvem, o mesmo ID de aplicativo e a mesma senha do computador.")
+        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        SyncCloud.Provider.entries.forEach { p ->
+            group.addView(RadioButton(this).apply {
+                text = p.label; id = View.generateViewId(); isChecked = syncProvider == p
+                setOnClickListener { if (syncProvider != p) { syncProvider = p; render() } }
+            })
+        }
+        list.addView(group)
+        note(if (syncProvider == SyncCloud.Provider.GOOGLE)
+            "O mesmo ID do cliente (tipo \"App para computador\") e a mesma chave secreta usados no computador. Passo a passo em docs/SYNC.md."
+            else "O mesmo ID do aplicativo (cliente) usado no computador. Passo a passo em docs/SYNC.md.")
+        fun field(hint: String, password: Boolean = false) = EditText(this).apply {
+            this.hint = hint; isSingleLine = true; textSize = 14f
+            if (password) { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; typeface = Typeface.DEFAULT }
+        }.also { list.addView(it) }
+        val clientId = field("ID do cliente")
+        val secret = if (syncProvider == SyncCloud.Provider.GOOGLE) field("Chave secreta do cliente (Client secret)", true) else null
+        val pass = field("Senha de sincronização", true)
+        val pass2 = field("Repita a senha", true)
+        note("A senha cifra tudo aqui, antes de ir para a nuvem. Use a mesma dos computadores; sem ela, ninguém abre os dados.")
+        list.addView(LinearLayout(this).apply {
+            gravity = Gravity.END
+            addView(Button(this@SettingsActivity).apply {
+                text = "Conectar"
+                setOnClickListener {
+                    val problem = when {
+                        clientId.text.isBlank() -> "Informe o ID do cliente."
+                        pass.text.length < 8 -> "A senha precisa de pelo menos 8 caracteres."
+                        pass.text.toString() != pass2.text.toString() -> "As senhas não conferem."
+                        secret != null && secret.text.isBlank() -> "O Google pede também a chave do aplicativo (Client secret)."
+                        else -> null
+                    }
+                    if (problem != null) { Toast.makeText(this@SettingsActivity, problem, Toast.LENGTH_LONG).show(); return@setOnClickListener }
+                    try {
+                        y.connect(syncProvider, clientId.text.toString().trim(), secret?.text?.toString()?.trim(), pass.text.toString())
+                    } catch (e: Exception) {
+                        Toast.makeText(this@SettingsActivity, "Não deu para abrir o login: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+        })
     }
 
     private fun section(title: String) {
