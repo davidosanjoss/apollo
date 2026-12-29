@@ -3,19 +3,56 @@
 App à parte do Apollo do computador (o Electron não roda no Android), em Kotlin com o
 [GeckoView](https://mozilla.github.io/geckoview/) — o motor do Firefox embutido no app.
 
-## O que já tem (etapa 1)
+## Funcionalidades
 
-- Barra de endereço com a mesma regra do computador (pesquisa no Google ou endereço); os
-  casos de teste são os mesmos (`tests/fixtures/address-cases.json`).
-- Workspaces: cada um com seus logins, cookies e abas (um contexto do GeckoView por workspace).
-- Abas: nova, fechar, trocar; as menos usadas hibernam (só 6 páginas carregadas ao mesmo tempo).
-- Aba anônima: no espaço Anônimo (modo privado do GeckoView), que some ao fechar a última aba.
-- uBlock Origin, instalado do site de extensões da Mozilla na primeira abertura.
-- Pode ser o navegador padrão: links de outros apps abrem numa aba.
-- Abas e workspaces salvos no aparelho (nada do espaço Anônimo).
+Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde há regra).
 
-Próximas etapas: sincronização com o computador (workspaces, favoritos e abas abertas) e,
-depois, as funções do computador uma a uma. Ver o Roadmap em `docs/ARCHITECTURE.md`.
+**Etapa 1: navegador**
+- [x] Barra de endereço com a mesma regra do computador (casos em `tests/fixtures/address-cases.json`)
+- [x] Workspaces com logins, cookies e abas separados (um contexto do GeckoView por workspace)
+- [x] Abas: nova, fechar, trocar; só 6 páginas carregadas ao mesmo tempo (as outras hibernam)
+- [x] Aba anônima no espaço Anônimo, que some ao fechar a última
+- [x] uBlock Origin, instalado na primeira abertura
+- [x] Navegador padrão: links de outros apps abrem numa aba
+- [x] Abas e workspaces salvos no aparelho (nada do Anônimo)
+
+**Etapa 2: o que uma página precisa**
+- [x] Caixas das páginas: alerta, confirmação, texto, seleção (`<select>`), data e hora, cor, login HTTP, sair da página, reenviar formulário
+- [x] Enviar arquivos (escolher no aparelho; a câmera direta pelo atributo `capture` fica para depois)
+- [x] Permissões por site e workspace: localização, câmera, microfone, notificações (com "lembrar")
+- [x] DRM (Widevine) liberado, como no computador
+- [x] Toque longo em link e imagem: abrir em nova aba, em segundo plano, em aba anônima, copiar, compartilhar, baixar
+- [x] Downloads: salvos em Downloads (com os cookies do workspace), lista e abrir
+- [x] Localizar na página
+- [x] Compartilhar a página; "versão para computador" por aba
+- [x] Notificações dos sites (WhatsApp Web etc.) como notificações do Android
+- [ ] Preenchimento automático do Android (Bitwarden): ligado por padrão no GeckoView, falta testar num aparelho com o Bitwarden
+
+**Etapa 3: privacidade e configurações**
+- [ ] Proteção contra rastreamento estrita, cookies de terceiros isolados, limpeza de URL, GPC
+- [ ] Só HTTPS (com aviso para abrir mesmo assim)
+- [ ] DNS criptografado (Cloudflare, ou o endereço do seu Gateway)
+- [ ] Tela de configurações (privacidade, DNS, tema, apagar dados de um workspace)
+- [ ] Tema escuro (interface e páginas)
+
+**Etapa 4: favoritos e histórico**
+- [ ] Favoritos com pastas, por workspace
+- [ ] Histórico por workspace (nunca no Anônimo), pesquisável, apagar
+- [ ] Sugestões na barra: histórico, favoritos, abas abertas e pesquisas do Google
+
+**Etapa 5: sincronização com o computador**
+- [ ] Mesma cifra do computador (scrypt + AES-256-GCM), testada com arquivos gerados pelo computador
+- [ ] Mesma mesclagem do computador (casos compartilhados)
+- [ ] Entrar no Google Drive ou no OneDrive
+- [ ] Workspaces, favoritos e preferências sincronizados
+- [ ] Abas abertas de cada aparelho: "Abas do computador" no celular e "Abas do celular" no computador
+
+**Etapa 6: o resto do computador**
+- [ ] Grupos de abas
+- [ ] Traduzir página (tradução local do Firefox)
+- [ ] Ler depois
+- [ ] Notas por site
+- [ ] Visual do computador (lista de abas em grade, ícones)
 
 ## Compilar
 

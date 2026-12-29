@@ -47,6 +47,8 @@ kotlin {
 
 dependencies {
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+    // FileProvider (downloads no Android 8 e 9); a mesma versão que o GeckoView já traz.
+    implementation("androidx.core:core:1.19.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 e 9: downloads na pasta do app, abertos por outros apps via FileProvider. -->
+<paths>
+    <external-files-path name="downloads" path="Download/" />
+</paths>

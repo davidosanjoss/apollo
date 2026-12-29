@@ -29,6 +29,9 @@ import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
 import android.window.OnBackInvokedDispatcher
 import java.io.File
 import org.json.JSONObject
@@ -36,13 +39,22 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebResponse
 
 /**
  * A tela do navegador: barra de cima (workspace, endereço, abas, menu) e a página.
  * As regras ficam no [BrowserModel]; aqui só o GeckoView e os toques.
  */
 class MainActivity : Activity() {
-    private val runtime get() = (application as ApolloApp).runtime
+    val app get() = application as ApolloApp
+    val runtime get() = app.runtime
+    private val prompts by lazy { PagePrompts(this) }
+    private val permissions by lazy { SitePermissions(this) }
+    /** Abas em "versão para computador". */
+    private val desktopTabs = mutableSetOf<String>()
+    private lateinit var findBar: LinearLayout
+    private lateinit var findInput: EditText
+    private lateinit var findCount: TextView
     private lateinit var model: BrowserModel
     private lateinit var stateFile: AtomicFile
 
@@ -74,6 +86,37 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openFromIntent(intent)
+    }
+
+    // ------------------------------------------------------------ resultados (arquivos, permissões)
+
+    private val results = mutableMapOf<Int, (Intent?) -> Unit>()
+    private val permissionResults = mutableMapOf<Int, (Boolean) -> Unit>()
+    private var nextRequest = 100
+
+    /** Abre outra tela (ex.: escolher arquivo) e devolve o resultado (null = cancelou). */
+    fun pickForResult(intent: Intent, done: (Intent?) -> Unit) {
+        val code = nextRequest++
+        results[code] = done
+        try { startActivityForResult(intent, code) } catch (e: Exception) { results.remove(code); done(null) }
+    }
+
+    /** Pede permissões do Android; [done] recebe true se todas foram dadas. */
+    fun requestAndroidPermissions(perms: Array<String>, done: (Boolean) -> Unit) {
+        val code = nextRequest++
+        permissionResults[code] = done
+        requestPermissions(perms, code)
+    }
+
+    @Deprecated("API do Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        results.remove(requestCode)?.invoke(if (resultCode == RESULT_OK) data else null)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, perms: Array<out String>, grants: IntArray) {
+        super.onRequestPermissionsResult(requestCode, perms, grants)
+        permissionResults.remove(requestCode)?.invoke(grants.isNotEmpty() && grants.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
     }
 
     override fun onPause() {
@@ -142,10 +185,12 @@ class MainActivity : Activity() {
         toolbar.addView(menuButton, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+        findBar = buildFindBar()
         gecko = GeckoView(this)
 
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+        root.addView(findBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(gecko, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // Android 15+: o app desenha por baixo das barras do sistema; o conteúdo fica entre elas.
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -217,6 +262,10 @@ class MainActivity : Activity() {
             .contextId(ws.contextId) // logins e cookies do workspace
             .usePrivateMode(ws.temporary) // Anônimo: nada vai para o disco
             .build()
+        if (tab.id in desktopTabs) settings.apply {
+            userAgentMode = GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            viewportMode = GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+        }
         val s = GeckoSession(settings)
         attach(s, tab.id)
         s.open(runtime)
@@ -226,6 +275,8 @@ class MainActivity : Activity() {
     }
 
     private fun attach(s: GeckoSession, tabId: String) {
+        s.promptDelegate = prompts
+        s.permissionDelegate = permissions
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null) return
@@ -252,6 +303,9 @@ class MainActivity : Activity() {
             override fun onTitleChange(session: GeckoSession, title: String?) { model.updateTab(tabId, title = title ?: ""); saveLater() }
             override fun onCloseRequest(session: GeckoSession) = closeTab(tabId)
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) = fullScreen(fullScreen)
+            override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) =
+                showContextMenu(tabId, element)
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) = download(tabId, response)
         }
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onProgressChange(session: GeckoSession, p: Int) {
@@ -288,7 +342,11 @@ class MainActivity : Activity() {
 
     private fun apply(fx: Effects) {
         for (id in fx.closedTabs) { sessions.remove(id)?.close(); canGoBack -= id; canGoForward -= id }
-        for (ctx in fx.clearContexts) runtime.storageController.clearDataForSessionContext(ctx)
+        for (ctx in fx.clearContexts) {
+            runtime.storageController.clearDataForSessionContext(ctx)
+            app.permissionMemory.forgetContext(ctx)
+            app.savePermissions()
+        }
     }
 
     private fun closeTab(id: String) {
@@ -305,6 +363,10 @@ class MainActivity : Activity() {
     private fun newIncognito(url: String? = null) { model.openIncognito(url); show() }
 
     private fun openFromIntent(intent: Intent?): Boolean {
+        if (intent?.action == Notifier.ACTION_CLICK) {
+            app.notifier.clicked(intent.getIntExtra(Notifier.EXTRA_ID, 0))
+            return false
+        }
         val url = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")?.let { Address.normalize(it) }
@@ -331,6 +393,10 @@ class MainActivity : Activity() {
         m.add(0, 5, 4, "Nova aba anônima")
         m.add(0, 6, 5, "Fechar esta aba")
         m.add(0, 7, 6, "Workspaces…")
+        m.add(0, 8, 7, "Localizar na página")
+        m.add(0, 9, 8, "Compartilhar")
+        m.add(0, 10, 9, "Versão para computador").apply { isCheckable = true; isChecked = tab.id in desktopTabs }
+        m.add(0, 11, 10, "Downloads")
         pop.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> sessionFor(tab).goBack()
@@ -340,6 +406,10 @@ class MainActivity : Activity() {
                 5 -> newIncognito()
                 6 -> closeTab(tab.id)
                 7 -> showWorkspaces()
+                8 -> showFind()
+                9 -> share(tab.url, tab.title)
+                10 -> toggleDesktop(tab)
+                11 -> showDownloads()
             }
             true
         }
@@ -420,6 +490,147 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancelar", null)
             .show()
         input.requestFocus()
+    }
+
+    // ------------------------------------------------------------ toque longo, downloads, localizar
+
+    private fun share(url: String, title: String) {
+        if (url == BrowserModel.HOME) return
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url); if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+        }, "Compartilhar"))
+    }
+
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Apollo", text))
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Toque longo em link, imagem ou vídeo. */
+    private fun showContextMenu(tabId: String, e: GeckoSession.ContentDelegate.ContextElement) {
+        val link = e.linkUri?.takeIf { it.startsWith("http") }
+        val src = e.srcUri?.takeIf { it.startsWith("http") || it.startsWith("data:") }
+        if (link == null && src == null) return
+        val ws = model.tab(tabId)?.workspaceId ?: return
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (link != null) {
+            actions += "Abrir em nova aba" to { model.activateTab(tabId); model.newTab(link, ws); show() }
+            actions += "Abrir em segundo plano" to {
+                val active = model.activeTab().id
+                model.newTab(link, ws); model.activateTab(active); show()
+                Toast.makeText(this, "Aberto numa aba nova", Toast.LENGTH_SHORT).show()
+            }
+            if (model.workspace(ws)?.temporary != true) actions += "Abrir em aba anônima" to { newIncognito(link) }
+            actions += "Copiar endereço do link" to { copy(link) }
+            e.linkText?.trim()?.takeIf { it.isNotEmpty() }?.let { t -> actions += "Copiar texto do link" to { copy(t) } }
+            actions += "Compartilhar link" to { share(link, e.linkText ?: "") }
+        }
+        if (src != null && e.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE) {
+            actions += "Abrir imagem em nova aba" to { model.activateTab(tabId); model.newTab(src, ws); show() }
+            if (src.startsWith("http")) actions += "Baixar imagem" to { downloadUrl(tabId, src) }
+            if (src.startsWith("http")) actions += "Copiar endereço da imagem" to { copy(src) }
+        }
+        val title = link ?: e.title ?: src
+        AlertDialog.Builder(this)
+            .setTitle(TextUtils.ellipsize(title, android.text.TextPaint().apply { textSize = 40f }, 900f, TextUtils.TruncateAt.MIDDLE))
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    /** "Baixar imagem": baixa pelo motor do GeckoView e salva como os outros downloads. */
+    private fun downloadUrl(tabId: String, url: String) {
+        Toast.makeText(this, "Baixando…", Toast.LENGTH_SHORT).show()
+        org.mozilla.geckoview.GeckoWebExecutor(runtime).fetch(org.mozilla.geckoview.WebRequest(url)).accept(
+            { r -> if (r != null) runOnUiThread { download(tabId, r, quiet = true) } },
+            { runOnUiThread { Toast.makeText(this, "Não foi possível baixar a imagem", Toast.LENGTH_LONG).show() } },
+        )
+    }
+
+    private fun download(tabId: String, response: WebResponse, quiet: Boolean = false) {
+        val private = model.tab(tabId)?.let { model.workspace(it.workspaceId)?.temporary } == true
+        if (!quiet) Toast.makeText(this, "Baixando…", Toast.LENGTH_SHORT).show()
+        app.downloads.save(response, private) { item ->
+            if (item == null) { Toast.makeText(this, "Não foi possível baixar o arquivo", Toast.LENGTH_LONG).show(); return@save }
+            app.notifier.downloadDone(item, app.downloads.openIntent(item))
+            Toast.makeText(this, "Baixado: ${item.name}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showDownloads() {
+        val items = app.downloads.list()
+        if (items.isEmpty()) { Toast.makeText(this, "Nenhum download ainda", Toast.LENGTH_SHORT).show(); return }
+        val fmt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        AlertDialog.Builder(this)
+            .setTitle("Downloads")
+            .setItems(items.map { "${it.name}\n${fmt.format(java.util.Date(it.at))}" }.toTypedArray()) { _, i ->
+                try { startActivity(app.downloads.openIntent(items[i])) } catch (e: Exception) {
+                    Toast.makeText(this, "Nenhum app abre este arquivo (ou ele foi apagado)", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNeutralButton("Limpar a lista") { _, _ -> app.downloads.clearList() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun toggleDesktop(tab: Tab) {
+        val on = tab.id !in desktopTabs
+        if (on) desktopTabs += tab.id else desktopTabs -= tab.id
+        sessionFor(tab).settings.apply {
+            userAgentMode = if (on) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            viewportMode = if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        }
+        sessionFor(tab).reload()
+    }
+
+    private fun buildFindBar(): LinearLayout {
+        findInput = EditText(this).apply {
+            isSingleLine = true; hint = "Localizar na página"; textSize = 15f
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { find(s.toString(), 0) }
+            })
+            setOnEditorActionListener { _, _, _ -> find(text.toString(), 0); true }
+        }
+        findCount = TextView(this).apply { textSize = 13f; setPadding(dp(6), 0, dp(6), 0) }
+        fun btn(label: String, desc: String, click: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 20f; gravity = Gravity.CENTER; contentDescription = desc; setOnClickListener { click() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+            setBackgroundColor(Color.parseColor("#f1f1f4"))
+            visibility = View.GONE
+            addView(findInput, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(findCount)
+            addView(btn("↑", "Anterior") { find(findInput.text.toString(), GeckoSession.FINDER_FIND_BACKWARDS) }, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(btn("↓", "Próximo") { find(findInput.text.toString(), 0) }, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(btn("✕", "Fechar") { hideFind() }, LinearLayout.LayoutParams(dp(40), dp(44)))
+        }
+    }
+
+    private fun showFind() {
+        findBar.visibility = View.VISIBLE
+        findInput.requestFocus()
+        main.post { getSystemService(InputMethodManager::class.java).showSoftInput(findInput, 0) }
+    }
+
+    private fun hideFind() {
+        findBar.visibility = View.GONE
+        findInput.setText("")
+        sessions[model.activeTab().id]?.finder?.clear()
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(findInput.windowToken, 0)
+    }
+
+    private fun find(text: String, flags: Int) {
+        val finder = sessionFor(model.activeTab()).finder
+        if (text.isEmpty()) { finder.clear(); findCount.text = ""; return }
+        finder.find(text, flags).accept { r ->
+            if (r == null) return@accept
+            findCount.text = if (r.found) "${r.current}/${r.total}" else "0/0"
+        }
     }
 
     // ------------------------------------------------------------ gravar

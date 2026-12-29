@@ -9,7 +9,23 @@ import org.mozilla.geckoview.WebExtensionController
 
 /** Um GeckoRuntime por processo (o GeckoView não aceita dois), com o uBlock Origin. */
 class ApolloApp : Application() {
-    val runtime: GeckoRuntime by lazy { GeckoRuntime.create(this).also { installBlocker(it) } }
+    override fun onCreate() {
+        super.onCreate()
+        // Cópias de arquivos enviados a páginas (PagePrompts) não servem depois que o app fecha.
+        Thread { java.io.File(cacheDir, "uploads").deleteRecursively() }.start()
+    }
+
+    val runtime: GeckoRuntime by lazy {
+        GeckoRuntime.create(this).also {
+            installBlocker(it)
+            it.webNotificationDelegate = notifier
+        }
+    }
+    val notifier: Notifier by lazy { Notifier(this) }
+    val downloads: Downloads by lazy { Downloads(this) }
+    private val prefs by lazy { getSharedPreferences("apollo", MODE_PRIVATE) }
+    val permissionMemory: PermissionMemory by lazy { PermissionMemory(prefs.getString("permissions", null)) }
+    fun savePermissions() { prefs.edit().putString("permissions", permissionMemory.toJson()).apply() }
 
     /**
      * Bloqueador: o uBlock Origin, instalado do site de extensões da Mozilla na primeira vez
