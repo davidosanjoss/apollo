@@ -43,7 +43,7 @@ class SitePermissions(private val activity: MainActivity) : PermissionDelegate {
         }
         val result = GeckoResult<Int>()
         activity.runOnUiThread {
-            val remember = CheckBox(activity).apply { text = "Lembrar neste site"; isChecked = true }
+            val remember = CheckBox(activity.ui).apply { text = "Lembrar neste site"; isChecked = true }
             var answered = false
             fun answer(allow: Boolean) {
                 if (answered) return
@@ -60,9 +60,9 @@ class SitePermissions(private val activity: MainActivity) : PermissionDelegate {
                 }
                 result.complete(if (allow) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY)
             }
-            AlertDialog.Builder(activity)
+            AlertDialog.Builder(activity.ui)
                 .setTitle("${site(perm.uri)} quer $what")
-                .setView(LinearLayout(activity).apply {
+                .setView(LinearLayout(activity.ui).apply {
                     val pad = (20 * activity.resources.displayMetrics.density).toInt()
                     setPadding(pad, pad / 2, pad, 0)
                     addView(remember)
@@ -107,7 +107,7 @@ class SitePermissions(private val activity: MainActivity) : PermissionDelegate {
         val what = listOfNotNull(cam?.let { "a câmera" }, mic?.let { "o microfone" }).joinToString(" e ")
         activity.runOnUiThread {
             var answered = false
-            AlertDialog.Builder(activity)
+            AlertDialog.Builder(activity.ui)
                 .setTitle("${site(uri)} quer usar $what")
                 .setPositiveButton("Permitir") { _, _ -> answered = true; callback.grant(cam, mic) }
                 .setNegativeButton("Bloquear") { _, _ -> answered = true; callback.reject() }

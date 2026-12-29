@@ -34,7 +34,7 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
         val result = GeckoResult<PromptResponse>()
         var done = false
         val finish = { r: PromptResponse -> if (!done) { done = true; result.complete(r) } }
-        val b = AlertDialog.Builder(activity)
+        val b = AlertDialog.Builder(activity.ui)
         prompt.title?.takeIf { it.isNotBlank() }?.let { b.setTitle(it) }
         build(b, finish)
         b.setOnDismissListener { if (!done) finish(prompt.dismiss()) }
@@ -42,7 +42,7 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
         return result
     }
 
-    private fun box(vararg views: View) = LinearLayout(activity).apply {
+    private fun box(vararg views: View) = LinearLayout(activity.ui).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(22), dp(8), dp(22), 0)
         views.forEach { addView(it, LinearLayout.LayoutParams(-1, -2)) }
@@ -60,8 +60,8 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
 
     override fun onTextPrompt(session: GeckoSession, prompt: PromptDelegate.TextPrompt): GeckoResult<PromptResponse> =
         ask(prompt) { b, done ->
-            val input = EditText(activity).apply { setText(prompt.defaultValue ?: ""); setSelectAllOnFocus(true) }
-            b.setView(box(TextView(activity).apply { text = prompt.message ?: "" }, input))
+            val input = EditText(activity.ui).apply { setText(prompt.defaultValue ?: ""); setSelectAllOnFocus(true) }
+            b.setView(box(TextView(activity.ui).apply { text = prompt.message ?: "" }, input))
                 .setPositiveButton("OK") { _, _ -> done(prompt.confirm(input.text.toString())) }
                 .setNegativeButton("Cancelar") { _, _ -> done(prompt.dismiss()) }
         }
@@ -69,13 +69,13 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
     override fun onAuthPrompt(session: GeckoSession, prompt: PromptDelegate.AuthPrompt): GeckoResult<PromptResponse> =
         ask(prompt) { b, done ->
             val onlyPassword = prompt.authOptions.flags and PromptDelegate.AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD != 0
-            val user = EditText(activity).apply { hint = "Usuário"; setText(prompt.authOptions.username ?: ""); isSingleLine = true }
-            val pass = EditText(activity).apply {
+            val user = EditText(activity.ui).apply { hint = "Usuário"; setText(prompt.authOptions.username ?: ""); isSingleLine = true }
+            val pass = EditText(activity.ui).apply {
                 hint = "Senha"; isSingleLine = true
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setText(prompt.authOptions.password ?: "")
             }
-            val views = listOfNotNull(TextView(activity).apply { text = prompt.message ?: "" }, user.takeIf { !onlyPassword }, pass)
+            val views = listOfNotNull(TextView(activity.ui).apply { text = prompt.message ?: "" }, user.takeIf { !onlyPassword }, pass)
             b.setView(box(*views.toTypedArray()))
                 .setPositiveButton("Entrar") { _, _ ->
                     done(if (onlyPassword) prompt.confirm(pass.text.toString()) else prompt.confirm(user.text.toString(), pass.text.toString()))
@@ -124,7 +124,7 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
             "#000000", "#ffffff", "#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#1abc9c", "#3498db", "#7c5cff", "#9b59b6", "#95a5a6",
         )).distinct()
         return ask(prompt) { b, done ->
-            val input = EditText(activity).apply { setText(prompt.defaultValue ?: "#000000"); isSingleLine = true }
+            val input = EditText(activity.ui).apply { setText(prompt.defaultValue ?: "#000000"); isSingleLine = true }
             b.setTitle(prompt.title ?: "Cor")
                 .setItems(colors.toTypedArray()) { _, i -> done(prompt.confirm(colors[i])) }
                 .setView(box(input))
@@ -146,7 +146,7 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
         var done = false
         fun finish(r: () -> PromptResponse) { if (!done) { done = true; result.complete(r()) } }
         fun pickTime(p: DateValues.Parts) {
-            TimePickerDialog(activity, { _, h, m -> finish { prompt.confirm(DateValues.format(type, p.copy(hour = h, minute = m))) } },
+            TimePickerDialog(activity.ui, { _, h, m -> finish { prompt.confirm(DateValues.format(type, p.copy(hour = h, minute = m))) } },
                 p.hour, p.minute, true).apply {
                 setOnCancelListener { finish { prompt.dismiss() } }
                 setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Limpar") { _, _ -> finish { prompt.confirm("") } }
@@ -154,7 +154,7 @@ class PagePrompts(private val activity: MainActivity) : PromptDelegate {
         }
         activity.runOnUiThread {
             if (type == PromptDelegate.DateTimePrompt.Type.TIME) { pickTime(initial); return@runOnUiThread }
-            DatePickerDialog(activity, { _, y, m, d ->
+            DatePickerDialog(activity.ui, { _, y, m, d ->
                 val p = initial.copy(year = y, month = m + 1, day = d)
                 if (type == PromptDelegate.DateTimePrompt.Type.DATETIME_LOCAL) pickTime(p)
                 else finish { prompt.confirm(DateValues.format(type, p)) }

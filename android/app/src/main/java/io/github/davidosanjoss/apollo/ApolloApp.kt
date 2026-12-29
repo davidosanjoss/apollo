@@ -3,7 +3,9 @@ package io.github.davidosanjoss.apollo
 import android.app.Application
 import android.util.Log
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 
@@ -16,7 +18,10 @@ class ApolloApp : Application() {
     }
 
     val runtime: GeckoRuntime by lazy {
-        GeckoRuntime.create(this).also {
+        // Idioma das páginas e da interface do motor ("Procurar…", datas) = o do aparelho.
+        val locales = resources.configuration.locales.let { l -> Array(l.size()) { l[it].toLanguageTag() } }
+        GeckoRuntime.create(this, GeckoRuntimeSettings.Builder().locales(locales).build()).also {
+            applySettings(it.settings)
             installBlocker(it)
             it.webNotificationDelegate = notifier
         }
@@ -26,6 +31,61 @@ class ApolloApp : Application() {
     private val prefs by lazy { getSharedPreferences("apollo", MODE_PRIVATE) }
     val permissionMemory: PermissionMemory by lazy { PermissionMemory(prefs.getString("permissions", null)) }
     fun savePermissions() { prefs.edit().putString("permissions", permissionMemory.toJson()).apply() }
+
+    private var loadedSettings: Settings? = null
+    val settings: Settings
+        get() = loadedSettings ?: Settings.fromJson(prefs.getString("settings", null)).also { loadedSettings = it }
+
+    fun updateSettings(next: Settings) {
+        loadedSettings = next
+        prefs.edit().putString("settings", next.toJson()).apply()
+        applySettings(runtime.settings)
+    }
+
+    /** Sites liberados em HTTP a partir do Anônimo: só até o app fechar. */
+    val tempHttpExceptions = mutableSetOf<String>()
+
+    /** Antes de cada navegação: HTTP só para sites liberados (ver [Settings.allowsHttp]). */
+    fun prepareLoad(url: String?) {
+        val allowed = settings.allowsHttp(url) || Settings.host(url)?.let { it in tempHttpExceptions } == true
+        val mode = if (allowed) GeckoRuntimeSettings.ALLOW_ALL else GeckoRuntimeSettings.HTTPS_ONLY
+        if (runtime.settings.allowInsecureConnections != mode) runtime.settings.setAllowInsecureConnections(mode)
+    }
+
+    private fun applySettings(r: GeckoRuntimeSettings) {
+        val s = settings
+        r.contentBlocking.apply {
+            setEnhancedTrackingProtectionLevel(if (s.trackers) ContentBlocking.EtpLevel.STRICT else ContentBlocking.EtpLevel.NONE)
+            setAntiTracking(if (s.trackers) ContentBlocking.AntiTracking.STRICT else ContentBlocking.AntiTracking.NONE)
+            setStrictSocialTrackingProtection(s.trackers)
+            setCookieBehavior(when {
+                s.thirdPartyCookies -> ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                s.trackers -> ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS
+                else -> ContentBlocking.CookieBehavior.ACCEPT_ALL
+            })
+            setCookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+            setQueryParameterStrippingEnabled(s.urlCleaning)
+            setQueryParameterStrippingPrivateBrowsingEnabled(s.urlCleaning)
+        }
+        r.setFingerprintingProtection(s.fingerprinting)
+        r.setFingerprintingProtectionPrivateBrowsing(true)
+        r.setGlobalPrivacyControl(s.gpc)
+        r.setAllowInsecureConnections(if (s.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
+        when (s.dnsMode) {
+            Settings.DNS_OFF -> r.setTrustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_OFF)
+            else -> {
+                r.setTrustedRecursiveResolverUri(s.dohServer)
+                r.setTrustedRecursiveResolverMode(
+                    if (s.dnsMode == Settings.DNS_AUTOMATIC) GeckoRuntimeSettings.TRR_MODE_FIRST else GeckoRuntimeSettings.TRR_MODE_ONLY,
+                )
+            }
+        }
+        r.setPreferredColorScheme(when (s.theme) {
+            Settings.THEME_DARK -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
+            Settings.THEME_LIGHT -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+            else -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
+        })
+    }
 
     /**
      * Bloqueador: o uBlock Origin, instalado do site de extensões da Mozilla na primeira vez

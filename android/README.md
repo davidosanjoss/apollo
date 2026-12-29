@@ -29,11 +29,11 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [ ] Preenchimento automático do Android (Bitwarden): ligado por padrão no GeckoView, falta testar num aparelho com o Bitwarden
 
 **Etapa 3: privacidade e configurações**
-- [ ] Proteção contra rastreamento estrita, cookies de terceiros isolados, limpeza de URL, GPC
-- [ ] Só HTTPS (com aviso para abrir mesmo assim)
-- [ ] DNS criptografado (Cloudflare, ou o endereço do seu Gateway)
-- [ ] Tela de configurações (privacidade, DNS, tema, apagar dados de um workspace)
-- [ ] Tema escuro (interface e páginas)
+- [x] Proteção contra rastreamento estrita, cookies de terceiros isolados, limpeza de URL, GPC, impressão digital
+- [x] Só HTTPS (com aviso para abrir mesmo assim; o site liberado fica nas configurações, no Anônimo só até fechar o app)
+- [x] DNS criptografado (Cloudflare, ou o endereço do seu Gateway)
+- [x] Tela de configurações (privacidade, DNS, tema, cache, permissões); apagar dados de um workspace fica em Workspaces… (toque e segure)
+- [x] Tema escuro (interface e páginas), páginas de erro em português, idioma das páginas = o do aparelho
 
 **Etapa 4: favoritos e histórico**
 - [ ] Favoritos com pastas, por workspace

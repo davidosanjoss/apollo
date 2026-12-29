@@ -21,6 +21,8 @@ class PermissionMemory(json: String? = null) {
         origin(url)?.let { map[key(context ?: "", it, permission)] = allow }
     }
 
+    fun clear() = map.clear()
+
     fun forgetContext(context: String) { map.keys.removeAll { it.startsWith("$context|") } }
 
     fun toJson(): String = JSONObject(map as Map<*, *>).toString()

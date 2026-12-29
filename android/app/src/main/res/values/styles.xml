@@ -5,4 +5,9 @@
         <item name="android:colorPrimary">#7c5cff</item>
         <item name="android:windowBackground">#ffffff</item>
     </style>
+    <style name="ApolloDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#9d85ff</item>
+        <item name="android:colorPrimary">#7c5cff</item>
+        <item name="android:windowBackground">#1c1b22</item>
+    </style>
 </resources>

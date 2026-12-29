@@ -35,10 +35,12 @@ import android.net.Uri
 import android.window.OnBackInvokedDispatcher
 import java.io.File
 import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 
 /**
@@ -71,12 +73,23 @@ class MainActivity : Activity() {
     private val canGoForward = mutableSetOf<String>()
     private val main = Handler(Looper.getMainLooper())
     private val saveSoon = Runnable { save() }
+    /** Senhas de uso único dos botões "Abrir mesmo assim" (só HTTPS) → endereço liberado. */
+    private val httpTokens = mutableMapOf<String, String>()
+
+    /** Tema da interface: escuro conforme a configuração (ou o sistema). Diálogos usam [ui]. */
+    var dark = false
+        private set
+    lateinit var ui: Context
+        private set
+    private lateinit var root: LinearLayout
+    private lateinit var menuButton: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         stateFile = AtomicFile(File(filesDir, "state.json"))
         model = BrowserModel.fromJson(load())
         buildUi()
+        paint()
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         }
@@ -135,7 +148,7 @@ class MainActivity : Activity() {
         GradientDrawable().apply { setColor(color); cornerRadius = radius.toFloat() }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -171,7 +184,7 @@ class MainActivity : Activity() {
             contentDescription = "Abas"
             setOnClickListener { showTabs() }
         }
-        val menuButton = TextView(this).apply {
+        menuButton = TextView(this).apply {
             text = "⋮"
             textSize = 22f
             gravity = Gravity.CENTER
@@ -216,7 +229,10 @@ class MainActivity : Activity() {
 
         wsButton.text = if (ws.temporary) "🕶" else ws.name.trim().take(1).uppercase()
         wsButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(ws.color)) }
-        toolbar.setBackgroundColor(if (ws.temporary) Color.parseColor("#e8e8ec") else Color.WHITE)
+        toolbar.setBackgroundColor(when {
+            ws.temporary -> if (dark) Color.parseColor("#3a3944") else Color.parseColor("#e8e8ec")
+            else -> if (dark) C_BG_DARK else Color.WHITE
+        })
         val n = model.tabsOf(ws.id).size
         tabsButton.text = if (n > 99) ":D" else n.toString()
         if (!address.hasFocus()) address.setText(shown(tab.url))
@@ -284,6 +300,26 @@ class MainActivity : Activity() {
                 if (isActive(tabId) && !address.hasFocus()) address.setText(shown(url))
                 saveLater()
             }
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+                ErrorPages.parseAllow(request.uri)?.let { (token, url) ->
+                    if (httpTokens.remove(token) == url) {
+                        allowHttp(tabId, url)
+                        main.post { session.loadUri(url) }
+                    }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                if (request.uri.startsWith("apollo:")) return GeckoResult.fromValue(AllowOrDeny.DENY)
+                app.prepareLoad(request.uri)
+                return null
+            }
+            override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+                val url = uri ?: return null
+                // No erro de "só HTTPS" o endereço já vem trocado para https://: libera o http://.
+                val httpsOnly = error.code == WebRequestError.ERROR_HTTPS_ONLY
+                val shown = if (httpsOnly) "http://" + url.removePrefix("https://").removePrefix("http://") else url
+                val token = if (httpsOnly) java.util.UUID.randomUUID().toString().also { httpTokens[it] = shown } else null
+                return GeckoResult.fromValue(ErrorPages.dataUri(ErrorPages.html(error.code, shown, token, dark)))
+            }
             override fun onCanGoBack(session: GeckoSession, can: Boolean) { if (can) canGoBack += tabId else canGoBack -= tabId }
             override fun onCanGoForward(session: GeckoSession, can: Boolean) { if (can) canGoForward += tabId else canGoForward -= tabId }
             // Link para nova aba (target=_blank, window.open): aba nova no mesmo workspace.
@@ -318,6 +354,58 @@ class MainActivity : Activity() {
     }
 
     private fun isActive(tabId: String) = model.activeTab().id == tabId
+
+    /** Libera HTTP para o site: no Anônimo só até fechar o app; nos outros, fica nas configurações. */
+    private fun allowHttp(tabId: String, url: String) {
+        val host = Settings.host(url) ?: return
+        val temporary = model.tab(tabId)?.let { model.workspace(it.workspaceId)?.temporary } ?: true
+        if (temporary) app.tempHttpExceptions += host
+        else app.updateSettings(app.settings.copy(httpExceptions = app.settings.httpExceptions + host))
+    }
+
+    private fun systemDark() =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** Aplica claro/escuro na barra, nos campos e nas barras do sistema. */
+    private fun paint() {
+        dark = when (app.settings.theme) {
+            Settings.THEME_DARK -> true
+            Settings.THEME_LIGHT -> false
+            else -> systemDark()
+        }
+        ui = android.view.ContextThemeWrapper(this, if (dark) R.style.ApolloDark else R.style.Apollo)
+        val bg = if (dark) C_BG_DARK else Color.WHITE
+        val ink = if (dark) Color.parseColor("#e8e8ec") else Color.parseColor("#333333")
+        val field = if (dark) Color.parseColor("#2b2a33") else Color.parseColor("#f1f1f4")
+        window.decorView.setBackgroundColor(bg)
+        root.setBackgroundColor(bg)
+        address.background = pill(this, field, dp(18))
+        address.setTextColor(if (dark) Color.WHITE else Color.BLACK)
+        address.setHintTextColor(if (dark) Color.parseColor("#8f8f9d") else Color.parseColor("#80808a"))
+        tabsButton.setTextColor(ink)
+        tabsButton.background = GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(5).toFloat() }
+        menuButton.setTextColor(ink)
+        findBar.setBackgroundColor(field)
+        findInput.setTextColor(if (dark) Color.WHITE else Color.BLACK)
+        findCount.setTextColor(ink)
+        for (i in 0 until findBar.childCount) (findBar.getChildAt(i) as? TextView)?.takeIf { it !is EditText }?.setTextColor(ink)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        }
+        gecko.coverUntilFirstPaint(bg)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        paint(); show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Volta das configurações: o tema pode ter mudado.
+        if (::root.isInitialized) { paint(); show() }
+    }
 
     /** Mais de [MAX_OPEN] sessões abertas: fecha as menos usadas (reabrem pelo endereço). */
     private fun hibernateExtra(keep: String) {
@@ -384,7 +472,7 @@ class MainActivity : Activity() {
 
     private fun showMenu(anchor: View) {
         val tab = model.activeTab()
-        val pop = PopupMenu(this, anchor)
+        val pop = PopupMenu(ui, anchor)
         val m = pop.menu
         m.add(0, 1, 0, "Voltar").isEnabled = tab.id in canGoBack
         m.add(0, 2, 1, "Avançar").isEnabled = tab.id in canGoForward
@@ -397,6 +485,7 @@ class MainActivity : Activity() {
         m.add(0, 9, 8, "Compartilhar")
         m.add(0, 10, 9, "Versão para computador").apply { isCheckable = true; isChecked = tab.id in desktopTabs }
         m.add(0, 11, 10, "Downloads")
+        m.add(0, 12, 11, "Configurações")
         pop.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> sessionFor(tab).goBack()
@@ -410,6 +499,7 @@ class MainActivity : Activity() {
                 9 -> share(tab.url, tab.title)
                 10 -> toggleDesktop(tab)
                 11 -> showDownloads()
+                12 -> startActivity(Intent(this, SettingsActivity::class.java))
             }
             true
         }
@@ -423,8 +513,8 @@ class MainActivity : Activity() {
             val title = t.title.ifBlank { if (t.url == BrowserModel.HOME) "Nova aba" else t.url }
             (if (t.id == model.activeTab().id) "● " else "") + TextUtils.ellipsize(title, android.text.TextPaint(), 2000f, TextUtils.TruncateAt.END)
         }
-        val list = ListView(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, labels) }
-        val dialog = AlertDialog.Builder(this)
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
+        val dialog = AlertDialog.Builder(ui)
             .setTitle("Abas — ${ws.name}")
             .setMessage("Toque para abrir; toque e segure para fechar.")
             .setView(list)
@@ -439,8 +529,8 @@ class MainActivity : Activity() {
     private fun showWorkspaces() {
         val all = model.workspaces()
         val labels = all.map { w -> (if (w.id == model.activeWorkspaceId) "● " else "") + w.name + (if (w.temporary) " (nada fica salvo)" else "") }
-        val list = ListView(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, labels) }
-        val dialog = AlertDialog.Builder(this)
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
+        val dialog = AlertDialog.Builder(ui)
             .setTitle("Workspaces")
             .setMessage("Cada workspace tem seus logins e abas. Toque e segure para renomear ou excluir.")
             .setView(list)
@@ -456,12 +546,14 @@ class MainActivity : Activity() {
     private fun editWorkspace(ws: Workspace) {
         val options = buildList {
             if (!ws.temporary) add("Renomear")
+            if (!ws.temporary) add("Apagar cookies e dados dos sites")
             if (model.workspaces().size > 1) add(if (ws.temporary) "Fechar as abas anônimas" else "Excluir (apaga abas e logins)")
         }
         if (options.isEmpty()) return
-        AlertDialog.Builder(this).setTitle(ws.name).setItems(options.toTypedArray()) { _, i ->
+        AlertDialog.Builder(ui).setTitle(ws.name).setItems(options.toTypedArray()) { _, i ->
             when (options[i]) {
                 "Renomear" -> askName("Renomear", ws.name) { model.renameWorkspace(ws.id, it); show() }
+                "Apagar cookies e dados dos sites" -> confirmClear(ws)
                 else -> confirmDelete(ws)
             }
         }.show()
@@ -474,7 +566,7 @@ class MainActivity : Activity() {
             show()
         }
         if (ws.temporary) { run(); return }
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(ui)
             .setTitle("Excluir “${ws.name}”?")
             .setMessage("As abas e os logins deste workspace serão apagados deste celular.")
             .setPositiveButton("Excluir") { _, _ -> run() }
@@ -482,10 +574,25 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun confirmClear(ws: Workspace) {
+        AlertDialog.Builder(ui)
+            .setTitle("Apagar dados de “${ws.name}”?")
+            .setMessage("Sai de todas as contas deste workspace e apaga cookies, armazenamento dos sites e permissões lembradas. As abas continuam.")
+            .setPositiveButton("Apagar") { _, _ ->
+                runtime.storageController.clearDataForSessionContext(ws.contextId)
+                app.permissionMemory.forgetContext(ws.contextId)
+                app.savePermissions()
+                model.tabsOf(ws.id).forEach { t -> sessions[t.id]?.reload() }
+                Toast.makeText(this, "Dados apagados", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun askName(title: String, initial: String, done: (String) -> Unit) {
         val input = EditText(this).apply { setText(initial); isSingleLine = true; setSelectAllOnFocus(true) }
         val box = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2)) }
-        AlertDialog.Builder(this).setTitle(title).setView(box)
+        AlertDialog.Builder(ui).setTitle(title).setView(box)
             .setPositiveButton("Salvar") { _, _ -> input.text.toString().takeIf { it.isNotBlank() }?.let(done) }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -531,7 +638,7 @@ class MainActivity : Activity() {
             if (src.startsWith("http")) actions += "Copiar endereço da imagem" to { copy(src) }
         }
         val title = link ?: e.title ?: src
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(ui)
             .setTitle(TextUtils.ellipsize(title, android.text.TextPaint().apply { textSize = 40f }, 900f, TextUtils.TruncateAt.MIDDLE))
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
@@ -560,7 +667,7 @@ class MainActivity : Activity() {
         val items = app.downloads.list()
         if (items.isEmpty()) { Toast.makeText(this, "Nenhum download ainda", Toast.LENGTH_SHORT).show(); return }
         val fmt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(ui)
             .setTitle("Downloads")
             .setItems(items.map { "${it.name}\n${fmt.format(java.util.Date(it.at))}" }.toTypedArray()) { _, i ->
                 try { startActivity(app.downloads.openIntent(items[i])) } catch (e: Exception) {
@@ -653,5 +760,6 @@ class MainActivity : Activity() {
     companion object {
         /** Abas com a página carregada ao mesmo tempo (as outras reabrem pelo endereço). */
         const val MAX_OPEN = 6
+        private val C_BG_DARK = Color.parseColor("#1c1b22")
     }
 }
