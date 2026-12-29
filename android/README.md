@@ -70,6 +70,8 @@ cd android
 
 Instalar no celular (com depuração USB ligada): `adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`.
 
+Versões: o app sai junto com o computador, na mesma release do GitHub (`apollo-<versão>-android-arm64.apk`), e se atualiza sozinho por ela. Ver [App Android em docs/RELEASING.md](../docs/RELEASING.md#app-android).
+
 ## Organização
 
 - `BrowserModel.kt`: workspaces e abas, sem Android (testado na JVM).

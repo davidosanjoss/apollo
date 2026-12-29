@@ -2,4 +2,6 @@
 <!-- Android 8 e 9: downloads na pasta do app, abertos por outros apps via FileProvider. -->
 <paths>
     <external-files-path name="downloads" path="Download/" />
+    <!-- Atualização do app baixada das Releases, entregue ao instalador do Android. -->
+    <cache-path name="update" path="update/" />
 </paths>

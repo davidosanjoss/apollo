@@ -2,6 +2,11 @@ plugins {
     id("com.android.application")
 }
 
+// A versão do app é a do computador (package.json): o lançamento gera os dois da mesma tag.
+// versionCode = MAJOR*10000 + MINOR*100 + PATCH (1.4.0 → 10400), sempre crescente.
+val appVersion = (groovy.json.JsonSlurper().parse(rootProject.file("../package.json")) as Map<*, *>)["version"] as String
+val appVersionCode = appVersion.split('.').map { it.takeWhile(Char::isDigit).toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+
 android {
     namespace = "io.github.davidosanjoss.apollo"
     // O GeckoView 162 pede a API 37.2.
@@ -13,13 +18,25 @@ android {
         applicationId = "io.github.davidosanjoss.apollo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
     }
 
+    // Chave do app (só no lançamento, pelos secrets do GitHub; ver docs/RELEASING.md). Sem ela, o
+    // APK de lançamento sai sem assinatura e o de depuração usa a chave de depuração da máquina.
+    val keystore = System.getenv("APOLLO_KEYSTORE")?.takeIf { it.isNotEmpty() }
+    signingConfigs {
+        if (keystore != null) create("apollo") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("APOLLO_KEYSTORE_PASSWORD")
+            keyAlias = "apollo"
+            keyPassword = System.getenv("APOLLO_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystore != null) signingConfig = signingConfigs.getByName("apollo")
         }
     }
     compileOptions {

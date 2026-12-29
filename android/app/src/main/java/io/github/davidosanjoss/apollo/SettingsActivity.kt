@@ -158,7 +158,11 @@ class SettingsActivity : Activity() {
             }
         }
         note("Para sair das contas de um workspace: Workspaces… → toque e segure → Apagar cookies e dados.")
-        note("Apollo ${packageManager.getPackageInfo(packageName, 0).versionName} · GeckoView ${org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION}")
+        section("Sobre")
+        note("Apollo ${app.updates.current} · GeckoView ${org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION}")
+        action("Verificar atualizações", if (app.updates.enabled) "Também verifica sozinho a cada 6 horas, ao abrir o app." else "Versão de teste: as atualizações vêm do computador.") {
+            app.updates.check(this, manual = true)
+        }
     }
 
     // ------------------------------------------------------------ Bitwarden

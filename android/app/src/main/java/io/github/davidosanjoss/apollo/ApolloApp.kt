@@ -29,6 +29,7 @@ class ApolloApp : Application() {
     }
     val notifier: Notifier by lazy { Notifier(this) }
     val downloads: Downloads by lazy { Downloads(this) }
+    val updates: AppUpdate by lazy { AppUpdate(this) }
     private val prefs by lazy { getSharedPreferences("apollo", MODE_PRIVATE) }
     val permissionMemory: PermissionMemory by lazy { PermissionMemory(prefs.getString("permissions", null)) }
     fun savePermissions() { prefs.edit().putString("permissions", permissionMemory.toJson()).apply() }

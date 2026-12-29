@@ -8,6 +8,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Ícone novo: um sol nascendo sobre o horizonte, em fundo creme, que continua legível nos tamanhos pequenos (barra de tarefas, abas). O app Android usa o mesmo desenho como ícone adaptativo, com versão monocromática para os ícones temáticos.
 
 ### Adicionado
+- App Android nas versões: cada versão do Apollo traz também o APK do celular (`apollo-<versão>-android-arm64.apk`), com a mesma versão do computador. O app avisa quando há versão nova (ao abrir, no máximo a cada 6 h, ou em Configurações → Sobre → Verificar atualizações), mostra as novidades e baixa e instala com sua confirmação; o arquivo é conferido pelo hash publicado no GitHub antes de instalar.
 - Abas de outros aparelhos: com a sincronização ligada, o Histórico (Ctrl+H) mostra no topo as abas abertas nos outros computadores e no celular (app Android), com a hora da última sincronização de cada um. Clique abre numa aba nova. As abas deste computador vão junto em cada sincronização (as do espaço Anônimo, nunca). Computadores com versão anterior continuam sincronizando normalmente, só não mostram a lista.
 
 ## [1.3.0] - 2026-12-28

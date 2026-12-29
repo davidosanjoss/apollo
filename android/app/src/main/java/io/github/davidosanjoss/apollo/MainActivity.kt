@@ -654,6 +654,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(syncTick)
         main.postDelayed(syncTick, 3_000)
         if (::vaultUi.isInitialized) vaultUi.resume()
+        app.updates.maybeCheck(this)
     }
 
     /** Qualquer toque adia o bloqueio automático do Bitwarden. */
