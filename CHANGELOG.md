@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+### Mudado
+- Ícone novo: um sol nascendo sobre o horizonte, em fundo creme, que continua legível nos tamanhos pequenos (barra de tarefas, abas). O app Android usa o mesmo desenho como ícone adaptativo, com versão monocromática para os ícones temáticos.
+
 ### Adicionado
 - Abas de outros aparelhos: com a sincronização ligada, o Histórico (Ctrl+H) mostra no topo as abas abertas nos outros computadores e no celular (app Android), com a hora da última sincronização de cada um. Clique abre numa aba nova. As abas deste computador vão junto em cada sincronização (as do espaço Anônimo, nunca). Computadores com versão anterior continuam sincronizando normalmente, só não mostram a lista.
 

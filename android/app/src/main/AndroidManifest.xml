@@ -17,7 +17,7 @@
         android:name=".ApolloApp"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="Apollo"
         android:supportsRtl="true"
         android:theme="@style/Apollo">
