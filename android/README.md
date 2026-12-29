@@ -52,7 +52,8 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Traduzir página (tradução local do Firefox: o texto não sai do celular; o modelo do idioma é baixado na primeira vez)
 - [x] Ler depois, por workspace
 - [x] Notas por site, por workspace (aviso ao entrar num site com nota)
-- [ ] Visual do computador (lista de abas em grade, ícones)
+- [x] Visual do computador: cores e ícones do Apollo, barra de baixo (voltar, avançar, recarregar, abas) que some ao rolar, abas em grade com miniaturas, menu e folhas de proteção e permissões por site, workspaces na gaveta da esquerda
+- [ ] Bitwarden como no computador (chave de API + senha mestra; preencher, salvar, gerar senha, código de verificação)
 
 ## Compilar
 

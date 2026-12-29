@@ -21,6 +21,11 @@ class PermissionMemory(json: String? = null) {
         origin(url)?.let { map[key(context ?: "", it, permission)] = allow }
     }
 
+    /** Volta a perguntar. */
+    fun forget(context: String?, url: String?, permission: Int) {
+        origin(url)?.let { map.remove(key(context ?: "", it, permission)) }
+    }
+
     fun clear() = map.clear()
 
     fun forgetContext(context: String) { map.keys.removeAll { it.startsWith("$context|") } }

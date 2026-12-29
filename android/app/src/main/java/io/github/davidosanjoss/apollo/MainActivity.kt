@@ -24,6 +24,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupMenu
@@ -72,6 +73,27 @@ class MainActivity : Activity() {
     private lateinit var tabsButton: TextView
     private lateinit var progress: ProgressBar
     private lateinit var toolbar: LinearLayout
+    private lateinit var addressBox: LinearLayout
+    private lateinit var pageButtons: List<View>
+    private lateinit var shieldButton: ImageView
+    private lateinit var translateButton: ImageView
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var backButton: ImageView
+    private lateinit var forwardButton: ImageView
+    private lateinit var pal: Palette
+    private lateinit var u: Ui
+    /** Barra de baixo: some ao rolar a página para baixo, volta ao subir ou ao parar. */
+    private var barHidden = false
+    private var lastScrollY = 0
+    private val showBarSoon = Runnable { showBar(true) }
+    /** O que a proteção bloqueou em cada aba (zera a cada página). */
+    private val blocked = mutableMapOf<String, Blocked>()
+    /** Permissão de rastreio da página (exceção da proteção por site). */
+    private val trackingPerm = mutableMapOf<String, GeckoSession.PermissionDelegate.ContentPermission>()
+    /** Miniatura de cada aba (só na memória), para a grade de abas. */
+    private val thumbs = mutableMapOf<String, android.graphics.Bitmap>()
+
+    private class Blocked { var trackers = 0; var cookies = 0; val hosts = LinkedHashSet<String>() }
 
     /** Sessões abertas, da menos para a mais usada: além do limite, as antigas hibernam. */
     private val sessions = LinkedHashMap<String, GeckoSession>(16, 0.75f, true)
@@ -99,7 +121,7 @@ class MainActivity : Activity() {
     lateinit var ui: Context
         private set
     private lateinit var root: LinearLayout
-    private lateinit var menuButton: TextView
+    private lateinit var menuButton: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -194,17 +216,18 @@ class MainActivity : Activity() {
         GradientDrawable().apply { setColor(color); cornerRadius = radius.toFloat() }
 
     private fun buildUi() {
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        pal = Palette(false); u = Ui(this, pal)
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(4), dp(6))
+            setPadding(dp(6), dp(6), dp(2), dp(8))
         }
         wsButton = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            textSize = 15f
+            textSize = 14f
             contentDescription = "Workspaces"
             setOnClickListener { showWorkspaces() }
         }
@@ -215,8 +238,8 @@ class MainActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_VARIATION_URI
             setSelectAllOnFocus(true)
-            background = pill(context, Color.parseColor("#f1f1f4"), dp(18))
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = null
+            setPadding(dp(4), 0, dp(4), 0)
             setOnEditorActionListener { _, action, ev ->
                 if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { go(text.toString()); true } else false
             }
@@ -225,29 +248,33 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) { if (!settingText && hasFocus()) typed(s.toString()) }
             })
-            setOnFocusChangeListener { _, focused -> if (!focused) hideSuggestions() }
+            setOnFocusChangeListener { _, focused ->
+                if (!focused) hideSuggestions()
+                // Digitando: o campo fica todo para o texto.
+                pageButtons.forEach { it.visibility = if (focused) View.GONE else View.VISIBLE }
+                if (!focused) refreshPageButtons()
+            }
         }
-        tabsButton = TextView(this).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            setTextColor(Color.parseColor("#333333"))
-            background = GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#333333")); cornerRadius = dp(5).toFloat() }
-            contentDescription = "Abas"
-            setOnClickListener { showTabs() }
+        shieldButton = u.iconButton(R.drawable.ic_shield, "Proteção") { showProtection() }
+        val permsButton = u.iconButton(R.drawable.ic_sliders, "Permissões do site") { showSitePermissions() }
+        translateButton = u.iconButton(R.drawable.ic_translate, "Traduzir página") { translate(model.activeTab()) }
+        pageButtons = listOf(shieldButton, permsButton, translateButton)
+        addressBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(shieldButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(address, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(permsButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(translateButton, LinearLayout.LayoutParams(dp(34), dp(34)))
         }
-        menuButton = TextView(this).apply {
-            text = "⋮"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#333333"))
-            contentDescription = "Menu"
-            setOnClickListener { showMenu(it) }
-        }
-        toolbar.addView(wsButton, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
-        toolbar.addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        toolbar.addView(tabsButton, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(10) })
-        toolbar.addView(menuButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        menuButton = u.iconButton(R.drawable.ic_more, "Menu") { showMenu(it) }
+        toolbar.addView(FrameLayout(this).apply {
+            addView(wsButton, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            setOnClickListener { showWorkspaces() }
+            contentDescription = "Workspaces"
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        toolbar.addView(addressBox, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+        toolbar.addView(menuButton, LinearLayout.LayoutParams(dp(40), dp(44)))
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
         findBar = buildFindBar()
@@ -262,10 +289,35 @@ class MainActivity : Activity() {
             divider = null
             setOnItemClickListener { _, _, i, _ -> pick(suggestions[i]) }
         }
+        backButton = u.iconButton(R.drawable.ic_back, "Voltar") { sessionFor(model.activeTab()).goBack() }
+        forwardButton = u.iconButton(R.drawable.ic_forward, "Avançar") { sessionFor(model.activeTab()).goForward() }
+        val reload = u.iconButton(R.drawable.ic_reload, "Recarregar") { sessionFor(model.activeTab()).reload() }
+        tabsButton = TextView(this).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 12f
+            contentDescription = "Abas"
+        }
+        val tabsHit = FrameLayout(this).apply {
+            addView(tabsButton, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            isClickable = true
+            setOnClickListener { showTabs() }
+            setOnLongClickListener { if (model.activeWorkspace().temporary) newIncognito() else newTab(); true }
+        }
+        bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(6))
+            for (v in listOf(backButton, forwardButton, reload, tabsHit)) addView(v, LinearLayout.LayoutParams(0, dp(48), 1f))
+            isClickable = true // toque na barra não passa para a página
+        }
         val content = android.widget.FrameLayout(this).apply {
             addView(gecko, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(bottomBar, android.widget.FrameLayout.LayoutParams(-1, dp(BAR_DP), Gravity.BOTTOM))
             addView(suggestList, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
+        // A página sabe da barra: elementos fixos embaixo ficam acima dela.
+        gecko.setDynamicToolbarMaxHeight(dp(BAR_DP))
+        bottomBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clipPage() }
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // Android 15+: o app desenha por baixo das barras do sistema; o conteúdo fica entre elas.
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -276,7 +328,33 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    /** Mostra a aba ativa do workspace ativo e atualiza a barra. */
+    // ------------------------------------------------------------ barra de baixo
+
+    private fun clipPage() {
+        val visible = (bottomBar.height - bottomBar.translationY).toInt().coerceAtLeast(0)
+        gecko.setVerticalClipping(if (bottomBar.visibility == View.VISIBLE) -visible else 0)
+    }
+
+    private fun showBar(show: Boolean) {
+        if (show == !barHidden && bottomBar.animation == null) return
+        barHidden = !show
+        bottomBar.animate().translationY(if (show) 0f else bottomBar.height.toFloat())
+            .setDuration(if (reduceMotion()) 0 else 200)
+            .setUpdateListener { clipPage() }
+            .start()
+    }
+
+    private fun reduceMotion() = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+    /** Rolou a página da aba ativa: descendo esconde a barra; subindo ou parando, ela volta. */
+    private fun scrolled(y: Int) {
+        val dy = y - lastScrollY
+        lastScrollY = y
+        if (dy > dp(4) && y > dp(40)) showBar(false) else if (dy < -dp(4)) showBar(true)
+        main.removeCallbacks(showBarSoon)
+        main.postDelayed(showBarSoon, 900)
+    }
+
     private fun show() {
         val tab = model.activeTab()
         val ws = model.activeWorkspace()
@@ -289,20 +367,38 @@ class MainActivity : Activity() {
         session.setActive(true)
         hibernateExtra(keep = tab.id)
 
-        wsButton.text = if (ws.temporary) "🕶" else ws.name.trim().take(1).uppercase()
-        wsButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(ws.color)) }
-        toolbar.setBackgroundColor(when {
-            ws.temporary -> if (dark) Color.parseColor("#3a3944") else Color.parseColor("#e8e8ec")
-            else -> if (dark) C_BG_DARK else Color.WHITE
-        })
+        wsButton.text = ws.name.trim().take(1).uppercase()
+        wsButton.background = u.round(Color.parseColor(ws.color), 9).apply { if (ws.temporary) setStroke(dp(1), pal.muted, u.dpf(3f), u.dpf(2f)) }
+        toolbar.setBackgroundColor(if (ws.temporary) pal.sel else pal.panel)
         val n = model.tabsOf(ws.id).size
         tabsButton.text = if (n > 99) ":D" else n.toString()
+        refreshPageButtons()
+        if (lastShownTab != tab.id) { lastShownTab = tab.id; lastScrollY = 0; showBar(true) }
         if (!address.hasFocus()) address.setText(shown(tab.url))
         if (tab.url == BrowserModel.HOME) focusAddress()
         saveLater()
     }
 
     private fun shown(url: String) = if (url == BrowserModel.HOME) "" else url
+
+    private var lastShownTab: String? = null
+
+    /** Voltar/avançar acesos ou não; escudo verde (ligado) ou vermelho (exceção); traduzir só na web. */
+    private fun refreshPageButtons() {
+        if (!::backButton.isInitialized) return
+        val tab = model.activeTab()
+        val web = tab.url.startsWith("http")
+        backButton.alpha = if (tab.id in canGoBack) 1f else 0.35f
+        forwardButton.alpha = if (tab.id in canGoForward) 1f else 0.35f
+        forwardButton.isEnabled = tab.id in canGoForward
+        if (address.hasFocus()) return
+        shieldButton.visibility = if (web) View.VISIBLE else View.GONE
+        pageButtons.drop(1).forEach { it.visibility = if (web) View.VISIBLE else View.GONE }
+        val off = !app.settings.trackers || trackingPerm[tab.id]?.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+        shieldButton.imageTintList = android.content.res.ColorStateList.valueOf(if (off) pal.danger else pal.ok)
+        val translated = translations[tab.id]?.requestedTranslationPair != null
+        translateButton.imageTintList = android.content.res.ColorStateList.valueOf(if (translated) pal.accent else pal.icon)
+    }
 
     private fun focusAddress() {
         address.requestFocus()
@@ -364,7 +460,10 @@ class MainActivity : Activity() {
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null) return
+                perms.firstOrNull { it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
+                    ?.let { trackingPerm[tabId] = it } ?: trackingPerm.remove(tabId)
                 model.updateTab(tabId, url = url)
+                if (isActive(tabId)) refreshPageButtons()
                 if (isActive(tabId) && !address.hasFocus()) address.setText(shown(url))
                 if (keepsHistory(tabId)) { app.history.record(model.tab(tabId)!!.workspaceId, url, ""); app.saveHistorySoon() }
                 noteHint(tabId, url)
@@ -390,8 +489,8 @@ class MainActivity : Activity() {
                 val token = if (httpsOnly) java.util.UUID.randomUUID().toString().also { httpTokens[it] = shown } else null
                 return GeckoResult.fromValue(ErrorPages.dataUri(ErrorPages.html(error.code, shown, token, dark)))
             }
-            override fun onCanGoBack(session: GeckoSession, can: Boolean) { if (can) canGoBack += tabId else canGoBack -= tabId }
-            override fun onCanGoForward(session: GeckoSession, can: Boolean) { if (can) canGoForward += tabId else canGoForward -= tabId }
+            override fun onCanGoBack(session: GeckoSession, can: Boolean) { if (can) canGoBack += tabId else canGoBack -= tabId; if (isActive(tabId)) refreshPageButtons() }
+            override fun onCanGoForward(session: GeckoSession, can: Boolean) { if (can) canGoForward += tabId else canGoForward -= tabId; if (isActive(tabId)) refreshPageButtons() }
             // Link para nova aba (target=_blank, window.open): aba nova no mesmo workspace.
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
                 val from = model.tab(tabId) ?: return null
@@ -423,6 +522,7 @@ class MainActivity : Activity() {
                 if (state == null) return
                 val before = translations[tabId]
                 translations[tabId] = state
+                if (isActive(tabId)) refreshPageButtons()
                 if (state.error != null && state.error != before?.error && isActive(tabId)) {
                     Toast.makeText(this@MainActivity, "Não deu para traduzir: ${state.error}", Toast.LENGTH_LONG).show()
                 }
@@ -434,7 +534,21 @@ class MainActivity : Activity() {
                 progress.progress = p
                 progress.visibility = if (p in 1..99) View.VISIBLE else View.GONE
             }
+            override fun onPageStart(session: GeckoSession, url: String) {
+                blocked.remove(tabId)
+                if (isActive(tabId)) { lastScrollY = 0; showBar(true) }
+            }
             override fun onPageStop(session: GeckoSession, success: Boolean) { if (isActive(tabId)) progress.visibility = View.GONE }
+        }
+        s.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) { if (isActive(tabId)) scrolled(scrollY) }
+        }
+        s.contentBlockingDelegate = object : org.mozilla.geckoview.ContentBlocking.Delegate {
+            override fun onContentBlocked(session: GeckoSession, event: org.mozilla.geckoview.ContentBlocking.BlockEvent) {
+                val b = blocked.getOrPut(tabId) { Blocked() }
+                if (event.cookieBehaviorCategory != 0 && event.antiTrackingCategory == 0) b.cookies++ else b.trackers++
+                Settings.host(event.uri)?.let { b.hosts += it }
+            }
         }
     }
 
@@ -459,26 +573,34 @@ class MainActivity : Activity() {
             else -> systemDark()
         }
         ui = android.view.ContextThemeWrapper(this, if (dark) R.style.ApolloDark else R.style.Apollo)
-        val bg = if (dark) C_BG_DARK else Color.WHITE
-        val ink = if (dark) Color.parseColor("#e8e8ec") else Color.parseColor("#333333")
-        val field = if (dark) Color.parseColor("#2b2a33") else Color.parseColor("#f1f1f4")
-        window.decorView.setBackgroundColor(bg)
-        root.setBackgroundColor(bg)
-        address.background = pill(this, field, dp(18))
-        address.setTextColor(if (dark) Color.WHITE else Color.BLACK)
-        address.setHintTextColor(if (dark) Color.parseColor("#8f8f9d") else Color.parseColor("#80808a"))
-        tabsButton.setTextColor(ink)
-        tabsButton.background = GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(5).toFloat() }
-        menuButton.setTextColor(ink)
-        findBar.setBackgroundColor(field)
-        findInput.setTextColor(if (dark) Color.WHITE else Color.BLACK)
-        findCount.setTextColor(ink)
-        for (i in 0 until findBar.childCount) (findBar.getChildAt(i) as? TextView)?.takeIf { it !is EditText }?.setTextColor(ink)
+        pal = Palette(dark); u = Ui(this, pal)
+        val tint = android.content.res.ColorStateList.valueOf(pal.icon)
+        window.decorView.setBackgroundColor(pal.panel)
+        root.setBackgroundColor(pal.panel)
+        toolbar.setBackgroundColor(pal.panel)
+        addressBox.background = u.round(pal.panel2, 12)
+        address.setTextColor(pal.text)
+        address.setHintTextColor(pal.muted)
+        for (b in listOf(backButton, forwardButton, menuButton, translateButton) + pageButtons) if (b is ImageView) b.imageTintList = tint
+        (bottomBar.getChildAt(2) as ImageView).imageTintList = tint
+        tabsButton.setTextColor(pal.text)
+        tabsButton.background = GradientDrawable().apply { setStroke(dp(2), pal.icon); cornerRadius = dp(7).toFloat() }
+        (tabsButton.parent as View).background = u.ripple(null, 12)
+        bottomBar.background = android.graphics.drawable.LayerDrawable(arrayOf(
+            android.graphics.drawable.ColorDrawable(pal.panel),
+            GradientDrawable().apply { setColor(pal.line) },
+        )).apply { setLayerHeight(1, dp(1)); setLayerGravity(1, Gravity.TOP) }
+        progress.progressTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+        findBar.setBackgroundColor(pal.panel2)
+        findInput.setTextColor(pal.text)
+        findCount.setTextColor(pal.icon)
+        for (i in 0 until findBar.childCount) (findBar.getChildAt(i) as? TextView)?.takeIf { it !is EditText }?.setTextColor(pal.icon)
         if (Build.VERSION.SDK_INT >= 30) {
             val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         }
-        gecko.coverUntilFirstPaint(bg)
+        gecko.coverUntilFirstPaint(pal.page)
+        refreshPageButtons()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -505,6 +627,8 @@ class MainActivity : Activity() {
 
     private fun fullScreen(on: Boolean) {
         toolbar.visibility = if (on) View.GONE else View.VISIBLE
+        bottomBar.visibility = if (on) View.GONE else View.VISIBLE
+        clipPage()
         window.insetsController?.let {
             if (on) {
                 it.hide(WindowInsets.Type.systemBars())
@@ -557,110 +681,253 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun showMenu(anchor: View) {
+    private fun showMenu(@Suppress("UNUSED_PARAMETER") anchor: View) {
         val tab = model.activeTab()
-        val pop = PopupMenu(ui, anchor)
-        val m = pop.menu
-        val starred = !model.activeWorkspace().temporary && tab.url.startsWith("http") && app.bookmarks.find(tab.workspaceId, tab.url) != null
-        var order = 0
-        fun item(id: Int, label: String) = m.add(0, id, order++, label)
-        item(1, "Voltar").isEnabled = tab.id in canGoBack
-        item(2, "Avançar").isEnabled = tab.id in canGoForward
-        item(3, "Recarregar")
-        item(4, "Nova aba")
-        item(5, "Nova aba anônima")
-        item(6, "Fechar esta aba")
-        if (!model.activeWorkspace().temporary && tab.url.startsWith("http")) item(13, if (starred) "Editar favorito ★" else "Adicionar aos favoritos ☆")
-        item(14, "Favoritos")
-        item(15, "Histórico")
-        if (app.sync.provider != null) item(20, "Abas de outros aparelhos")
+        val ws = model.activeWorkspace()
         val web = tab.url.startsWith("http")
-        val keeps = !model.activeWorkspace().temporary
-        if (web && keeps) item(16, "Ler depois")
-        if (keeps) app.reading.unread(tab.workspaceId).let { n -> item(17, if (n > 0) "Lista Ler depois ($n)" else "Lista Ler depois") }
-        if (web && keeps) item(18, if (app.notes.get(tab.workspaceId, Sites.siteOf(tab.url)) != null) "Nota deste site 📝" else "Nota deste site")
-        if (web) item(19, if (translations[tab.id]?.requestedTranslationPair != null) "Mostrar original" else "Traduzir página")
-        item(7, "Workspaces…")
-        item(8, "Localizar na página")
-        item(9, "Compartilhar")
-        item(10, "Versão para computador").apply { isCheckable = true; isChecked = tab.id in desktopTabs }
-        item(11, "Downloads")
-        item(12, "Configurações")
-        pop.setOnMenuItemClickListener {
-            when (it.itemId) {
-                1 -> sessionFor(tab).goBack()
-                2 -> sessionFor(tab).goForward()
-                3 -> sessionFor(tab).reload()
-                4 -> newTab()
-                5 -> newIncognito()
-                6 -> closeTab(tab.id)
-                7 -> showWorkspaces()
-                8 -> showFind()
-                9 -> share(tab.url, tab.title)
-                10 -> toggleDesktop(tab)
-                11 -> showDownloads()
-                12 -> startActivity(Intent(this, SettingsActivity::class.java))
-                13 -> starPage(tab)
-                14 -> showBookmarks(null)
-                15 -> showHistory("")
-                16 -> readLater(tab)
-                17 -> showReading()
-                18 -> editNote(tab.workspaceId, Sites.siteOf(tab.url) ?: return@setOnMenuItemClickListener true)
-                19 -> translate(tab)
-                20 -> showDevices()
-            }
-            true
+        val keeps = !ws.temporary
+        val sheet = Ui.Sheet(this, u)
+        fun act(f: () -> Unit): () -> Unit = { sheet.dismiss(); f() }
+        val b = sheet.body
+        // Página atual
+        b.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), dp(10))
+            addView(u.mark(siteLetter(tab.url), siteColor(tab.url), 24, 6, 11f))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+                addView(u.text(tab.title.ifBlank { if (tab.url == BrowserModel.HOME) "Nova aba" else tab.url }, 14f, pal.text, bold = true, lines = 1))
+                if (web) addView(u.text(Settings.host(tab.url) ?: tab.url, 12f, pal.muted, lines = 1))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        // Voltar, avançar, recarregar, favoritar, compartilhar
+        val starred = keeps && web && app.bookmarks.find(tab.workspaceId, tab.url) != null
+        b.addView(LinearLayout(this).apply {
+            background = u.round(pal.panel2, 14); setPadding(dp(4), dp(4), dp(4), dp(4))
+            fun add(res: Int, desc: String, enabled: Boolean, tint: Int = pal.icon, f: () -> Unit) =
+                addView(u.iconButton(res, desc, tint) { if (enabled) act(f)() }.apply { alpha = if (enabled) 1f else 0.35f }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            add(R.drawable.ic_back, "Voltar", tab.id in canGoBack) { sessionFor(tab).goBack() }
+            add(R.drawable.ic_forward, "Avançar", tab.id in canGoForward) { sessionFor(tab).goForward() }
+            add(R.drawable.ic_reload, "Recarregar", true) { sessionFor(tab).reload() }
+            add(if (starred) R.drawable.ic_star_filled else R.drawable.ic_star, if (starred) "Editar favorito" else "Adicionar aos favoritos", keeps && web, if (starred) pal.accent else pal.icon) { starPage(tab) }
+            add(R.drawable.ic_share, "Compartilhar", web) { share(tab.url, tab.title) }
+        })
+        // Grade de funcionalidades
+        data class Tool(val label: String, val icon: Int, val on: Boolean = false, val f: () -> Unit)
+        val tools = buildList {
+            add(Tool("Favoritos", R.drawable.ic_bookmarks) { showBookmarks(null) })
+            add(Tool("Histórico", R.drawable.ic_history) { showHistory("") })
+            add(Tool("Downloads", R.drawable.ic_download) { showDownloads() })
+            if (keeps) app.reading.unread(tab.workspaceId).let { n -> add(Tool(if (n > 0) "Ler depois ($n)" else "Ler depois", R.drawable.ic_reading) { showReading() }) }
+            if (web && keeps) add(Tool("Salvar p/ ler", R.drawable.ic_readlater) { readLater(tab) })
+            if (web && keeps) add(Tool("Nota", R.drawable.ic_note, app.notes.get(tab.workspaceId, Sites.siteOf(tab.url)) != null) {
+                Sites.siteOf(tab.url)?.let { editNote(tab.workspaceId, it) }
+            })
+            if (web) add(Tool(if (translations[tab.id]?.requestedTranslationPair != null) "Original" else "Traduzir", R.drawable.ic_translate) { translate(tab) })
+            add(Tool("Localizar", R.drawable.ic_find) { showFind() })
+            if (app.sync.provider != null) add(Tool("Aparelhos", R.drawable.ic_devices) { showDevices() })
+            add(Tool("Computador", R.drawable.ic_desktop, tab.id in desktopTabs) { toggleDesktop(tab) })
         }
-        pop.show()
+        for (rowTools in tools.chunked(4)) {
+            b.addView(LinearLayout(this).apply {
+                setPadding(0, dp(4), 0, 0)
+                for (t in rowTools) addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(6))
+                    background = u.ripple(null, 12); isClickable = true
+                    contentDescription = t.label
+                    setOnClickListener { act(t.f)() }
+                    addView(FrameLayout(this@MainActivity).apply {
+                        background = if (t.on) u.round(pal.tint(pal.accent), 12, pal.accent) else u.round(pal.pop, 12, pal.line)
+                        addView(u.icon(t.icon, if (t.on) pal.accent else pal.icon, 22), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    addView(u.text(t.label, 12f, pal.text, lines = 1).apply { gravity = Gravity.CENTER; setPadding(dp(2), dp(6), dp(2), 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                repeat(4 - rowTools.size) { addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f)) }
+            })
+        }
+        b.addView(u.divider())
+        b.addView(u.row(R.drawable.ic_newtab, "Nova aba", null, click = act { if (ws.temporary) newIncognito() else newTab() }))
+        b.addView(u.row(R.drawable.ic_incognito, "Nova aba anônima", null, click = act { newIncognito() }))
+        b.addView(u.row(R.drawable.ic_closetab, "Fechar esta aba", null, click = act { closeTab(tab.id) }))
+        b.addView(u.row(R.drawable.ic_settings, "Configurações", null, click = act { startActivity(Intent(this, SettingsActivity::class.java)) }))
+        sheet.show()
+    }
+
+    /** Letra e cor de um site (no lugar do ícone), estáveis para o mesmo endereço. */
+    private fun siteLetter(url: String) = (Sites.siteOf(url) ?: "").take(1).uppercase().ifEmpty { "•" }
+    private fun siteColor(url: String): Int {
+        val site = Sites.siteOf(url) ?: return pal.off
+        return Color.parseColor(BrowserModel.GROUP_COLORS[(site.hashCode() and 0x7fffffff) % BrowserModel.GROUP_COLORS.size])
     }
 
     private fun showTabs() {
-        val ws = model.activeWorkspace()
-        // Linhas: cabeçalho do grupo (null = aba) e as abas; grupo recolhido mostra só o cabeçalho.
-        val rows = mutableListOf<Pair<TabGroup?, Tab?>>()
-        var last: String? = null
-        for ((g, t) in model.listed(ws.id)) {
-            if (g != null && g.id != last) rows += g to null
-            last = g?.id
-            if (g == null || !g.collapsed) rows += g to t
-        }
-        val activeId = model.activeTab().id
-        val labels: List<CharSequence> = rows.map { (g, t) ->
-            if (t == null) {
-                val n = model.tabsOf(ws.id).count { it.groupId == g!!.id }
-                android.text.SpannableString("${if (g!!.collapsed) "▸" else "▾"} ● ${g.name}  ($n)").apply {
-                    setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(g.color)), 2, 3, 0)
-                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 4, 4 + g.name.length, 0)
-                }
-            } else {
-                val title = t.title.ifBlank { if (t.url == BrowserModel.HOME) "Nova aba" else t.url }
-                val text = (if (g != null) "   ▎ " else "") + (if (t.id == activeId) "● " else "") +
-                    TextUtils.ellipsize(title, android.text.TextPaint(), 2000f, TextUtils.TruncateAt.END)
-                android.text.SpannableString(text).apply {
-                    if (g != null) setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(g.color)), 3, 4, 0)
-                }
+        // Miniatura da aba atual antes de abrir a grade (as outras ficaram da última vez).
+        val tabId = model.activeTab().id
+        val done = { openTabGrid() }
+        if (gecko.session == null || !model.activeTab().url.startsWith("http")) { done(); return }
+        try {
+            gecko.capturePixels().accept({ bmp -> if (bmp != null) thumbs[tabId] = thumbOf(bmp); done() }, { done() })
+        } catch (e: Exception) { done() }
+    }
+
+    /** Miniatura pequena (topo da página), para não pesar na memória. */
+    private fun thumbOf(src: android.graphics.Bitmap): android.graphics.Bitmap {
+        val w = 360
+        val h = (w * 0.78).toInt()
+        val scale = w.toFloat() / src.width
+        val cropH = (h / scale).toInt().coerceAtMost(src.height)
+        val top = android.graphics.Bitmap.createBitmap(src, 0, 0, src.width, cropH)
+        return android.graphics.Bitmap.createScaledBitmap(top, w, (cropH * scale).toInt().coerceAtLeast(1), true)
+            .also { if (it !== top) top.recycle(); src.recycle() }
+    }
+
+    private var tabGrid: android.app.Dialog? = null
+
+    private fun openTabGrid() {
+        tabGrid?.dismiss()
+        val d = android.app.Dialog(this, if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        tabGrid = d
+        d.setOnDismissListener { if (tabGrid === d) tabGrid = null }
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(pal.side)
+            // Tela cheia por baixo das barras do sistema: o conteúdo fica entre elas.
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
             }
         }
-        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
-        val dialog = AlertDialog.Builder(ui)
-            .setTitle("Abas — ${ws.name}")
-            .setMessage("Toque para abrir; toque e segure para fechar ou agrupar. Toque no grupo para recolher.")
-            .setView(list)
-            .setPositiveButton("Nova aba") { _, _ -> if (ws.temporary) newIncognito() else newTab() }
-            .setNegativeButton("Fechar", null)
-            .create()
-        list.setOnItemClickListener { _, _, i, _ ->
-            val (g, t) = rows[i]
-            dialog.dismiss()
-            if (t == null) { model.toggleGroup(g!!.id); saveLater(); showTabs() } else { model.activateTab(t.id); show() }
+        d.setContentView(frame)
+        d.window?.apply {
+            setLayout(-1, -1)
+            statusBarColor = pal.side; navigationBarColor = pal.panel
+            if (Build.VERSION.SDK_INT >= 30) {
+                val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+            }
         }
-        list.setOnItemLongClickListener { _, _, i, _ ->
-            val (g, t) = rows[i]
-            dialog.dismiss()
-            if (t == null) groupOptions(g!!) else tabOptions(t)
-            true
+        fillTabGrid(d, frame)
+        d.show()
+    }
+
+    private fun fillTabGrid(d: android.app.Dialog, frame: LinearLayout) {
+        frame.removeAllViews()
+        val ws = model.activeWorkspace()
+        val refresh = { fillTabGrid(d, frame) }
+        // Cabeçalho
+        frame.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(10), dp(12), dp(6))
+            addView(u.text("Abas", 20f, pal.text, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(u.text("Pronto", 14f, pal.accent, bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
+                background = u.ripple(u.round(pal.panel, 10), 10); isClickable = true
+                setOnClickListener { d.dismiss() }
+            }, LinearLayout.LayoutParams(-2, dp(36)))
+        })
+        // Workspaces em fichas
+        frame.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(this@MainActivity).apply {
+                setPadding(dp(12), dp(2), dp(12), dp(10))
+                for (w in model.workspaces()) {
+                    val on = w.id == ws.id
+                    addView(LinearLayout(this@MainActivity).apply {
+                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(12), 0)
+                        background = u.ripple(if (on) u.round(pal.pop, 10, pal.off) else null, 10); isClickable = true
+                        addView(u.mark(w.name.trim().take(1).uppercase(), Color.parseColor(w.color), 18, 5, 10f, dashed = w.temporary))
+                        addView(u.text(w.name, 13f, pal.text, bold = true, lines = 1).apply { setPadding(dp(7), 0, dp(5), 0) })
+                        addView(u.text(model.tabsOf(w.id).size.toString(), 13f, pal.muted))
+                        setOnClickListener { if (!on) { model.switchWorkspace(w.id); show(); refresh() } }
+                        setOnLongClickListener { d.dismiss(); editWorkspace(w); true }
+                    }, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6) })
+                }
+            })
+        }, LinearLayout.LayoutParams(-1, -2))
+        // Grade
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(12)) }
+        val activeId = model.activeTab().id
+        val listed = model.listed(ws.id)
+        val hasGroups = listed.any { it.first != null }
+        var i = 0
+        while (i < listed.size) {
+            val g = listed[i].first
+            val run = mutableListOf<Tab>()
+            while (i < listed.size && listed[i].first?.id == g?.id) { run += listed[i].second; i++ }
+            if (g != null) {
+                val color = Color.parseColor(g.color)
+                list.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(8), dp(6), dp(6))
+                    background = u.ripple(null, 10); isClickable = true
+                    addView(View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) } }, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(8) })
+                    addView(u.text(g.name, 13f, pal.text, bold = true, lines = 1).apply { setPadding(0, 0, dp(8), 0) })
+                    addView(u.text("${model.tabsOf(ws.id).count { it.groupId == g.id }} abas", 12f, pal.muted), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(u.icon(R.drawable.ic_chevron, pal.muted, 18).apply { rotation = if (g.collapsed) -90f else 0f })
+                    setOnClickListener { model.toggleGroup(g.id); saveLater(); refresh() }
+                    setOnLongClickListener { d.dismiss(); groupOptions(g); true }
+                })
+                if (!g.collapsed) list.addView(tabCards(run, activeId, d, refresh).apply {
+                    background = u.round(pal.tint(color), 18); setPadding(dp(8), dp(8), dp(8), dp(8))
+                })
+            } else {
+                if (hasGroups) list.addView(u.text("Sem grupo", 12f, pal.muted, bold = true).apply { setPadding(dp(6), dp(12), 0, dp(6)) })
+                list.addView(tabCards(run, activeId, d, refresh))
+            }
         }
-        dialog.show()
+        frame.addView(android.widget.ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Nova aba / novo grupo
+        frame.addView(LinearLayout(this).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(pal.panel)
+            addView(u.button("Nova aba", filled = true) { d.dismiss(); if (ws.temporary) newIncognito() else newTab() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(10) })
+            addView(u.button("Novo grupo") {
+                askName("Novo grupo", "") { name -> model.createGroup(name, listOf(model.activeTab().id)); saveLater(); refresh() }
+            }, LinearLayout.LayoutParams(-2, dp(46)))
+        })
+    }
+
+    /** Cartões das abas em duas colunas. */
+    private fun tabCards(tabs: List<Tab>, activeId: String, d: android.app.Dialog, refresh: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        for (pair in tabs.chunked(2)) addView(LinearLayout(this@MainActivity).apply {
+            for ((k, t) in pair.withIndex()) addView(tabCard(t, t.id == activeId, d, refresh),
+                LinearLayout.LayoutParams(0, dp(170), 1f).apply { if (k == 0) marginEnd = dp(12); bottomMargin = dp(12) })
+            if (pair.size == 1) addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+        })
+    }
+
+    private fun tabCard(t: Tab, active: Boolean, d: android.app.Dialog, refresh: () -> Unit): View {
+        val title = t.title.ifBlank { if (t.url == BrowserModel.HOME) "Nova aba" else t.url }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = u.ripple(u.round(pal.panel, 14, if (active) pal.accent else pal.line, if (active) 2f else 1f), 14)
+            clipToOutline = true; elevation = u.dpf(1f)
+            isClickable = true
+            contentDescription = title
+            setOnClickListener { d.dismiss(); model.activateTab(t.id); show() }
+            setOnLongClickListener { d.dismiss(); tabOptions(t); true }
+        }
+        card.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(9), 0, 0, 0)
+            addView(u.mark("", siteColor(t.url), 14, 4, 1f))
+            addView(u.text(title, 12f, pal.text, bold = true, lines = 1).apply { setPadding(dp(7), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(u.iconButton(R.drawable.ic_close, "Fechar aba", pal.muted, padDp = 9) {
+                val last = model.tabsOf(t.workspaceId).size <= 1
+                thumbs.remove(t.id)
+                closeTab(t.id)
+                if (last) d.dismiss() else refresh()
+            }, LinearLayout.LayoutParams(dp(34), dp(34)))
+        }, LinearLayout.LayoutParams(-1, dp(36)))
+        val thumb = thumbs[t.id]
+        card.addView(FrameLayout(this).apply {
+            setBackgroundColor(pal.page)
+            if (thumb != null) addView(ImageView(this@MainActivity).apply {
+                setImageBitmap(thumb); scaleType = ImageView.ScaleType.CENTER_CROP
+            }, FrameLayout.LayoutParams(-1, -1))
+            else addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                addView(u.mark(siteLetter(t.url), siteColor(t.url), 40, 12, 18f))
+                addView(u.text(if (t.url == BrowserModel.HOME) "Nova aba" else Settings.host(t.url) ?: "", 11f, pal.muted, lines = 1).apply { setPadding(dp(8), dp(8), dp(8), 0); gravity = Gravity.CENTER })
+            }, FrameLayout.LayoutParams(-1, -1))
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        return card
     }
 
     private fun tabOptions(t: Tab) {
@@ -711,20 +978,184 @@ class MainActivity : Activity() {
     }
 
     private fun showWorkspaces() {
-        val all = model.workspaces()
-        val labels = all.map { w -> (if (w.id == model.activeWorkspaceId) "● " else "") + w.name + (if (w.temporary) " (nada fica salvo)" else "") }
-        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
-        val dialog = AlertDialog.Builder(ui)
-            .setTitle("Workspaces")
-            .setMessage("Cada workspace tem seus logins e abas. Toque e segure para renomear ou excluir.")
-            .setView(list)
-            .setPositiveButton("Novo workspace") { _, _ -> askName("Novo workspace", "") { model.createWorkspace(it); show() } }
-            .setNeutralButton("Aba anônima") { _, _ -> newIncognito() }
-            .setNegativeButton("Fechar", null)
-            .create()
-        list.setOnItemClickListener { _, _, i, _ -> dialog.dismiss(); model.switchWorkspace(all[i].id); show() }
-        list.setOnItemLongClickListener { _, _, i, _ -> dialog.dismiss(); editWorkspace(all[i]); true }
-        dialog.show()
+        val sheet = Ui.Sheet(this, u, fromLeft = true)
+        val b = sheet.body
+        fun act(f: () -> Unit): () -> Unit = { sheet.dismiss(); f() }
+        val active = model.activeWorkspace()
+        b.addView(u.caption("Workspaces"))
+        for (w in model.workspaces()) {
+            b.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); setPadding(dp(10), 0, dp(10), 0)
+                background = u.ripple(if (w.id == active.id) u.round(pal.sel, 10) else null, 10); isClickable = true
+                addView(u.mark(w.name.trim().take(1).uppercase(), Color.parseColor(w.color), dashed = w.temporary))
+                addView(u.text(w.name, 14f, pal.text, bold = true, lines = 1).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(u.text(model.tabsOf(w.id).size.toString(), 12f, pal.muted))
+                setOnClickListener { act { model.switchWorkspace(w.id); show() }() }
+                setOnLongClickListener { sheet.dismiss(); editWorkspace(w); true }
+            })
+        }
+        b.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(44); setPadding(dp(10), 0, dp(10), 0)
+            background = u.ripple(null, 10); isClickable = true
+            addView(u.text("+", 16f, pal.muted).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = u.dpf(8f); setStroke(dp(1), pal.muted, u.dpf(3f), u.dpf(2f)) }
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            addView(u.text("Novo workspace", 14f, pal.muted).apply { setPadding(dp(12), 0, 0, 0) })
+            setOnClickListener { act { askName("Novo workspace", "") { model.createWorkspace(it); show() } }() }
+        })
+        b.addView(u.row(R.drawable.ic_incognito, "Nova aba anônima", null, click = act { newIncognito() }))
+        b.addView(u.text("Toque e segure um workspace para renomear, apagar os dados ou excluir.", 12f, pal.muted).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) })
+        if (!active.temporary) {
+            b.addView(u.divider())
+            b.addView(u.caption("Favoritos"))
+            val items = app.bookmarks.children(active.id, null)
+            if (items.isEmpty()) b.addView(u.text("Nenhum favorito neste workspace. No menu, ☆ adiciona a página.", 13f, pal.muted).apply { setPadding(dp(10), dp(4), dp(10), dp(8)) })
+            for (bm in items.take(30)) {
+                b.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(40); setPadding(dp(10), 0, dp(10), 0)
+                    background = u.ripple(null, 10); isClickable = true
+                    addView(if (bm.folder) u.mark(bm.title.trim().take(2).replaceFirstChar { it.uppercase() }, pal.sel, 22, 6, 9f).apply { setTextColor(pal.text) }
+                        else u.mark(siteLetter(bm.url), siteColor(bm.url), 22, 6, 10f))
+                    addView(u.text(bm.title.ifBlank { bm.url }, 14f, pal.text, lines = 1).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                    setOnClickListener { act { if (bm.folder) showBookmarks(bm.id) else openUrl(bm.url) }() }
+                })
+            }
+            b.addView(u.row(R.drawable.ic_bookmarks, "Todos os favoritos", null, click = act { showBookmarks(null) }))
+        }
+        sheet.show()
+    }
+
+    // ------------------------------------------------------------ proteção e permissões
+
+    private fun showProtection() {
+        val tab = model.activeTab()
+        val host = Settings.host(tab.url) ?: return
+        val perm = trackingPerm[tab.id]
+        val global = app.settings.trackers
+        val excepted = perm?.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+        val on = global && !excepted
+        val sheet = Ui.Sheet(this, u)
+        val b = sheet.body
+        val color = if (on) pal.ok else pal.danger
+        b.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(2), dp(12))
+            addView(FrameLayout(this@MainActivity).apply {
+                background = u.round(pal.tint(color), 12)
+                addView(u.icon(R.drawable.ic_shield, color, 22), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(u.text(when { !global -> "Proteção desligada"; on -> "Proteção ligada"; else -> "Proteção desligada neste site" }, 16f, pal.text, bold = true))
+                addView(u.text(host, 13f, pal.muted, lines = 1))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (global) addView(android.widget.Switch(ui).apply {
+                isChecked = on
+                isEnabled = perm != null
+                contentDescription = "Proteção neste site"
+                setOnCheckedChangeListener { _, checked ->
+                    val p = trackingPerm[tab.id] ?: return@setOnCheckedChangeListener
+                    val value = if (checked) GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY else GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                    if (p.privateMode) runtime.storageController.setPrivateBrowsingPermanentPermission(p, value)
+                    else runtime.storageController.setPermission(p, value)
+                    sheet.dismiss()
+                    sessionFor(tab).reload()
+                }
+            })
+        })
+        val blk = blocked[tab.id]
+        b.addView(LinearLayout(this).apply {
+            fun stat(n: Int, label: String) = addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; background = u.round(pal.pop, 12, pal.line); setPadding(dp(12), dp(10), dp(8), dp(10))
+                addView(u.text(n.toString(), 22f, pal.text, bold = true))
+                addView(u.text(label, 12f, pal.muted, lines = 2))
+            }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(8) })
+            stat(blk?.trackers ?: 0, "rastreadores")
+            stat(blk?.cookies ?: 0, "cookies de terceiros")
+            stat(blk?.hosts?.size ?: 0, "sites barrados")
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        b.addView(u.card().apply {
+            val https = tab.url.startsWith("https://")
+            addView(u.row(R.drawable.ic_lock, "Conexão", if (https) "Segura (HTTPS)" else "Sem criptografia (HTTP)", click = null))
+            addView(u.row(R.drawable.ic_shield, "Rastreadores", if (on) "Bloqueados (estrito)" else "Permitidos", click = null))
+            addView(u.row(R.drawable.ic_workspaces, "Cookies de terceiros", if (app.settings.thirdPartyCookies) "Isolados por site" else "Permitidos", click = null))
+        })
+        val hosts = blk?.hosts.orEmpty()
+        if (hosts.isNotEmpty()) {
+            b.addView(u.caption("Bloqueados nesta página"))
+            b.addView(u.text(hosts.take(12).joinToString("  ·  ") + if (hosts.size > 12) "  ·  +${hosts.size - 12}" else "", 12f, pal.body).apply { setPadding(dp(10), 0, dp(10), 0) })
+        }
+        b.addView(u.text(when {
+            !global -> "A proteção contra rastreadores está desligada em Configurações › Privacidade."
+            perm == null -> "Recarregue a página para poder mudar a proteção deste site."
+            else -> "Desligar vale só para este site e recarrega a página. Os anúncios continuam bloqueados pelo uBlock Origin; as outras regras ficam em Configurações › Privacidade."
+        }, 12f, pal.muted).apply { setPadding(dp(10), dp(12), dp(10), 0) })
+        sheet.show()
+    }
+
+    private fun showSitePermissions() {
+        val tab = model.activeTab()
+        val ws = model.workspace(tab.workspaceId) ?: return
+        val host = Settings.host(tab.url) ?: return
+        val memory = app.permissionMemory
+        val sheet = Ui.Sheet(this, u)
+        val b = sheet.body
+        var changed = false
+        b.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(2), dp(12))
+            addView(FrameLayout(this@MainActivity).apply {
+                background = u.round(pal.panel2, 12)
+                addView(u.icon(R.drawable.ic_sliders, pal.icon, 22), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                addView(u.text("Permissões", 16f, pal.text, bold = true))
+                addView(u.text("$host · ${ws.name}", 13f, pal.muted, lines = 1))
+            })
+        })
+        val values = listOf("Perguntar", "Permitir", "Bloquear")
+        fun chip(v: Int) = u.round(when (v) { 1 -> pal.tint(pal.ok, 50); 2 -> pal.tint(pal.danger, 50); else -> pal.panel2 }, 9)
+        fun chipColor(v: Int) = when (v) { 1 -> pal.ok; 2 -> pal.danger; else -> pal.body }
+        val card = u.card()
+        for ((perm, label, iconRes) in listOf(
+            Triple(GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION, "Localização", R.drawable.ic_location),
+            Triple(GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION, "Notificações", R.drawable.ic_bell),
+            Triple(GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS, "Dados de outros sites (login)", R.drawable.ic_key),
+        )) {
+            val row = u.row(iconRes, label, null, click = null)
+            var v = when (memory.get(ws.contextId, tab.url, perm)) { true -> 1; false -> 2; null -> 0 }
+            val btn = u.text(values[v], 13f, chipColor(v), bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); minWidth = dp(92)
+                background = chip(v)
+                contentDescription = "$label: ${values[v]}"
+                isEnabled = !ws.temporary
+                setOnClickListener {
+                    v = (v + 1) % 3
+                    when (v) { 0 -> memory.forget(ws.contextId, tab.url, perm); 1 -> memory.set(ws.contextId, tab.url, perm, true); else -> memory.set(ws.contextId, tab.url, perm, false) }
+                    app.savePermissions(); changed = true
+                    text = values[v]; setTextColor(chipColor(v)); background = chip(v); contentDescription = "$label: ${values[v]}"
+                }
+            }
+            row.addView(btn, LinearLayout.LayoutParams(-2, dp(34)))
+            card.addView(row)
+        }
+        card.addView(u.row(R.drawable.ic_camera, "Câmera e microfone", "Pergunta a cada uso", click = null))
+        card.addView(u.row(R.drawable.ic_sound, "Som sozinho", "Só depois de um toque", click = null))
+        b.addView(card)
+        b.addView(u.button("Apagar cookies e dados deste site", color = pal.danger) {
+            AlertDialog.Builder(ui)
+                .setTitle("Apagar dados de $host?")
+                .setMessage("Sai da conta neste site e apaga cookies e armazenamento dele em todos os workspaces.")
+                .setPositiveButton("Apagar") { _, _ ->
+                    runtime.storageController.clearDataFromBaseDomain(Sites.siteOf(tab.url) ?: host, org.mozilla.geckoview.StorageController.ClearFlags.ALL)
+                    sheet.dismiss(); sessionFor(tab).reload()
+                }
+                .setNegativeButton("Cancelar", null).show()
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
+        b.addView(u.text(if (ws.temporary) "No Anônimo nada é lembrado: o site pergunta de novo a cada vez." else "Toque no valor para trocar. Vale só neste workspace; os outros têm as próprias permissões.", 12f, pal.muted).apply { setPadding(dp(10), dp(10), dp(10), 0) })
+        sheet.dialog.setOnDismissListener { if (changed) sessionFor(tab).reload() }
+        sheet.show()
     }
 
     private fun editWorkspace(ws: Workspace) {
@@ -1310,6 +1741,8 @@ class MainActivity : Activity() {
     companion object {
         /** Abas com a página carregada ao mesmo tempo (as outras reabrem pelo endereço). */
         const val MAX_OPEN = 6
+        /** Altura da barra de baixo (voltar, avançar, recarregar, abas). */
+        const val BAR_DP = 58
         private val C_BG_DARK = Color.parseColor("#1c1b22")
     }
 }

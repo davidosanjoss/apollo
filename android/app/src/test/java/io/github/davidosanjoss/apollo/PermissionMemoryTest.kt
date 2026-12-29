@@ -18,6 +18,18 @@ class PermissionMemoryTest {
     }
 
     @Test
+    fun voltarAPerguntarSoNaquelaPermissaoESite() {
+        val m = PermissionMemory()
+        m.set("ws-a", "https://a.com", 0, true)
+        m.set("ws-a", "https://a.com", 1, false)
+        m.set("ws-a", "https://b.com", 0, true)
+        m.forget("ws-a", "https://a.com/pagina", 0)
+        assertNull(m.get("ws-a", "https://a.com", 0))
+        assertEquals(false, m.get("ws-a", "https://a.com", 1))
+        assertEquals(true, m.get("ws-a", "https://b.com", 0))
+    }
+
+    @Test
     fun excluirWorkspaceEsqueceAsDele() {
         val m = PermissionMemory()
         m.set("ws-a", "https://a.com", 0, true)
