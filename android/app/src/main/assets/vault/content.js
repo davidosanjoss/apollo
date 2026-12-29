@@ -161,6 +161,11 @@
     };
   }
 
+  // src/preload/webauthn.ts
+  var WEBAUTHN_REQUEST = "apollo-webauthn-request";
+  var WEBAUTHN_RESPONSE = "apollo-webauthn-response";
+  var WEBAUTHN_CANCEL = "apollo-webauthn-cancel";
+
   // src/android/vault-content.ts
   var hasPassword = (doc) => [...doc.querySelectorAll("input[type=password]")].some(visible);
   function attach(doc, port) {
@@ -174,7 +179,17 @@
         send({ type: "filled", what: "password", ok: fillNewPassword(doc, m.password) > 0 });
       } else if (m?.type === "fillOtp") {
         send({ type: "filled", what: "otp", ok: fillOtp(doc, m.code) });
+      } else if (m?.type === "webauthnResponse" && typeof m.detail === "string") {
+        doc.dispatchEvent(new CustomEvent(WEBAUTHN_RESPONSE, { detail: m.detail }));
       }
+    });
+    doc.addEventListener(WEBAUTHN_REQUEST, (e) => {
+      const d = e.detail;
+      if (typeof d === "string") send({ type: "webauthn", request: d });
+    });
+    doc.addEventListener(WEBAUTHN_CANCEL, (e) => {
+      const d = e.detail;
+      if (typeof d === "string") send({ type: "webauthnCancel", request: d });
     });
     watchLogins(doc, (c) => send({ type: "login", username: c.username, password: c.password }), (u) => send({ type: "username", username: u }));
     watchOtpField(doc, () => send({ type: "otp" }));

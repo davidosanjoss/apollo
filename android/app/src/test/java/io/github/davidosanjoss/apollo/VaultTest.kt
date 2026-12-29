@@ -55,7 +55,13 @@ class VaultTest {
             assertEquals(e.getBoolean("hasTotp"), l.hasTotp)
             assertEquals(e.opt("organizationId").takeIf { it != JSONObject.NULL }, l.organizationId)
             assertEquals(e.getJSONArray("uris").length(), l.uris.size) // URL com checksum errado fica de fora
-            assertEquals(e.getString("password"), v.password(l.id))
+            assertEquals(e.opt("password").takeIf { it != JSONObject.NULL }, v.password(l.id))
+            val pks = e.getJSONArray("passkeys")
+            assertEquals(pks.length(), l.passkeys.size)
+            for (k in 0 until pks.length()) pks.getJSONObject(k).let { pk ->
+                assertEquals(VaultPasskey(pk.getString("credentialId"), pk.getString("rpId"), pk.optString("userName"), pk.optString("userDisplayName"),
+                    pk.getBoolean("discoverable"), pk.getLong("counter")), l.passkeys[k])
+            }
         }
         assertEquals("JBSWY3DPEHPK3PXP", v.totpSecret("a"))
     }

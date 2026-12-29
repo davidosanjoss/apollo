@@ -202,6 +202,23 @@ class VaultService(
         api.updateCipher(token, id, v.passwordUpdateRequest(id, password, iso) ?: throw BitwardenError("unexpected", "login não encontrado no cofre"))
     }
 
+    private fun iso() = java.time.Instant.ofEpochMilli(now()).toString()
+
+    /** Login novo só com a passkey (criada agora pelo site). */
+    @Synchronized
+    fun savePasskeyNew(name: String, uri: String, passkey: NewPasskey) = write { api, token, v -> api.createCipher(token, v.newPasskeyLoginRequest(name, uri, passkey, iso())) }
+
+    /** Põe a passkey num login existente (substitui a que ele tiver, como o Bitwarden). */
+    @Synchronized
+    fun savePasskeyTo(id: String, passkey: NewPasskey) = write { api, token, v ->
+        api.updateCipher(token, id, v.passkeyUpdateRequest(id, passkey, iso()) ?: throw BitwardenError("unexpected", "login não encontrado no cofre"))
+    }
+
+    @Synchronized
+    fun updatePasskeyCounter(id: String, credentialId: String, counter: Long) = write { api, token, v ->
+        api.updateCipher(token, id, v.passkeyCounterRequest(id, credentialId, counter) ?: throw BitwardenError("unexpected", "login não encontrado no cofre"))
+    }
+
     private fun write(fn: (VaultApi, String, UnlockedVault) -> Unit) {
         val v = vault; val mk = masterKey
         if (v == null || mk == null) throw BitwardenError("unexpected", "desbloqueie o cofre para salvar")

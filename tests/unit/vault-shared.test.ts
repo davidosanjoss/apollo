@@ -8,6 +8,7 @@ import { loginsFor } from '../../src/main/vault/match';
 import { decideSave } from '../../src/main/vault/save';
 import { parseTotp, totp } from '../../src/main/vault/totp';
 import { UnlockedVault } from '../../src/main/vault/vault';
+import { effectiveRpId } from '../../src/main/vault/webauthn';
 
 const d = JSON.parse(readFileSync('tests/fixtures/vault-cases.json', 'utf8'));
 
@@ -23,11 +24,15 @@ describe('casos do Bitwarden compartilhados com o Android', () => {
   it('cofre aberto, logins de cada página, salvar/atualizar e código', async () => {
     const v = UnlockedVault.open(d.sync, await makeMasterKey(d.masterKey.password, d.masterKey.email, d.masterKey.pbkdf2.kdf));
     expect(v.skipped).toBe(d.skipped);
-    expect(v.logins.map((l) => ({ id: l.id, name: l.name, username: l.username, uris: l.uris, hasTotp: l.hasTotp, organizationId: l.organizationId, password: v.password(l.id) })))
+    expect(v.logins.map((l) => ({ id: l.id, name: l.name, username: l.username, uris: l.uris, hasTotp: l.hasTotp, organizationId: l.organizationId, password: v.password(l.id), passkeys: l.passkeys })))
       .toEqual(d.logins);
     for (const m of d.matches) expect(loginsFor(v.logins, m.url).map((l) => l.id), m.url).toEqual(m.ids);
     for (const s of d.saves) expect(decideSave(v.logins, (id) => v.password(id), s.url, s.username, s.password)).toEqual(s.decision);
     expect(totp(parseTotp(d.totp.secret), d.totp.now).code).toBe(d.totp.code);
     expect(totp(parseTotp(d.totp.otpauth), d.totp.now).code).toBe(d.totp.code2);
+  });
+
+  it('quem pode usar passkeys de qual domínio', () => {
+    for (const r of d.rpIds) expect(effectiveRpId(r.origin, r.rpId ?? undefined), `${r.origin} ${r.rpId}`).toBe(r.expected);
   });
 });

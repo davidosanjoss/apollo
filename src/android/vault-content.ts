@@ -5,6 +5,7 @@
 import { watchLogins } from '../preload/capture';
 import { fillLogin, fillNewPassword, visible } from '../preload/fill';
 import { fillOtp, watchOtpField } from '../preload/otp';
+import { WEBAUTHN_CANCEL, WEBAUTHN_REQUEST, WEBAUTHN_RESPONSE } from '../preload/webauthn';
 
 interface Port {
   postMessage(msg: unknown): void;
@@ -15,13 +16,17 @@ declare const browser: { runtime: { connectNative(app: string): Port } };
 export type ToPage =
   | { type: 'fill'; username: string | null; password: string | null }
   | { type: 'fillPassword'; password: string }
-  | { type: 'fillOtp'; code: string };
+  | { type: 'fillOtp'; code: string }
+  /** Resposta de passkey (texto JSON), entregue ao script que roda no mundo da página. */
+  | { type: 'webauthnResponse'; detail: string };
 
 export type FromPage =
   | { type: 'fields'; password: boolean }
   | { type: 'login'; username: string | null; password: string }
   | { type: 'username'; username: string }
   | { type: 'otp' }
+  | { type: 'webauthn'; request: string }
+  | { type: 'webauthnCancel'; request: string }
   | { type: 'filled'; what: 'login' | 'password' | 'otp'; ok: boolean };
 
 const hasPassword = (doc: Document) => [...doc.querySelectorAll<HTMLInputElement>('input[type=password]')].some(visible);
@@ -38,7 +43,19 @@ export function attach(doc: Document, port: Port): void {
       send({ type: 'filled', what: 'password', ok: fillNewPassword(doc, m.password) > 0 });
     } else if (m?.type === 'fillOtp') {
       send({ type: 'filled', what: 'otp', ok: fillOtp(doc, m.code) });
+    } else if (m?.type === 'webauthnResponse' && typeof m.detail === 'string') {
+      doc.dispatchEvent(new CustomEvent(WEBAUTHN_RESPONSE, { detail: m.detail }));
     }
+  });
+  // Passkeys: o script do mundo da página (webauthn.js, o mesmo do computador) pede por
+  // eventos com texto; o app confere tudo (a origem vem do quadro, não do pedido).
+  doc.addEventListener(WEBAUTHN_REQUEST, (e) => {
+    const d = (e as CustomEvent).detail;
+    if (typeof d === 'string') send({ type: 'webauthn', request: d });
+  });
+  doc.addEventListener(WEBAUTHN_CANCEL, (e) => {
+    const d = (e as CustomEvent).detail;
+    if (typeof d === 'string') send({ type: 'webauthnCancel', request: d });
   });
   watchLogins(doc, (c) => send({ type: 'login', username: c.username, password: c.password }), (u) => send({ type: 'username', username: u }));
   watchOtpField(doc, () => send({ type: 'otp' }));

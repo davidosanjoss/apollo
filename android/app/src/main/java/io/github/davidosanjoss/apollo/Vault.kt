@@ -22,6 +22,31 @@ data class VaultLogin(
     val uris: List<VaultUri>,
     val hasTotp: Boolean,
     val organizationId: String?,
+    val passkeys: List<VaultPasskey> = emptyList(),
+)
+
+/** Passkey guardada num login (só o que dá para mostrar; a chave privada fica cifrada). */
+data class VaultPasskey(
+    /** Como o Bitwarden guarda: GUID, ou "b64.<base64url>". */
+    val credentialId: String,
+    val rpId: String,
+    val userName: String?,
+    val userDisplayName: String?,
+    val discoverable: Boolean,
+    val counter: Long,
+)
+
+/** Passkey nova, decifrada (cifrada com a chave do item ao gravar). */
+class NewPasskey(
+    val credentialId: String,
+    /** PKCS#8 da chave privada. */
+    val privateKey: ByteArray,
+    val rpId: String,
+    val rpName: String?,
+    val userHandle: ByteArray?,
+    val userName: String?,
+    val userDisplayName: String?,
+    val discoverable: Boolean,
 )
 
 data class NewLogin(val name: String, val username: String?, val password: String, val uri: String, val totp: String? = null)
@@ -29,7 +54,7 @@ data class NewLogin(val name: String, val username: String?, val password: Strin
 /**
  * Cofre desbloqueado em memória, como no computador (src/main/vault/vault.ts): só nome,
  * usuário e endereços são decifrados para listar; senha e código são decifrados na hora.
- * Aqui só logins (cartões, identidades e passkeys ficam no computador por enquanto).
+ * Aqui só logins, com as passkeys deles (cartões e identidades ficam no computador por enquanto).
  */
 class UnlockedVault private constructor(
     private val userId: String?,
@@ -39,7 +64,83 @@ class UnlockedVault private constructor(
     /** Itens que não deu para abrir: não derrubam o resto. */
     val skipped: Int,
 ) {
-    private class Stored(val key: SymKey, val password: String?, val totp: String?, val raw: JSONObject)
+    private class Stored(val key: SymKey, val password: String?, val totp: String?, val fido2: JSONArray, val raw: JSONObject)
+
+    /** Chave privada (PKCS#8) e id do usuário de uma passkey, decifrados na hora do uso. */
+    fun passkeySecret(itemId: String, credentialId: String): Pair<ByteArray, ByteArray?>? {
+        val s = secrets[itemId] ?: return null
+        fun dec(v: Any?) = (v as? String)?.takeIf { it.isNotEmpty() }?.let { VaultCrypto.decryptString(it, s.key) }
+        for (i in 0 until s.fido2.length()) {
+            val f = s.fido2.optJSONObject(i) ?: continue
+            if (dec(f.field("credentialId")) != credentialId) continue
+            val keyValue = dec(f.field("keyValue")) ?: return null
+            return WebAuthn.fromB64url(keyValue) to dec(f.field("userHandle"))?.let { WebAuthn.fromB64url(it) }
+        }
+        return null
+    }
+
+    /** Passkey nova cifrada com a chave do item (formato de login.fido2Credentials). */
+    private fun encryptPasskey(p: NewPasskey, key: SymKey, nowIso: String): JSONObject {
+        fun enc(v: String?): Any = if (v.isNullOrEmpty()) JSONObject.NULL else VaultCrypto.encrypt(v, key)
+        return JSONObject()
+            .put("credentialId", VaultCrypto.encrypt(p.credentialId, key)).put("keyType", VaultCrypto.encrypt("public-key", key))
+            .put("keyAlgorithm", VaultCrypto.encrypt("ECDSA", key)).put("keyCurve", VaultCrypto.encrypt("P-256", key))
+            .put("keyValue", VaultCrypto.encrypt(WebAuthn.b64url(p.privateKey), key)).put("rpId", VaultCrypto.encrypt(p.rpId, key))
+            .put("userHandle", p.userHandle?.let { VaultCrypto.encrypt(WebAuthn.b64url(it), key) } ?: JSONObject.NULL)
+            .put("userName", enc(p.userName)).put("counter", VaultCrypto.encrypt("0", key)).put("rpName", enc(p.rpName))
+            .put("userDisplayName", enc(p.userDisplayName)).put("discoverable", VaultCrypto.encrypt(p.discoverable.toString(), key))
+            .put("creationDate", nowIso)
+    }
+
+    /** Corpo para criar um login só com a passkey (POST /ciphers). */
+    fun newPasskeyLoginRequest(name: String, uri: String, passkey: NewPasskey, nowIso: String): JSONObject {
+        val body = newLoginRequest(NewLogin(name, passkey.userName, "", uri))
+        val raw = VaultCrypto.decrypt(body.getString("key"), keys[0])
+        val key = VaultCrypto.symKeyFrom(raw)
+        try {
+            body.getJSONObject("login").put("fido2Credentials", JSONArray().put(encryptPasskey(passkey, key, nowIso)))
+        } finally { key.wipe(); raw.fill(0) }
+        return body
+    }
+
+    /** Corpo para pôr a passkey num login existente (PUT): como no Bitwarden, substitui a que ele tiver. */
+    fun passkeyUpdateRequest(itemId: String, passkey: NewPasskey, nowIso: String): JSONObject? {
+        val s = secrets[itemId] ?: return null
+        val body = keptFields(s)
+        body.put("login", loginWithout(s, "fido2Credentials").put("fido2Credentials", JSONArray().put(encryptPasskey(passkey, s.key, nowIso))))
+        return body
+    }
+
+    /** Contador de uso de uma passkey (só as que contam: contador 0 fica 0, como no Bitwarden). */
+    fun passkeyCounterRequest(itemId: String, credentialId: String, counter: Long): JSONObject? {
+        val s = secrets[itemId] ?: return null
+        val body = keptFields(s)
+        val list = JSONArray()
+        for (i in 0 until s.fido2.length()) {
+            val f = JSONObject(s.fido2.getJSONObject(i).toString())
+            val id = (f.field("credentialId") as? String)?.let { VaultCrypto.decryptString(it, s.key) }
+            if (id == credentialId) { f.keys().asSequence().toList().filter { it.equals("counter", true) }.forEach { f.remove(it) }; f.put("counter", VaultCrypto.encrypt(counter.toString(), s.key)) }
+            list.put(f)
+        }
+        body.put("login", loginWithout(s, "fido2Credentials").put("fido2Credentials", list))
+        return body
+    }
+
+    /** O item como veio do servidor (sem decifrar), pronto para trocar um campo. */
+    private fun keptFields(s: Stored): JSONObject {
+        val body = JSONObject()
+        for (k in KEEP_ON_UPDATE) s.raw.field(k)?.let { body.put(k, it) } ?: run { if (s.raw.keys().asSequence().any { it.equals(k, true) }) body.put(k, JSONObject.NULL) }
+        body.put("passwordHistory", s.raw.field("passwordHistory") ?: JSONObject.NULL)
+        body.put("lastKnownRevisionDate", s.raw.field("revisionDate") ?: JSONObject.NULL)
+        body.put("encryptedFor", userId ?: JSONObject.NULL)
+        return body
+    }
+
+    private fun loginWithout(s: Stored, name: String): JSONObject {
+        val login = JSONObject((s.raw.field("login") as? JSONObject)?.toString() ?: "{}")
+        login.keys().asSequence().toList().filter { it.equals(name, true) }.forEach { login.remove(it) }
+        return login
+    }
 
     fun password(id: String): String? = secrets[id]?.let { s -> s.password?.let { VaultCrypto.decryptString(it, s.key) } }
     fun totpSecret(id: String): String? = secrets[id]?.let { s -> s.totp?.let { VaultCrypto.decryptString(it, s.key) } }
@@ -73,17 +174,14 @@ class UnlockedVault private constructor(
      */
     fun passwordUpdateRequest(id: String, newPassword: String, nowIso: String): JSONObject? {
         val s = secrets[id] ?: return null
-        val body = JSONObject()
-        for (k in KEEP_ON_UPDATE) s.raw.field(k)?.let { body.put(k, it) } ?: run { if (s.raw.keys().asSequence().any { it.equals(k, true) }) body.put(k, JSONObject.NULL) }
-        val login = JSONObject((s.raw.field("login") as? JSONObject)?.toString() ?: "{}")
+        val body = keptFields(s)
+        val login = loginWithout(s, "password")
         login.put("password", VaultCrypto.encrypt(newPassword, s.key)).put("passwordRevisionDate", nowIso)
         body.put("login", login)
         val history = JSONArray()
         if (s.password != null) history.put(JSONObject().put("password", s.password).put("lastUsedDate", nowIso))
         (s.raw.field("passwordHistory") as? JSONArray)?.let { old -> for (i in 0 until old.length()) history.put(old.get(i)) }
         body.put("passwordHistory", JSONArray().also { for (i in 0 until minOf(history.length(), PASSWORD_HISTORY_MAX)) it.put(history.get(i)) })
-        body.put("lastKnownRevisionDate", s.raw.field("revisionDate") ?: JSONObject.NULL)
-        body.put("encryptedFor", userId ?: JSONObject.NULL)
         return body
     }
 
@@ -150,9 +248,19 @@ class UnlockedVault private constructor(
                             uris += VaultUri(uri, (u.field("match") as? Number)?.toInt())
                         }
                     }
+                    val fido2 = login.field("fido2Credentials") as? JSONArray ?: JSONArray()
+                    val passkeys = (0 until fido2.length()).mapNotNull { i ->
+                        try {
+                            val f = fido2.optJSONObject(i) ?: return@mapNotNull null
+                            val credentialId = dec(f.field("credentialId")) ?: return@mapNotNull null
+                            val rpId = dec(f.field("rpId")) ?: return@mapNotNull null
+                            VaultPasskey(credentialId, rpId, dec(f.field("userName")), dec(f.field("userDisplayName")),
+                                dec(f.field("discoverable")) == "true", dec(f.field("counter"))?.toLongOrNull() ?: 0)
+                        } catch (e: Exception) { null } // passkey ilegível: o resto do item continua
+                    }
                     logins += VaultLogin(id, dec(c.field("name")) ?: "", dec(login.field("username")), uris,
-                        login.field("totp") != null, orgId)
-                    secrets[id] = Stored(key, login.field("password") as? String, login.field("totp") as? String, c)
+                        login.field("totp") != null, orgId, passkeys)
+                    secrets[id] = Stored(key, login.field("password") as? String, login.field("totp") as? String, fido2, c)
                 } catch (e: Exception) {
                     skipped++
                 }

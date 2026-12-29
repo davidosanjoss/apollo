@@ -42,9 +42,25 @@ describe('extensão de senhas do Android', () => {
     expect(f.sent).toContainEqual({ type: 'filled', what: 'password', ok: true });
   });
 
+  it('passkeys: leva o pedido do script da página ao app e devolve a resposta', () => {
+    document.body.innerHTML = '';
+    const f = fakePort();
+    attach(document, f.port);
+    const got: string[] = [];
+    document.addEventListener('apollo-webauthn-response', (e) => got.push((e as CustomEvent).detail));
+    document.dispatchEvent(new CustomEvent('apollo-webauthn-request', { detail: '{"id":1,"kind":"get"}' }));
+    document.dispatchEvent(new CustomEvent('apollo-webauthn-request', { detail: { nao: 'texto' } })); // só texto passa
+    document.dispatchEvent(new CustomEvent('apollo-webauthn-cancel', { detail: '{"id":1}' }));
+    expect(f.sent.filter((m) => m.type.startsWith('webauthn'))).toEqual([
+      { type: 'webauthn', request: '{"id":1,"kind":"get"}' }, { type: 'webauthnCancel', request: '{"id":1}' }]);
+    f.deliver({ type: 'webauthnResponse', detail: '{"id":1,"ok":{}}' });
+    expect(got).toEqual(['{"id":1,"ok":{}}']);
+  });
+
   it('o arquivo gerado no app está em dia com o código', async () => {
     // @ts-expect-error script .mjs sem tipos
-    const { bundle, OUT } = await import('../../scripts/build-android-vault.mjs');
+    const { bundle, bundlePage, OUT, OUT_PAGE } = await import('../../scripts/build-android-vault.mjs');
     expect(readFileSync(OUT, 'utf8'), 'rode: node scripts/build-android-vault.mjs').toBe(await bundle());
+    expect(readFileSync(OUT_PAGE, 'utf8'), 'rode: node scripts/build-android-vault.mjs').toBe(await bundlePage());
   });
 });

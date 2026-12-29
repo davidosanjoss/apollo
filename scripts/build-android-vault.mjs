@@ -6,6 +6,8 @@ import { build } from 'esbuild';
 import { writeFileSync } from 'node:fs';
 
 export const OUT = 'android/app/src/main/assets/vault/content.js';
+/** Passkeys: roda no mundo da página (antes dos scripts do site), o mesmo do computador. */
+export const OUT_PAGE = 'android/app/src/main/assets/vault/webauthn.js';
 
 export async function bundle() {
   const r = await build({
@@ -15,7 +17,18 @@ export async function bundle() {
   return '// Gerado por scripts/build-android-vault.mjs — não edite à mão.\n' + r.outputFiles[0].text;
 }
 
+export async function bundlePage() {
+  const r = await build({
+    stdin: { contents: "import { webauthnShim } from './src/preload/webauthn'; globalThis.__out = webauthnShim();", resolveDir: '.', loader: 'ts' },
+    bundle: true, format: 'iife', platform: 'node', write: false, logLevel: 'silent',
+  });
+  const out = {};
+  new Function('globalThis', r.outputFiles[0].text)(out);
+  return '// Gerado por scripts/build-android-vault.mjs — não edite à mão.\n' + out.__out + '\n';
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   writeFileSync(OUT, await bundle());
-  console.log(`✔ ${OUT}`);
+  writeFileSync(OUT_PAGE, await bundlePage());
+  console.log(`✔ ${OUT}\n✔ ${OUT_PAGE}`);
 }

@@ -71,17 +71,21 @@ class VaultUi(
     /** A chave fica destacada quando há algo a fazer aqui (logins do site ou campo de senha). */
     fun hasSomething(tabId: String): Boolean {
         val url = urlOf(tabId) ?: return false
-        if (tabId in passwordField) return true
+        if (tabId in passwordField || passkeys.any { it.tabId == tabId }) return true
         val v = vault.vault ?: return false
         return VaultMatch.loginsFor(v.logins, url).isNotEmpty()
     }
 
     fun pageStarted(tabId: String) {
+        passkeys.filter { it.tabId == tabId }.forEach { finish(it, WebAuthn.notAllowed()) }
         passwordField -= tabId; otpField -= tabId; offered -= tabId
         if (tabId == activeTab()) hideBanner()
     }
 
-    fun tabClosed(tabId: String) { frames.remove(tabId); passwordField -= tabId; otpField -= tabId; usernameStep -= tabId; offered -= tabId }
+    fun tabClosed(tabId: String) {
+        passkeys.filter { it.tabId == tabId }.forEach { finish(it, WebAuthn.notAllowed()) }
+        frames.remove(tabId); passwordField -= tabId; otpField -= tabId; usernameStep -= tabId; offered -= tabId
+    }
 
     fun attach(session: GeckoSession, tabId: String) {
         app.withVaultExtension { ext ->
@@ -114,6 +118,167 @@ class VaultUi(
                 offerSave(tabId, pageUrl, user, m.optString("password"))
             }
             "otp" -> { otpField += tabId; if (tabId == activeTab()) offerOtp(tabId, pageUrl) }
+            "webauthn" -> passkeyRequest(tabId, from, m.optString("request"))
+            "webauthnCancel" -> {
+                val id = try { JSONObject(m.optString("request")).optLong("id", -1) } catch (e: Exception) { -1L }
+                passkeys.filter { it.tabId == tabId && it.frame === from && it.req.id == id }
+                    .forEach { finish(it, WebAuthn.error("AbortError", "A operação foi abortada.")) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ passkeys
+
+    /** Pedido de passkey de uma aba, à espera da escolha (ou, no "condicional", do menu da chave). */
+    private class PasskeyPending(val tabId: String, val frame: Frame, val origin: String, val rpId: String, val req: WebAuthn.Request) {
+        var done = false
+        val conditional get() = (req as? WebAuthn.Get)?.conditional == true
+    }
+    private val passkeys = mutableListOf<PasskeyPending>()
+    private var passkeySheet: Pair<PasskeyPending, Ui.Sheet>? = null
+
+    private fun respond(frame: Frame, id: Long, r: JSONObject) {
+        r.put("id", id)
+        frame.port.postMessage(JSONObject().put("type", "webauthnResponse").put("detail", r.toString()))
+    }
+
+    private fun finish(p: PasskeyPending, r: JSONObject) {
+        if (p.done) return
+        p.done = true
+        passkeys.remove(p)
+        respond(p.frame, p.req.id, r)
+        passkeySheet?.let { (q, sh) -> if (q === p) { passkeySheet = null; sh.dismiss() } }
+        if (p.tabId == activeTab()) changed()
+    }
+
+    private fun passkeyRequest(tabId: String, frame: Frame, raw: String) {
+        val req = WebAuthn.parseRequest(raw)
+        if (req == null) {
+            val id = try { JSONObject(raw).optLong("id", -1) } catch (e: Exception) { -1L }
+            if (id >= 0) respond(frame, id, WebAuthn.notAllowed("Pedido de passkey inválido."))
+            return
+        }
+        val origin = frame.url?.let { WebAuthn.originOf(it) }
+        val rpId = origin?.let { WebAuthn.effectiveRpId(it, req.rpId) }
+            ?: return respond(frame, req.id, WebAuthn.error("SecurityError", "Este site não pode usar passkeys deste domínio."))
+        // Sem Bitwarden conectado, ou tipo de chave que ele não cria: o método do Android (Google).
+        if (vault.status == VaultService.Status.DISCONNECTED || (req is WebAuthn.Create && !WebAuthn.acceptsEs256(req.algs))) {
+            return respond(frame, req.id, JSONObject().put("fallback", true))
+        }
+        val p = PasskeyPending(tabId, frame, origin, rpId, req)
+        if (p.conditional) {
+            passkeys.filter { it.tabId == tabId && it.conditional }.forEach { finish(it, WebAuthn.error("AbortError", "Substituído por um pedido novo.")) }
+            passkeys += p
+            main.postDelayed({ finish(p, WebAuthn.notAllowed("O tempo para escolher acabou.")) }, 10 * 60_000)
+            if (tabId == activeTab()) { changed(); offerConditional(p) }
+            return
+        }
+        if (passkeys.any { it.tabId == tabId && !it.conditional }) return respond(frame, req.id, WebAuthn.notAllowed("Já há um pedido de passkey aberto nesta aba."))
+        passkeys += p
+        main.postDelayed({ finish(p, WebAuthn.notAllowed("O tempo para escolher acabou.")) }, 5 * 60_000)
+        if (tabId == activeTab()) openPasskeySheet(p)
+    }
+
+    private fun candidates(p: PasskeyPending): List<WebAuthn.Candidate> {
+        val v = vault.vault ?: return emptyList()
+        val g = p.req as? WebAuthn.Get ?: return emptyList()
+        return WebAuthn.candidatesFor(v.logins, p.rpId, g.allow)
+    }
+
+    private fun conditionalFor(tabId: String) = passkeys.firstOrNull { it.tabId == tabId && it.conditional }
+
+    /** Login "condicional" (o site espera sem janela): oferece pela barra de aviso. */
+    private fun offerConditional(p: PasskeyPending) {
+        if (vault.status != VaultService.Status.UNLOCKED) return
+        val c = candidates(p)
+        val one = c.singleOrNull()
+        if (one != null) showBanner("Entrar com passkey como ${one.passkey.userName ?: one.itemName}", "Entrar") { sign(p, one) }
+        else if (c.isNotEmpty()) showBanner("${c.size} passkeys para ${p.rpId}", "Escolher") { openSheet(p.tabId) }
+    }
+
+    private fun sign(p: PasskeyPending, c: WebAuthn.Candidate) {
+        if (p.done) return
+        val secret = vault.vault?.passkeySecret(c.itemId, c.passkey.credentialId)
+            ?: return finish(p, WebAuthn.notAllowed("Não foi possível ler a passkey no Bitwarden."))
+        val (privateKey, userHandle) = secret
+        try {
+            // Como o Bitwarden: contador 0 fica 0 (passkey sincronizada); os outros sobem.
+            val counter = if (c.passkey.counter > 0) c.passkey.counter + 1 else 0
+            val a = WebAuthn.makeAssertion(privateKey, WebAuthn.credentialIdBytes(c.passkey.credentialId), userHandle, p.rpId, p.origin,
+                p.req.challenge, counter, uv = true)
+            finish(p, WebAuthn.assertionResponse(a))
+            if (counter > 0) worker.execute { try { vault.updatePasskeyCounter(c.itemId, c.passkey.credentialId, counter) } catch (e: Exception) { } }
+        } catch (e: Exception) {
+            finish(p, WebAuthn.notAllowed("Não foi possível usar a passkey."))
+        } finally { privateKey.fill(0) }
+    }
+
+    private fun openPasskeySheet(p: PasskeyPending) {
+        sheet?.dismiss()
+        passkeySheet?.second?.dismiss()
+        val s = Ui.Sheet(activity, ui())
+        passkeySheet = p to s
+        s.dialog.setOnDismissListener {
+            if (passkeySheet?.first === p) passkeySheet = null
+            if (!p.done && !busy) {
+                val v = vault.vault
+                val c = p.req as? WebAuthn.Create
+                finish(p, if (c != null && v != null && WebAuthn.alreadyRegistered(v.logins, p.rpId, c.exclude))
+                    WebAuthn.error("InvalidStateError", "A passkey já está registrada.") else WebAuthn.notAllowed())
+            }
+        }
+        fillPasskeySheet(p, s, null)
+        s.show()
+    }
+
+    private fun fillPasskeySheet(p: PasskeyPending, s: Ui.Sheet, error: String?) {
+        val u = s.ui; val pal = u.p; val b = s.body
+        b.removeAllViews()
+        val create = p.req as? WebAuthn.Create
+        b.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(u.dp(6), u.dp(4), u.dp(6), u.dp(8))
+            addView(u.icon(R.drawable.ic_key, pal.accent, 24).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = u.dp(12) })
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(u.text(if (create != null) "Salvar passkey no Bitwarden" else "Entrar com passkey", 18f, pal.text, bold = true))
+                addView(u.text(p.rpId + (create?.let { c -> (c.userName ?: c.userDisplayName)?.let { " · $it" } } ?: ""), 13f, pal.muted, lines = 1))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        if (error != null) b.addView(u.text(error, 13f, pal.danger).apply { setPadding(u.dp(6), 0, u.dp(6), u.dp(8)) })
+        if (vault.status != VaultService.Status.UNLOCKED) {
+            unlockForm(s) { fillPasskeySheet(p, s, null); changed() }
+            return
+        }
+        val v = vault.vault!!
+        if (create == null) {
+            val c = candidates(p)
+            if (c.isEmpty()) b.addView(u.text("Nenhuma passkey de ${p.rpId} no Bitwarden.", 14f, pal.muted).apply { setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(10)) })
+            for (x in c) b.addView(u.row(R.drawable.ic_key, x.passkey.userName ?: x.passkey.userDisplayName ?: x.itemName, x.itemName) { sign(p, x) })
+        } else if (WebAuthn.alreadyRegistered(v.logins, p.rpId, create.exclude)) {
+            b.addView(u.text("Você já tem uma passkey de ${p.rpId} no Bitwarden.", 14f, pal.muted).apply { setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(10)) })
+        } else {
+            b.addView(u.caption("ONDE SALVAR"))
+            val targets = VaultMatch.loginsFor(v.logins, p.origin)
+            b.addView(u.row(R.drawable.ic_plus, "Login novo", p.rpId) { savePasskey(p, s, create, null) })
+            for (l in targets) b.addView(u.row(R.drawable.ic_key, l.username?.let { "${l.name} — $it" } ?: l.name,
+                if (l.passkeys.isNotEmpty()) "troca a passkey" else null) { savePasskey(p, s, create, l.id) })
+        }
+        b.addView(u.divider())
+        b.addView(u.row(R.drawable.ic_lock, "Usar outro método (Android)", null) { finish(p, JSONObject().put("fallback", true)) })
+    }
+
+    private fun savePasskey(p: PasskeyPending, s: Ui.Sheet, req: WebAuthn.Create, itemId: String?) {
+        if (busy || p.done) return
+        val att = WebAuthn.makeAttestation(p.rpId, p.origin, req.challenge, uv = true)
+        val pk = NewPasskey(WebAuthn.credentialIdStored(att.credentialId), att.privateKeyPkcs8, p.rpId, req.rpName, req.userId,
+            req.userName, req.userDisplayName, req.residentKey)
+        background("Salvando a passkey…", {
+            try { if (itemId == null) vault.savePasskeyNew(p.rpId, p.origin, pk) else vault.savePasskeyTo(itemId, pk) }
+            finally { att.privateKeyPkcs8.fill(0) }
+        }, onError = { msg -> if (!p.done) fillPasskeySheet(p, s, "Não foi possível salvar a passkey: $msg") }) {
+            finish(p, WebAuthn.attestationResponse(att, req.residentKey))
+            toast("Passkey salva no Bitwarden")
         }
     }
 
@@ -377,6 +542,13 @@ class VaultUi(
             }
         }
 
+        conditionalFor(tabId)?.let { p ->
+            val c = candidates(p)
+            if (c.isNotEmpty()) {
+                b.addView(u.caption("PASSKEYS PARA ${p.rpId.uppercase()}"))
+                for (x in c) b.addView(u.row(R.drawable.ic_key, x.passkey.userName ?: x.passkey.userDisplayName ?: x.itemName, "Entrar") { sign(p, x); s.dismiss() })
+            }
+        }
         b.addView(u.caption(if (site != null) "LOGINS PARA ${site.uppercase()}" else "LOGINS"))
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         fun show(items: List<VaultLogin>, empty: String) {
