@@ -21,6 +21,10 @@ data class Settings(
     val fingerprinting: Boolean = true,
     /** Global Privacy Control: pede aos sites para não vender nem compartilhar dados. */
     val gpc: Boolean = true,
+    /** Guarda o histórico (nunca no Anônimo). */
+    val history: Boolean = true,
+    /** Sugestões de pesquisa do Google na barra (só o texto digitado sai do aparelho). */
+    val searchSuggest: Boolean = true,
     val dnsMode: String = DNS_SECURE,
     val dohUrl: String? = null,
     val theme: String = THEME_SYSTEM,
@@ -36,6 +40,7 @@ data class Settings(
         put("v", 1)
         put("trackers", trackers); put("thirdPartyCookies", thirdPartyCookies); put("urlCleaning", urlCleaning)
         put("httpsOnly", httpsOnly); put("fingerprinting", fingerprinting); put("gpc", gpc)
+        put("history", history); put("searchSuggest", searchSuggest)
         put("dnsMode", dnsMode); put("dohUrl", dohUrl ?: JSONObject.NULL); put("theme", theme)
         put("httpExceptions", JSONArray(httpExceptions.sorted()))
     }.toString()
@@ -76,6 +81,8 @@ data class Settings(
                 httpsOnly = b("httpsOnly", d.httpsOnly),
                 fingerprinting = b("fingerprinting", d.fingerprinting),
                 gpc = b("gpc", d.gpc),
+                history = b("history", d.history),
+                searchSuggest = b("searchSuggest", d.searchSuggest),
                 dnsMode = s("dnsMode", d.dnsMode, setOf(DNS_SECURE, DNS_AUTOMATIC, DNS_OFF)),
                 dohUrl = o.optString("dohUrl", "").takeIf { validDohUrl(it) },
                 theme = s("theme", d.theme, setOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK)),

@@ -36,9 +36,9 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Tema escuro (interface e páginas), páginas de erro em português, idioma das páginas = o do aparelho
 
 **Etapa 4: favoritos e histórico**
-- [ ] Favoritos com pastas, por workspace
-- [ ] Histórico por workspace (nunca no Anônimo), pesquisável, apagar
-- [ ] Sugestões na barra: histórico, favoritos, abas abertas e pesquisas do Google
+- [x] Favoritos com pastas, por workspace (mesmo registro da sincronização do computador)
+- [x] Histórico por workspace (nunca no Anônimo), pesquisável, apagar; pode ser desligado
+- [x] Sugestões na barra: histórico, favoritos, abas abertas e pesquisas do Google, e completar o endereço (casos em `tests/fixtures/suggest-cases.json`, os mesmos do computador)
 
 **Etapa 5: sincronização com o computador**
 - [ ] Mesma cifra do computador (scrypt + AES-256-GCM), testada com arquivos gerados pelo computador

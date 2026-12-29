@@ -76,6 +76,17 @@ class MainActivity : Activity() {
     /** Senhas de uso único dos botões "Abrir mesmo assim" (só HTTPS) → endereço liberado. */
     private val httpTokens = mutableMapOf<String, String>()
 
+    // Sugestões da barra de endereço
+    private lateinit var suggestList: ListView
+    private var suggestions: List<Suggest.Item> = emptyList()
+    private val suggestAdapter = SuggestAdapter()
+    private var settingText = false
+    private var lastTyped = ""
+    private var inlineDone: Suggest.Inline? = null
+    private var searchFor = ""
+    private var searchResults: Pair<String, List<String>>? = null
+    private val searchSoon = Runnable { fetchSearches(searchFor) }
+
     /** Tema da interface: escuro conforme a configuração (ou o sistema). Diálogos usam [ui]. */
     var dark = false
         private set
@@ -135,6 +146,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         save()
+        app.saveHistory()
     }
 
     @Deprecated("Antes do Android 13")
@@ -174,6 +186,12 @@ class MainActivity : Activity() {
             setOnEditorActionListener { _, action, ev ->
                 if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { go(text.toString()); true } else false
             }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { if (!settingText && hasFocus()) typed(s.toString()) }
+            })
+            setOnFocusChangeListener { _, focused -> if (!focused) hideSuggestions() }
         }
         tabsButton = TextView(this).apply {
             gravity = Gravity.CENTER
@@ -204,7 +222,17 @@ class MainActivity : Activity() {
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         root.addView(findBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(gecko, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        suggestList = ListView(this).apply {
+            visibility = View.GONE
+            adapter = suggestAdapter
+            divider = null
+            setOnItemClickListener { _, _, i, _ -> pick(suggestions[i]) }
+        }
+        val content = android.widget.FrameLayout(this).apply {
+            addView(gecko, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(suggestList, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        }
+        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // Android 15+: o app desenha por baixo das barras do sistema; o conteúdo fica entre elas.
         root.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -249,7 +277,13 @@ class MainActivity : Activity() {
     }
 
     private fun go(text: String) {
-        val url = Address.normalize(text) ?: return
+        // Enter com o endereço completado na barra: vai para o completado.
+        val url = inlineDone?.takeIf { it.text == text }?.url ?: Address.normalize(text) ?: return
+        openUrl(url)
+    }
+
+    private fun openUrl(url: String) {
+        hideSuggestions()
         val tab = model.activeTab()
         model.updateTab(tab.id, url = url)
         sessionFor(tab).loadUri(url)
@@ -298,6 +332,7 @@ class MainActivity : Activity() {
                 if (url == null) return
                 model.updateTab(tabId, url = url)
                 if (isActive(tabId) && !address.hasFocus()) address.setText(shown(url))
+                if (keepsHistory(tabId)) { app.history.record(model.tab(tabId)!!.workspaceId, url, ""); app.saveHistorySoon() }
                 saveLater()
             }
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
@@ -336,7 +371,12 @@ class MainActivity : Activity() {
             }
         }
         s.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onTitleChange(session: GeckoSession, title: String?) { model.updateTab(tabId, title = title ?: ""); saveLater() }
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                model.updateTab(tabId, title = title ?: "")
+                val tab = model.tab(tabId)
+                if (tab != null && keepsHistory(tabId) && !title.isNullOrBlank()) { app.history.setTitle(tab.workspaceId, tab.url, title); app.saveHistorySoon() }
+                saveLater()
+            }
             override fun onCloseRequest(session: GeckoSession) = closeTab(tabId)
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) = fullScreen(fullScreen)
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) =
@@ -474,18 +514,24 @@ class MainActivity : Activity() {
         val tab = model.activeTab()
         val pop = PopupMenu(ui, anchor)
         val m = pop.menu
-        m.add(0, 1, 0, "Voltar").isEnabled = tab.id in canGoBack
-        m.add(0, 2, 1, "Avançar").isEnabled = tab.id in canGoForward
-        m.add(0, 3, 2, "Recarregar")
-        m.add(0, 4, 3, "Nova aba")
-        m.add(0, 5, 4, "Nova aba anônima")
-        m.add(0, 6, 5, "Fechar esta aba")
-        m.add(0, 7, 6, "Workspaces…")
-        m.add(0, 8, 7, "Localizar na página")
-        m.add(0, 9, 8, "Compartilhar")
-        m.add(0, 10, 9, "Versão para computador").apply { isCheckable = true; isChecked = tab.id in desktopTabs }
-        m.add(0, 11, 10, "Downloads")
-        m.add(0, 12, 11, "Configurações")
+        val starred = !model.activeWorkspace().temporary && tab.url.startsWith("http") && app.bookmarks.find(tab.workspaceId, tab.url) != null
+        var order = 0
+        fun item(id: Int, label: String) = m.add(0, id, order++, label)
+        item(1, "Voltar").isEnabled = tab.id in canGoBack
+        item(2, "Avançar").isEnabled = tab.id in canGoForward
+        item(3, "Recarregar")
+        item(4, "Nova aba")
+        item(5, "Nova aba anônima")
+        item(6, "Fechar esta aba")
+        if (!model.activeWorkspace().temporary && tab.url.startsWith("http")) item(13, if (starred) "Editar favorito ★" else "Adicionar aos favoritos ☆")
+        item(14, "Favoritos")
+        item(15, "Histórico")
+        item(7, "Workspaces…")
+        item(8, "Localizar na página")
+        item(9, "Compartilhar")
+        item(10, "Versão para computador").apply { isCheckable = true; isChecked = tab.id in desktopTabs }
+        item(11, "Downloads")
+        item(12, "Configurações")
         pop.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> sessionFor(tab).goBack()
@@ -500,6 +546,9 @@ class MainActivity : Activity() {
                 10 -> toggleDesktop(tab)
                 11 -> showDownloads()
                 12 -> startActivity(Intent(this, SettingsActivity::class.java))
+                13 -> starPage(tab)
+                14 -> showBookmarks(null)
+                15 -> showHistory("")
             }
             true
         }
@@ -563,6 +612,7 @@ class MainActivity : Activity() {
         val run = {
             if (gecko.session != null && model.tabsOf(ws.id).any { sessions[it.id] === gecko.session }) gecko.releaseSession()
             apply(model.deleteWorkspace(ws.id))
+            if (!ws.temporary) app.forgetWorkspace(ws.id)
             show()
         }
         if (ws.temporary) { run(); return }
@@ -755,6 +805,220 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             stateFile.failWrite(out)
         }
+    }
+
+    // ------------------------------------------------------------ histórico, favoritos e sugestões
+
+    private fun keepsHistory(tabId: String): Boolean {
+        val ws = model.tab(tabId)?.let { model.workspace(it.workspaceId) } ?: return false
+        return !ws.temporary && app.settings.history
+    }
+
+    /** O que foi digitado na barra: sugestões, completar o endereço e pedir pesquisas ao Google. */
+    private fun typed(text: String) {
+        val deleting = text.length <= lastTyped.length
+        lastTyped = text
+        inlineDone = null
+        val ws = model.activeWorkspace()
+        val q = text.trim()
+        if (q.isEmpty()) { hideSuggestions(); return }
+        refreshSuggestions(q)
+        // Completar na barra (como no computador), só ao digitar para a frente.
+        val inline = if (deleting) null else Suggest.inline(text, suggestions.firstOrNull())
+        if (inline != null) {
+            settingText = true
+            address.setText(inline.text)
+            address.setSelection(text.length, inline.text.length)
+            settingText = false
+            inlineDone = inline
+        }
+        main.removeCallbacks(searchSoon)
+        if (app.settings.searchSuggest && !ws.temporary && SearchSuggest.worth(q)) { searchFor = q; main.postDelayed(searchSoon, 150) }
+    }
+
+    private fun refreshSuggestions(q: String) {
+        val ws = model.activeWorkspace()
+        val active = model.activeTab().id
+        val history = if (ws.temporary) emptyList() else app.history.search(ws.id, q).map { Suggest.Page(it.url, it.title) }
+        val bookmarks = if (ws.temporary) emptyList() else app.bookmarks.links(ws.id).map { Suggest.Page(it.url, it.title) }
+        val tabs = model.tabsOf(ws.id).filter { it.id != active }.map { Suggest.Page(it.url, it.title, it.id) }
+        val searches = searchResults?.takeIf { it.first.equals(q, true) }?.second ?: emptyList()
+        suggestions = Suggest.build(q, history, bookmarks, tabs, searches)
+        suggestAdapter.notifyDataSetChanged()
+        suggestList.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** Só sai o texto digitado: sem cookies (anônimo), sem a página aberta. Falhou = sem sugestões. */
+    private fun fetchSearches(q: String) {
+        val req = org.mozilla.geckoview.WebRequest.Builder(SearchSuggest.API + Address.encodeUriComponent(q)).build()
+        org.mozilla.geckoview.GeckoWebExecutor(runtime).fetch(req, org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS).accept({ r ->
+            val body = r?.body ?: return@accept
+            Thread {
+                val list = try { SearchSuggest.parse(body.use { String(it.readBytes(), Charsets.UTF_8) }, q) } catch (e: Exception) { emptyList() }
+                runOnUiThread {
+                    searchResults = q to list
+                    val now = (inlineDone?.let { address.text.toString().substring(0, address.selectionStart.coerceAtLeast(0)) } ?: address.text.toString()).trim()
+                    if (address.hasFocus() && now.equals(q, true)) refreshSuggestions(q)
+                }
+            }.start()
+        }, { })
+    }
+
+    private fun hideSuggestions() {
+        main.removeCallbacks(searchSoon)
+        if (::suggestList.isInitialized) suggestList.visibility = View.GONE
+        lastTyped = ""
+    }
+
+    private fun pick(s: Suggest.Item) {
+        if (s.kind == Suggest.Kind.TAB && s.tabId != null && model.tab(s.tabId) != null) {
+            hideSuggestions(); address.clearFocus()
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+            model.activateTab(s.tabId); show()
+        } else openUrl(s.url)
+    }
+
+    private inner class SuggestAdapter : android.widget.BaseAdapter() {
+        override fun getCount() = suggestions.size
+        override fun getItem(i: Int) = suggestions[i]
+        override fun getItemId(i: Int) = i.toLong()
+        override fun getView(i: Int, convert: View?, parent: ViewGroup): View {
+            val s = suggestions[i]
+            val ink = if (dark) Color.parseColor("#e8e8ec") else Color.parseColor("#1c1b22")
+            val sub = if (dark) Color.parseColor("#a8a8b3") else Color.parseColor("#5b5b66")
+            val row = LinearLayout(this@MainActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                setBackgroundColor(if (dark) C_BG_DARK else Color.WHITE)
+            }
+            row.addView(TextView(this@MainActivity).apply {
+                text = when (s.kind) { Suggest.Kind.SEARCH -> "🔍"; Suggest.Kind.HISTORY -> "🕘"; Suggest.Kind.BOOKMARK -> "★"; Suggest.Kind.TAB -> "⧉" }
+                textSize = 16f; setTextColor(sub); gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(30), -2))
+            row.addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(context).apply { text = s.title.ifBlank { Suggest.bareUrl(s.url) }; textSize = 15f; setTextColor(ink); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+                if (s.kind != Suggest.Kind.SEARCH) addView(TextView(context).apply {
+                    text = (if (s.kind == Suggest.Kind.TAB) "Ir para a aba · " else "") + Suggest.bareUrl(s.url)
+                    textSize = 12f; setTextColor(sub); isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            return row
+        }
+    }
+
+    /** ☆: adiciona e já abre a edição (nome, pasta); ★: edita. */
+    private fun starPage(tab: Tab) {
+        val existing = app.bookmarks.find(tab.workspaceId, tab.url)
+        val b = existing ?: app.bookmarks.add(tab.workspaceId, tab.title, tab.url).also {
+            app.saveBookmarks()
+            Toast.makeText(this, "Adicionado aos favoritos", Toast.LENGTH_SHORT).show()
+        }
+        editBookmark(b) { }
+    }
+
+    private fun editBookmark(b: Bookmark, done: () -> Unit) {
+        val title = EditText(ui).apply { setText(b.title); isSingleLine = true; hint = "Nome" }
+        val url = EditText(ui).apply { setText(b.url); isSingleLine = true; hint = "Endereço"; inputType = EditorInfo.TYPE_TEXT_VARIATION_URI }
+        val where = TextView(ui).apply {
+            text = "Pasta: " + (app.bookmarks.path(b.parentId).joinToString(" › ") { it.title }.ifEmpty { "Favoritos" })
+            setPadding(0, dp(12), 0, 0)
+        }
+        val box = LinearLayout(ui).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0)
+            addView(title); if (!b.folder) addView(url); addView(where)
+        }
+        AlertDialog.Builder(ui).setTitle(if (b.folder) "Editar pasta" else "Editar favorito").setView(box)
+            .setPositiveButton("Salvar") { _, _ ->
+                val u = if (b.folder) null else Address.normalize(url.text.toString())
+                app.bookmarks.edit(b.id, title.text.toString(), u); app.saveBookmarks(); done()
+            }
+            .setNeutralButton("Mover…") { _, _ -> moveBookmark(b, done) }
+            .setNegativeButton("Excluir") { _, _ -> app.bookmarks.remove(b.id); app.saveBookmarks(); done() }
+            .show()
+    }
+
+    private fun moveBookmark(b: Bookmark, done: () -> Unit) {
+        val targets = listOf<Bookmark?>(null) + app.bookmarks.folderTargets(b.id)
+        val labels = targets.map { t -> if (t == null) "Favoritos (topo)" else app.bookmarks.path(t.id).joinToString(" › ") { it.title } }
+        AlertDialog.Builder(ui).setTitle("Mover “${b.title}” para").setItems(labels.toTypedArray()) { _, i ->
+            app.bookmarks.move(b.id, targets[i]?.id); app.saveBookmarks(); done()
+        }.setNegativeButton("Cancelar", null).show()
+    }
+
+    /** Favoritos do workspace, pasta por pasta. Toque abre; toque e segure edita. */
+    private fun showBookmarks(folderId: String?) {
+        val ws = model.activeWorkspace()
+        if (ws.temporary) { Toast.makeText(this, "O espaço Anônimo não tem favoritos", Toast.LENGTH_SHORT).show(); return }
+        val folder = app.bookmarks.get(folderId)
+        val items = app.bookmarks.children(ws.id, folder?.id)
+        val rows = (if (folder != null) listOf("⬑  Voltar") else emptyList()) +
+            items.map { (if (it.folder) "📁  " else "★  ") + it.title }
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, rows) }
+        val offset = if (folder != null) 1 else 0
+        val dialog = AlertDialog.Builder(ui)
+            .setTitle(if (folder == null) "Favoritos — ${ws.name}" else app.bookmarks.path(folder.id).joinToString(" › ") { it.title })
+            .setMessage(if (items.isEmpty()) "Nada aqui ainda. No menu, “Adicionar aos favoritos” guarda a página aberta." else "Toque para abrir; toque e segure para editar, mover ou excluir.")
+            .setView(list)
+            .setPositiveButton("Nova pasta") { _, _ ->
+                askName("Nova pasta", "") { app.bookmarks.addFolder(ws.id, it, folder?.id); app.saveBookmarks(); showBookmarks(folder?.id) }
+            }
+            .setNegativeButton("Fechar", null)
+            .create()
+        list.setOnItemClickListener { _, _, i, _ ->
+            dialog.dismiss()
+            if (i < offset) { showBookmarks(folder?.parentId); return@setOnItemClickListener }
+            val b = items[i - offset]
+            if (b.folder) showBookmarks(b.id) else openUrl(b.url)
+        }
+        list.setOnItemLongClickListener { _, _, i, _ ->
+            if (i < offset) return@setOnItemLongClickListener false
+            val b = items[i - offset]
+            dialog.dismiss()
+            if (b.folder) editBookmark(b) { showBookmarks(folder?.id) }
+            else AlertDialog.Builder(ui).setTitle(b.title).setItems(arrayOf("Abrir em nova aba", "Editar, mover ou excluir")) { _, k ->
+                if (k == 0) newTab(b.url) else editBookmark(b) { showBookmarks(folder?.id) }
+            }.show()
+            true
+        }
+        dialog.show()
+    }
+
+    /** Histórico do workspace, mais recente primeiro, com busca. */
+    private fun showHistory(query: String) {
+        val ws = model.activeWorkspace()
+        if (ws.temporary) { Toast.makeText(this, "O espaço Anônimo não guarda histórico", Toast.LENGTH_SHORT).show(); return }
+        val visits = app.history.recent(ws.id, query, 300)
+        val fmt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        val rows = visits.map { v -> "${v.title.ifBlank { Suggest.bareUrl(v.url) }}\n${Suggest.bareUrl(v.url)} · ${fmt.format(java.util.Date(v.lastVisit))}" }
+        val search = EditText(ui).apply { hint = "Pesquisar no histórico"; isSingleLine = true; setText(query); imeOptions = EditorInfo.IME_ACTION_SEARCH }
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, rows) }
+        val box = LinearLayout(ui).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0)
+            addView(search); addView(list, LinearLayout.LayoutParams(-1, dp(420)))
+        }
+        val dialog = AlertDialog.Builder(ui)
+            .setTitle("Histórico — ${ws.name}")
+            .setMessage(when {
+                !app.settings.history -> "O histórico está desligado nas configurações."
+                visits.isEmpty() -> "Nada encontrado."
+                else -> "Toque para abrir; toque e segure para apagar."
+            })
+            .setView(box)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Apagar tudo") { _, _ ->
+                AlertDialog.Builder(ui).setTitle("Apagar o histórico de “${ws.name}”?")
+                    .setPositiveButton("Apagar") { _, _ -> app.history.clearWorkspace(ws.id); app.saveHistory() }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+            .create()
+        search.setOnEditorActionListener { _, _, _ -> dialog.dismiss(); showHistory(search.text.toString()); true }
+        list.setOnItemClickListener { _, _, i, _ -> dialog.dismiss(); openUrl(visits[i].url) }
+        list.setOnItemLongClickListener { _, _, i, _ ->
+            app.history.delete(ws.id, visits[i].url); app.saveHistorySoon()
+            dialog.dismiss(); showHistory(search.text.toString()); true
+        }
+        dialog.show()
     }
 
     companion object {

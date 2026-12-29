@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { bareUrl, buildSuggestions, inlineCompletion, type SuggestSources } from '../../src/shared/suggest';
 
 const src = (p: Partial<SuggestSources>): SuggestSources => ({ history: [], bookmarks: [], tabs: [], ...p });
@@ -73,5 +75,16 @@ describe('sugestões de pesquisa (buscador) junto com as locais', () => {
     const s = buildSuggestions('receita bolo', src({ history: [{ url: 'https://tudogostoso.com/bolo', title: 'Receita de bolo' }], searches: ['receita bolo de cenoura'] }));
     expect(s.map((x) => x.kind)).toEqual(['search', 'history']);
     expect(inlineCompletion('receita', s[0])).toBeNull();
+  });
+});
+
+// Os mesmos casos valem para o app Android (android/app/src/test/.../SuggestTest.kt).
+describe('sugestões: casos compartilhados com o Android', () => {
+  const file = path.join(__dirname, '../fixtures/suggest-cases.json');
+  const cases = JSON.parse(fs.readFileSync(file, 'utf8')) as { name: string; text: string; sources: SuggestSources; expected: unknown; inline: unknown }[];
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const s = buildSuggestions(c.text, c.sources);
+    expect(s).toEqual(c.expected);
+    expect(inlineCompletion(c.text.trim(), s[0])).toEqual(c.inline);
   });
 });

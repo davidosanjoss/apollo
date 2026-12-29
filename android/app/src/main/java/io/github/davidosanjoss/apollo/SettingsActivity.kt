@@ -75,6 +75,16 @@ class SettingsActivity : Activity() {
         toggle("Dificultar impressão digital", "Esconde detalhes que identificam o celular.", s.fingerprinting) { v -> update { it.copy(fingerprinting = v) } }
         toggle("Pedir para não vender meus dados (GPC)", "Envia o sinal Global Privacy Control aos sites.", s.gpc) { v -> update { it.copy(gpc = v) } }
 
+        section("Histórico e sugestões")
+        toggle("Guardar histórico", "Por workspace; o espaço Anônimo nunca guarda.", s.history) { v -> update { it.copy(history = v) } }
+        toggle("Sugestões de pesquisa do Google", "Ao digitar na barra, só o texto vai para o Google (sem cookies).", s.searchSuggest) { v -> update { it.copy(searchSuggest = v) } }
+        action("Apagar todo o histórico", "De todos os workspaces.") {
+            confirm("Apagar todo o histórico?") {
+                app.history.clear(); app.saveHistory()
+                Toast.makeText(this, "Histórico apagado", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         if (s.httpExceptions.isNotEmpty()) {
             section("Sites liberados sem HTTPS")
             note("Toque para tirar da lista.")

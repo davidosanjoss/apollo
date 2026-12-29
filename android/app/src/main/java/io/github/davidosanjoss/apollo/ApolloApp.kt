@@ -32,6 +32,32 @@ class ApolloApp : Application() {
     val permissionMemory: PermissionMemory by lazy { PermissionMemory(prefs.getString("permissions", null)) }
     fun savePermissions() { prefs.edit().putString("permissions", permissionMemory.toJson()).apply() }
 
+    private fun readJson(name: String): org.json.JSONObject? = try {
+        org.json.JSONObject(String(android.util.AtomicFile(java.io.File(filesDir, name)).readFully(), Charsets.UTF_8))
+    } catch (e: Exception) { null }
+
+    private fun writeJson(name: String, json: org.json.JSONObject) {
+        val f = android.util.AtomicFile(java.io.File(filesDir, name))
+        val out = f.startWrite()
+        try { out.write(json.toString().toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out) }
+    }
+
+    val bookmarks: Bookmarks by lazy { Bookmarks.fromJson(readJson("bookmarks.json")) }
+    fun saveBookmarks() = writeJson("bookmarks.json", bookmarks.toJson())
+
+    val history: History by lazy { History.fromJson(readJson("history.json")).also { it.prune() } }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saveHistoryNow = Runnable { writeJson("history.json", history.toJson()) }
+    /** O histórico muda a cada página: grava com atraso, de uma vez. */
+    fun saveHistorySoon() { main.removeCallbacks(saveHistoryNow); main.postDelayed(saveHistoryNow, 3000) }
+    fun saveHistory() { main.removeCallbacks(saveHistoryNow); saveHistoryNow.run() }
+
+    /** Workspace excluído: some com os favoritos, o histórico e as permissões dele. */
+    fun forgetWorkspace(id: String) {
+        bookmarks.removeWorkspace(id); saveBookmarks()
+        history.clearWorkspace(id); saveHistory()
+    }
+
     private var loadedSettings: Settings? = null
     val settings: Settings
         get() = loadedSettings ?: Settings.fromJson(prefs.getString("settings", null)).also { loadedSettings = it }
