@@ -1,0 +1,26 @@
+{
+  "_sobre": "Barra de endereço: o que se digita → o endereço aberto (null = nada). Usado pelos testes do computador (tests/unit/url.test.ts) e do Android (AddressTest.kt), para os dois decidirem igual.",
+  "cases": [
+    ["", null],
+    ["   ", null],
+    ["https://example.com/a?b=1", "https://example.com/a?b=1"],
+    ["http://example.com", "http://example.com"],
+    ["apollo://home", "apollo://home"],
+    ["about:blank", "about:blank"],
+    ["example.com", "https://example.com"],
+    ["  outlook.office.com/mail  ", "https://outlook.office.com/mail"],
+    ["como fazer pão", "https://www.google.com/search?q=como%20fazer%20p%C3%A3o"],
+    ["electron", "https://www.google.com/search?q=electron"],
+    ["node.js tutorial", "https://www.google.com/search?q=node.js%20tutorial"],
+    ["localhost", "http://localhost"],
+    ["localhost:3000", "http://localhost:3000"],
+    ["localhost:5173/app", "http://localhost:5173/app"],
+    ["example.com:8443", "https://example.com:8443"],
+    ["example.com:8443/x", "https://example.com:8443/x"],
+    ["192.168.0.1", "http://192.168.0.1"],
+    ["10.0.0.5:8080/admin", "http://10.0.0.5:8080/admin"],
+    ["c++: ponteiros", "https://www.google.com/search?q=c%2B%2B%3A%20ponteiros"],
+    ["nota:10", "https://www.google.com/search?q=nota%3A10"],
+    ["a&b=c (teste)!*'~", "https://www.google.com/search?q=a%26b%3Dc%20(teste)!*'~"]
+  ]
+}

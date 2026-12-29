@@ -1,0 +1,12 @@
+# Gradle e Android Studio
+.gradle/
+.kotlin/
+local.properties
+*.iml
+captures/
+# APKs e chaves de assinatura (nunca versionar)
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties

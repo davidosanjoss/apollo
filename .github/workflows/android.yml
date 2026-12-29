@@ -1,0 +1,35 @@
+name: Android
+
+# App Android (android/): testes unitários e o APK de depuração. Só roda quando o app ou os
+# casos compartilhados com o computador (tests/fixtures) mudam. Não é checagem obrigatória.
+on:
+  push:
+    branches: [dev]
+    paths: ['android/**', 'tests/fixtures/**', '.github/workflows/android.yml']
+  pull_request:
+    branches: [main, dev]
+    paths: ['android/**', 'tests/fixtures/**', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (testes e APK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: SDK do Android 37.2 (pedida pelo GeckoView)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Testes unitários
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: APK de depuração
+        run: ./gradlew --no-daemon :app:assembleDebug
