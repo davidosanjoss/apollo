@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var tabsButton: TextView
     private lateinit var progress: ProgressBar
     private lateinit var toolbar: LinearLayout
+    private lateinit var topBar: FrameLayout
     private lateinit var addressBox: LinearLayout
     private lateinit var pageButtons: List<View>
     private lateinit var shieldButton: ImageView
@@ -256,6 +257,7 @@ class MainActivity : Activity() {
                 if (!focused) hideSuggestions()
                 // Digitando: o campo fica todo para o texto.
                 pageButtons.forEach { it.visibility = if (focused) View.GONE else View.VISIBLE }
+                if (focused) showBar(true)
                 if (!focused) refreshPageButtons()
             }
         }
@@ -286,9 +288,17 @@ class MainActivity : Activity() {
         findBar = buildFindBar()
         gecko = GeckoView(this)
 
-        root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-        root.addView(findBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Cabeçalho (endereço + localizar), com a barra de progresso na borda de baixo: fica
+        // sobre a página e some junto com a barra de baixo ao rolar.
+        topBar = FrameLayout(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(findBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, FrameLayout.LayoutParams(-1, -2))
+            addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
+            isClickable = true // toque no cabeçalho não passa para a página
+        }
         suggestList = ListView(this).apply {
             visibility = View.GONE
             adapter = suggestAdapter
@@ -320,13 +330,17 @@ class MainActivity : Activity() {
             addView(gecko, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(bottomBar, android.widget.FrameLayout.LayoutParams(-1, dp(BAR_DP), Gravity.BOTTOM))
             addView(suggestList, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            addView(topBar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
         contentFrame = content
         vaultUi = VaultUi(this, app, { u }, { contentFrame }, { if (barHidden || bottomBar.visibility != View.VISIBLE) 0 else dp(BAR_DP) },
             { model.activeTab().id }, { model.tab(it)?.url }, { refreshPageButtons() })
-        // A página sabe da barra: elementos fixos embaixo ficam acima dela.
-        gecko.setDynamicToolbarMaxHeight(dp(BAR_DP))
+        // A página sabe das barras: elementos fixos ficam entre elas, e o tamanho dela não muda
+        // quando elas somem (nada pula).
         bottomBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clipPage() }
+        topBar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) clipPage()
+        }
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // Android 15+: o app desenha por baixo das barras do sistema; o conteúdo fica entre elas.
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -339,18 +353,31 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ barra de baixo
 
+    private var lastMaxBars = -1
+
+    /**
+     * A página fica do tamanho da tela inteira, descida pelo cabeçalho visível; o que as barras
+     * cobrem embaixo (a de baixo e o pedaço que desceu) é avisado ao Gecko como recorte.
+     */
     private fun clipPage() {
-        val visible = (bottomBar.height - bottomBar.translationY).toInt().coerceAtLeast(0)
-        gecko.setVerticalClipping(if (bottomBar.visibility == View.VISIBLE) -visible else 0)
+        val top = if (topBar.visibility == View.VISIBLE) (topBar.height + topBar.translationY).coerceAtLeast(0f) else 0f
+        val bottom = if (bottomBar.visibility == View.VISIBLE) (bottomBar.height - bottomBar.translationY).coerceAtLeast(0f) else 0f
+        gecko.translationY = top
+        gecko.setVerticalClipping(-(top + bottom).toInt())
+        suggestList.translationY = top
+        val max = (if (topBar.visibility == View.VISIBLE) topBar.height else 0) + (if (bottomBar.visibility == View.VISIBLE) bottomBar.height else 0)
+        if (max != lastMaxBars) { lastMaxBars = max; gecko.setDynamicToolbarMaxHeight(max) }
     }
 
+    /** As duas barras somem e voltam juntas (o cabeçalho fica enquanto o endereço ou o localizar estão em uso). */
     private fun showBar(show: Boolean) {
+        val keep = !show && (address.hasFocus() || findBar.visibility == View.VISIBLE)
+        if (keep) return
         if (show == !barHidden && bottomBar.animation == null) return
         barHidden = !show
-        bottomBar.animate().translationY(if (show) 0f else bottomBar.height.toFloat())
-            .setDuration(if (reduceMotion()) 0 else 200)
-            .setUpdateListener { clipPage() }
-            .start()
+        val d = if (reduceMotion()) 0L else 200L
+        bottomBar.animate().translationY(if (show) 0f else bottomBar.height.toFloat()).setDuration(d).setUpdateListener { clipPage() }.start()
+        topBar.animate().translationY(if (show) 0f else -topBar.height.toFloat()).setDuration(d).setUpdateListener { clipPage() }.start()
     }
 
     private fun reduceMotion() = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -645,7 +672,7 @@ class MainActivity : Activity() {
     }
 
     private fun fullScreen(on: Boolean) {
-        toolbar.visibility = if (on) View.GONE else View.VISIBLE
+        topBar.visibility = if (on) View.GONE else View.VISIBLE
         bottomBar.visibility = if (on) View.GONE else View.VISIBLE
         clipPage()
         window.insetsController?.let {
@@ -1354,6 +1381,7 @@ class MainActivity : Activity() {
     }
 
     private fun showFind() {
+        showBar(true)
         findBar.visibility = View.VISIBLE
         findInput.requestFocus()
         main.post { getSystemService(InputMethodManager::class.java).showSoftInput(findInput, 0) }
