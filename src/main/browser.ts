@@ -112,7 +112,7 @@ import { PIP_HAS_VIDEO, PIP_TOGGLE, PIP_WAIT_CLOSE, PIP_WORLD } from './pip';
 import { DEFAULT_DOWNLOAD_KEEP_DAYS, DOWNLOAD_KEEP_DAYS, SPEECH_RATES } from '../shared/types';
 import type { UpdateCheck } from './update-check';
 import type { SyncService } from './sync/service';
-import type { ApplyHooks } from './sync/local';
+import { otherDevices, type ApplyHooks } from './sync/local';
 import { nextZoom, zoomKey, zoomPercent } from './zoom';
 import { buildContextMenu, type ContextAction, type ContextInfo, type ContextItem } from './context-menu';
 import type { NetworkPipeline } from './network';
@@ -4661,6 +4661,7 @@ export class Browser {
       historyView: this.historyQuery === null ? null : {
         query: this.historyQuery,
         entries: this.store.recentHistory(ws.id, this.historyQuery).map(({ url, title, lastVisit }) => ({ url, title, lastVisit })),
+        devices: this.historyQuery ? [] : otherDevices(this.store),
       },
       fullscreen: this.pageFullscreenTabId && this.pageFullscreenTabId === ws.activeTabId ? 'page'
         : this.windowFullscreen ? 'window' : null,

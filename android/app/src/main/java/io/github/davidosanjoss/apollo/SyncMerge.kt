@@ -9,7 +9,7 @@ import org.json.JSONObject
  * celular não conhece passam intactos. Casos em tests/fixtures/sync-merge-cases.json.
  */
 object SyncMerge {
-    val COLLECTIONS = listOf("workspaces", "bookmarks", "panels", "customizations", "prefs")
+    val COLLECTIONS = listOf("workspaces", "bookmarks", "panels", "customizations", "prefs", "devices")
 
     /** coleção → id → registro (Map<String, Any?> ou, em prefs, String). */
     class Data(val c: Map<String, MutableMap<String, Any?>> = COLLECTIONS.associateWith { linkedMapOf() }) {
@@ -28,6 +28,8 @@ object SyncMerge {
         if (json.optInt("v") != 1) throw IllegalStateException("formato de sincronização desconhecido")
         val d = Data()
         for (col in COLLECTIONS) {
+            // "devices" veio depois (1.4): arquivo de versão anterior não tem.
+            if (col == "devices" && !json.has(col)) continue
             val o = json.optJSONObject(col) ?: throw IllegalStateException("coleção inválida: $col")
             for (k in o.keys()) d[col][k] = fromJson(o.get(k))
         }

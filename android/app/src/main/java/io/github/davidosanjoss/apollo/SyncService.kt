@@ -153,7 +153,8 @@ class SyncService(private val ctx: Context) {
     fun disconnect() {
         cancelConnect()
         secrets = null
-        prefs.edit().clear().apply()
+        val id = prefs.getString("device-id", null)
+        prefs.edit().clear().putString("device-id", id).apply()
         store.base = null
         lastSync = 0
         set(Status.OFF)
@@ -189,13 +190,28 @@ class SyncService(private val ctx: Context) {
         }
     }
 
+    /** Id fixo deste celular na lista de aparelhos; o nome é o do aparelho. */
+    fun device(): SyncLocal.ThisDevice {
+        val id = prefs.getString("device-id", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("device-id", it).apply() }
+        val name = android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+        return SyncLocal.ThisDevice(id, name)
+    }
+
+    /** Abas abertas nos outros aparelhos (da última sincronização). */
+    fun otherDevices(): List<SyncLocal.Device> {
+        if (secrets == null) return emptyList()
+        val base = try { store.base?.let { SyncMerge.parse(JSONObject(it)) } } catch (e: Exception) { null }
+        return SyncLocal.otherDevices(base, prefs.getString("device-id", null))
+    }
+
     private fun cycle() {
         val s = secrets ?: return
         val l = local ?: return
         set(Status.SYNCING)
         try {
             val cloud = SyncCloud.Client(s.creds, http, { saveSecrets() })
-            SyncEngine(store, l).cycle(object : SyncEngine.CloudFile {
+            SyncEngine(store, l, device()).cycle(object : SyncEngine.CloudFile {
                 override fun download() = cloud.download()
                 override fun upload(data: ByteArray) = cloud.upload(data)
             }, s.passphrase)

@@ -45,7 +45,7 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Mesma mesclagem do computador (casos compartilhados em `tests/fixtures/sync-merge-cases.json`)
 - [x] Entrar no Google Drive ou no OneDrive (mesmo ID de aplicativo do computador; login no navegador do sistema, que volta para 127.0.0.1; conexão cifrada pelo Keystore)
 - [x] Workspaces (nome, cor, ordem) e favoritos sincronizados; o resto do arquivo (painéis, personalizações, preferências e campos do computador) passa intacto
-- [ ] Abas abertas de cada aparelho: "Abas do computador" no celular e "Abas do celular" no computador
+- [x] Abas abertas de cada aparelho: menu → Abas de outros aparelhos no celular; no computador, no topo do Histórico (precisa do Apollo 1.4 no computador)
 
 **Etapa 6: o resto do computador**
 - [x] Grupos de abas (nome, cor, recolher; tocar e segurar na lista de abas)

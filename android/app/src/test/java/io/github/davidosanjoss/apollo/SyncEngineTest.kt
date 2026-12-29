@@ -30,7 +30,7 @@ class SyncEngineTest {
             override val bookmarks get() = this@Phone.bookmarks
             override fun deleteWorkspace(localId: String) { deleted += localId; model.deleteWorkspace(localId); bookmarks.removeWorkspace(localId) }
             override fun changed() {}
-        }) { 1000L }
+        }, SyncLocal.ThisDevice("cel", "Pixel")) { 1000L }
     }
 
     private fun data(c: FakeCloud) = SyncMerge.parse(JSONObject(SyncCrypto.open(c.bytes!!, pass)))
@@ -48,6 +48,9 @@ class SyncEngineTest {
         assertEquals(520, rec(up, "panels", "p")["width"])
         assertEquals("0", up["prefs"]["spellcheck"])
         assertEquals(setOf("a", "local1"), up["workspaces"].keys)
+        @Suppress("UNCHECKED_CAST")
+        val me = up["devices"]["cel"] as Map<String, Any?>
+        assertEquals("Pixel", me["name"]); assertEquals("android", me["kind"]); assertEquals(1000L, (me["updatedAt"] as Number).toLong())
         assertEquals(fixture.getString("salt"), JSONObject(String(cloud.bytes!!)).getString("salt")) // mesmo sal: os outros abrem
         assertEquals(1000L, phone.store.last)
 
@@ -109,5 +112,32 @@ class SyncEngineTest {
         phone.model.openIncognito("https://x.com/")
         phone.engine.cycle(cloud, pass)
         assertEquals(listOf("Principal"), data(cloud)["workspaces"].values.map { (it as Map<*, *>)["name"] })
+    }
+
+    @Test
+    fun abasVaoNaListaDeAparelhosSemOAnonimoEOProprioRegistroVolta() {
+        val cloud = FakeCloud(null)
+        val phone = Phone()
+        phone.model.updateTab(phone.model.activeTab().id, url = "https://a.com/", title = "A")
+        phone.model.openIncognito("https://segredo.com/")
+        phone.engine.cycle(cloud, pass)
+        @Suppress("UNCHECKED_CAST")
+        fun tabs() = (data(cloud)["devices"]["cel"] as Map<String, Any?>)["tabs"] as List<Map<String, Any?>>
+        assertEquals(listOf("https://a.com/"), tabs().map { it["url"] })
+        // Só abas mudaram: o "mudou algo?" de cada minuto não dispara (vão na próxima sincronização).
+        phone.model.newTab("https://b.com/", phone.model.workspaces().first().id)
+        assertEquals(false, phone.engine.changedHere())
+        // Um computador antigo (1.3) reenviou o arquivo sem "devices": o registro daqui volta.
+        val old = data(cloud).also { it["devices"].clear() }
+        cloud.bytes = SyncCrypto.seal(old.toJson().toString().replace(",\"devices\":{}", ""), pass, SyncCrypto.salt(cloud.bytes!!))
+        phone.engine.cycle(cloud, pass)
+        assertEquals(listOf("https://a.com/", "https://b.com/"), tabs().map { it["url"] })
+        // E os outros aparelhos aparecem para a tela.
+        val withPc = data(cloud).also { it["devices"]["pc"] = linkedMapOf<String, Any?>("name" to "PC", "kind" to "desktop", "updatedAt" to 999L, "tabs" to listOf(mapOf("title" to "X", "url" to "https://x.com/"))) }
+        cloud.bytes = SyncCrypto.seal(withPc.toJson().toString(), pass, SyncCrypto.salt(cloud.bytes!!))
+        phone.engine.cycle(cloud, pass)
+        val others = SyncLocal.otherDevices(SyncMerge.parse(JSONObject(phone.store.base!!)), "cel")
+        assertEquals(listOf("PC"), others.map { it.name })
+        assertEquals(listOf("X" to "https://x.com/"), others.single().tabs)
     }
 }

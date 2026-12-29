@@ -2,7 +2,9 @@
 
 O Apollo sincroniza **workspaces, favoritos (com pastas), painéis, personalizações e algumas preferências** (corretor, histórico ligado/desligado, barra de favoritos, downloads, vídeo flutuante, modo leitura) pelo **Google Drive** ou pelo **OneDrive**.
 
-Não sincroniza: abas, histórico, cookies, logins, senhas, permissões de sites, DNS, módulos e workspaces temporários.
+Também leva as **abas abertas** de cada aparelho, só para mostrar no Histórico ("abas de outros aparelhos"): nada é aberto ou fechado sozinho; as do espaço Anônimo nunca vão; aparelho parado há mais de 30 dias sai da lista.
+
+Não sincroniza: histórico, cookies, logins, senhas, permissões de sites, DNS, módulos e workspaces temporários.
 
 ## Como funciona
 
@@ -36,7 +38,7 @@ O Google e a Microsoft só deixam um programa acessar o Drive/OneDrive com um "I
 
 ## No celular (Android)
 
-Configurações → Sincronização, com a **mesma nuvem, o mesmo ID de aplicativo e a mesma senha** do computador. O login abre no navegador do sistema e volta para o Apollo sozinho (endereço `127.0.0.1` no próprio celular). O celular sincroniza **workspaces (nome, cor e ordem) e favoritos**; o resto do arquivo (painéis, personalizações, preferências, ícones e hibernação dos workspaces) ele não usa e devolve intacto. A conexão fica cifrada pelo Keystore do Android.
+Configurações → Sincronização, com a **mesma nuvem, o mesmo ID de aplicativo e a mesma senha** do computador. O login abre no navegador do sistema e volta para o Apollo sozinho (endereço `127.0.0.1` no próprio celular). O celular sincroniza **workspaces (nome, cor e ordem), favoritos e as abas abertas** (menu → Abas de outros aparelhos); o resto do arquivo (painéis, personalizações, preferências, ícones e hibernação dos workspaces) ele não usa e devolve intacto. A conexão fica cifrada pelo Keystore do Android.
 
 ## Desconectar
 

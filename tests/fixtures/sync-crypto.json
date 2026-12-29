@@ -2,7 +2,7 @@
   "passphrase": "Senha de teste ção 🔑",
   "salt": "AAECAwQFBgcICQoLDA0ODw==",
   "key": "55d4cdea6fcbcf3dda22599fd3d249a1cb11efd7e4f7b458668f963dd8b1970c",
-  "envelope": "{\"apollo-sync\":1,\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"iv\":\"KLaTrLasLbAK/Z48\",\"tag\":\"U99XsmyPdurffSSDQOeK1A==\",\"data\":\"coQbsod81vr+az59nT5rMqJ1ZtIwR+ZVKnG8J3qC0UatFD4gcq/9ZlXLgEmZ7X9LtFqbcN6Ze1ue8X6N1NS+MMiHFyDITgADQbnjKwic9ZQfQqlkeyABQSU+ChwPUOPEZzFmSfCpCzRNuFpmIkPAnTj9sbA3Omy0G589PowZG5czB7V+Jsqj4kL+1BaSsIqAsIe56iy/ZkIIBmNL+C1K3K6JNcRfLMH0q7DXnPL1QYwOf8JV+1XDEdfMXsPQsW+/5rqb2KmPvjpJ6cS+kXnIbryEDzDa6pTu13QgdgYyU5y3tECP1bNWWFvajp9y\"}",
+  "envelope": "{\"apollo-sync\":1,\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"iv\":\"ZhuXH3QIYuYpT91Y\",\"tag\":\"H0Ix9BPHmI9ADPce81elrg==\",\"data\":\"vOUCg7G2L8g1ljbDIuPXo191HdF0m77mcMT66ZYG9BMCkYv6E0zt997gK+Jmeadtby7prp2ZG3qgKUFGLMP1zca32l1967EW0xY1XQy8iaO7we7j6Jd6lhODOLsGHVf48fp+n0L/z76QLLvh/R/XwRi+wJ2RSFAIUuzoykC6i9FjYJ/CaKtR7TjAi9OZB6oUnUkevE/h0MXJiGr2gv0IF33dLXIaxcPGd/VDVD1D01Kz7NbLoSr9Pug4Pf5gnqbEIGlCa+3NBVfYMeEzfFuB8OVnOVVq0o08cLvGpH1EgzhR5EF2Zf84WvdMhjxKrPUoN5aBB1o=\"}",
   "value": {
     "v": 1,
     "workspaces": {
@@ -30,6 +30,7 @@
     "customizations": {},
     "prefs": {
       "spellcheck": "0"
-    }
+    },
+    "devices": {}
   }
 }

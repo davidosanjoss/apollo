@@ -7,7 +7,7 @@ import org.json.JSONObject
  * abrir → mesclar com a última versão sincronizada → aplicar aqui → cifrar → enviar.
  * Roda fora da tela; o que mexe no modelo passa por [Local.onMain].
  */
-class SyncEngine(private val store: Store, private val local: Local, private val now: () -> Long = System::currentTimeMillis) {
+class SyncEngine(private val store: Store, private val local: Local, private val device: SyncLocal.ThisDevice? = null, private val now: () -> Long = System::currentTimeMillis) {
     interface Store {
         var base: String?
         var map: String?
@@ -30,10 +30,11 @@ class SyncEngine(private val store: Store, private val local: Local, private val
 
     fun base(): SyncMerge.Data? = try { store.base?.let { SyncMerge.parse(JSONObject(it)) } } catch (e: Exception) { null }
 
-    /** Algo mudou aqui desde a última sincronização? */
+    /** Algo mudou aqui desde a última sincronização? Abas abertas não contam: vão junto na próxima. */
     fun changedHere(): Boolean {
         val base = base() ?: return true
-        return local.onMain { SyncLocal.snapshot(local.model, local.bookmarks, base, SyncLocal.parseMap(store.map)) } != base
+        val noDevices = base.copy().also { it["devices"].clear() }
+        return local.onMain { SyncLocal.snapshot(local.model, local.bookmarks, base, SyncLocal.parseMap(store.map)) } != noDevices
     }
 
     fun cycle(cloud: CloudFile, passphrase: String) {
@@ -46,12 +47,14 @@ class SyncEngine(private val store: Store, private val local: Local, private val
                 map = SyncLocal.matchWorkspaces(local.model, remote, map)
                 store.map = SyncLocal.mapToJson(map)
             }
-            val here = SyncLocal.snapshot(local.model, local.bookmarks, base, map)
+            val here = SyncLocal.snapshot(local.model, local.bookmarks, base, map, device, now())
             val merged = when {
                 remote == null -> SyncMerge.merge3(SyncMerge.empty(), here, SyncMerge.empty())
                 base == null -> SyncMerge.merge3(SyncMerge.empty(), here, remote, preferLocal = false) // primeira vez aqui: a nuvem vence
                 else -> SyncMerge.merge3(base, here, remote)
             }
+            // O registro deste aparelho é sempre o daqui (outro com versão antiga pode tê-lo tirado).
+            if (device != null) merged["devices"][device.id] = here["devices"][device.id]
             val ch = SyncMerge.diff(here, merged)
             if (ch.any) {
                 SyncLocal.apply(local.model, local.bookmarks, map, merged, ch) { local.deleteWorkspace(it) }

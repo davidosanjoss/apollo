@@ -12,6 +12,23 @@ import org.json.JSONObject
  */
 object SyncLocal {
     const val DEFAULT_HOME = "apollo://home"
+    const val DEVICE_TABS_MAX = 100
+    /** Aparelho que não sincroniza há mais que isso sai da lista (como no computador). */
+    const val DEVICE_STALE_MS = 30L * 24 * 60 * 60_000
+
+    /** Este aparelho na lista "abas de outros aparelhos". */
+    data class ThisDevice(val id: String, val name: String)
+
+    data class Device(val id: String, val name: String, val kind: String, val updatedAt: Long, val tabs: List<Pair<String, String>>)
+
+    /** Os outros aparelhos da última sincronização, o mais recente primeiro. */
+    @Suppress("UNCHECKED_CAST")
+    fun otherDevices(base: SyncMerge.Data?, selfId: String?): List<Device> = base?.get("devices").orEmpty().mapNotNull { (id, v) ->
+        if (id == selfId) return@mapNotNull null
+        val r = v as? Map<String, Any?> ?: return@mapNotNull null
+        val tabs = (r["tabs"] as? List<*>).orEmpty().mapNotNull { t -> (t as? Map<String, Any?>)?.let { (it["title"] as? String ?: "") to (it["url"] as? String ?: "") } }
+        Device(id, r["name"] as? String ?: "Aparelho", r["kind"] as? String ?: "desktop", (r["updatedAt"] as? Number)?.toLong() ?: 0, tabs)
+    }.sortedByDescending { it.updatedAt }
 
     fun parseMap(raw: String?): Map<String, String> = try {
         JSONObject(raw ?: "{}").let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
@@ -33,7 +50,8 @@ object SyncLocal {
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun snapshot(model: BrowserModel, bookmarks: Bookmarks, base: SyncMerge.Data?, map: Map<String, String>): SyncMerge.Data {
+    fun snapshot(model: BrowserModel, bookmarks: Bookmarks, base: SyncMerge.Data?, map: Map<String, String>,
+                 device: ThisDevice? = null, now: Long = System.currentTimeMillis()): SyncMerge.Data {
         val d = SyncMerge.empty()
         val b = base?.copy()
         val kept = model.workspaces().filter { !it.temporary }
@@ -54,6 +72,18 @@ object SyncLocal {
             )
         }
         if (b != null) for (col in listOf("panels", "customizations", "prefs")) d[col].putAll(b[col])
+        if (device != null) {
+            for ((id, v) in b?.get("devices").orEmpty()) {
+                val at = ((v as? Map<String, Any?>)?.get("updatedAt") as? Number)?.toLong() ?: 0
+                if (id != device.id && now - at < DEVICE_STALE_MS) d["devices"][id] = v
+            }
+            val tabs = kept.flatMap { model.tabsOf(it.id) }.filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
+                .take(DEVICE_TABS_MAX).map { linkedMapOf<String, Any?>("title" to it.title, "url" to it.url) }
+            val before = b?.get("devices")?.get(device.id) as Map<String, Any?>?
+            val unchanged = before != null && before["name"] == device.name && SyncMerge.same(before["tabs"], tabs)
+            d["devices"][device.id] = linkedMapOf<String, Any?>("name" to device.name, "kind" to "android",
+                "updatedAt" to (if (unchanged) (before!!["updatedAt"] as Number).toLong() else now), "tabs" to tabs)
+        }
         return d
     }
 

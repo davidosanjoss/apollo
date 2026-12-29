@@ -573,6 +573,7 @@ class MainActivity : Activity() {
         if (!model.activeWorkspace().temporary && tab.url.startsWith("http")) item(13, if (starred) "Editar favorito ★" else "Adicionar aos favoritos ☆")
         item(14, "Favoritos")
         item(15, "Histórico")
+        if (app.sync.provider != null) item(20, "Abas de outros aparelhos")
         val web = tab.url.startsWith("http")
         val keeps = !model.activeWorkspace().temporary
         if (web && keeps) item(16, "Ler depois")
@@ -606,6 +607,7 @@ class MainActivity : Activity() {
                 17 -> showReading()
                 18 -> editNote(tab.workspaceId, Sites.siteOf(tab.url) ?: return@setOnMenuItemClickListener true)
                 19 -> translate(tab)
+                20 -> showDevices()
             }
             true
         }
@@ -1118,6 +1120,36 @@ class MainActivity : Activity() {
     }
 
     /** Histórico do workspace, mais recente primeiro, com busca. */
+    // ------------------------------------------------------------ abas de outros aparelhos
+
+    private fun showDevices() {
+        val devices = app.sync.otherDevices()
+        val now = System.currentTimeMillis()
+        // Linhas: cabeçalho do aparelho (url null) e as abas dele.
+        val rows = mutableListOf<Pair<CharSequence, String?>>()
+        for (d in devices) {
+            val mins = (now - d.updatedAt) / 60_000
+            val ago = when { mins < 1 -> "agora"; mins < 60 -> "há $mins min"; mins < 24 * 60 -> "há ${mins / 60} h"; else -> "há ${mins / (24 * 60)} dias" }
+            val head = "${if (d.kind == "android") "📱" else "💻"} ${d.name} · $ago"
+            rows += android.text.SpannableString(head).apply { setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length, 0) } to null
+            if (d.tabs.isEmpty()) rows += "   Nenhuma aba aberta" to null
+            for ((title, url) in d.tabs) rows += "   " + title.ifBlank { url } + "\n   " + (Sites.siteOf(url) ?: url) to url
+        }
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, rows.map { it.first }) }
+        val dialog = AlertDialog.Builder(ui)
+            .setTitle("Abas de outros aparelhos")
+            .setMessage(if (devices.isEmpty()) "Nenhum outro aparelho ainda. As abas aparecem depois que o computador (Apollo 1.4 ou mais novo) sincronizar." else "Toque para abrir numa aba nova. Atualiza a cada sincronização.")
+            .setView(list)
+            .setPositiveButton("Sincronizar agora") { _, _ -> app.sync.syncNow(); Toast.makeText(this, "Sincronizando…", Toast.LENGTH_SHORT).show() }
+            .setNegativeButton("Fechar", null)
+            .show()
+        list.setOnItemClickListener { _, _, i, _ ->
+            val url = rows[i].second ?: return@setOnItemClickListener
+            dialog.dismiss()
+            model.newTab(url, atEnd = true); show()
+        }
+    }
+
     // ------------------------------------------------------------ ler depois
 
     private fun readLater(tab: Tab) {

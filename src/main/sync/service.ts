@@ -1,15 +1,16 @@
 // Sincronização entre computadores: login na nuvem escolhida, ciclo baixar → abrir →
 // mesclar → aplicar → cifrar → enviar, e quando rodar.
 import http from 'node:http';
+import os from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { SecretBox } from '../secret-box';
 import type { Store } from '../store';
 import type { SyncInfo } from '../../shared/types';
 import { authUrl, CloudClient, exchangeCode, pkce, PROVIDER_NAMES, type Credentials, type Fetch, type ProviderId } from './cloud';
 import { envelopeSalt, open, seal, WrongPassphrase } from './crypto';
 import { diff, emptyData, hasChanges, merge3, parseData, same, type SyncData } from './merge';
-import { apply, matchWorkspaces, parseWorkspaceMap, snapshot, type ApplyHooks } from './local';
+import { apply, matchWorkspaces, parseWorkspaceMap, snapshot, type ApplyHooks, type ThisDevice } from './local';
 
 const TICK_MS = 60_000;
 const PULL_EVERY_MS = 5 * 60_000;
@@ -38,6 +39,8 @@ export class SyncService {
     tickMs?: number;
     /** De quanto em quanto tempo buscar o que mudou nos outros computadores. */
     pullMs?: number;
+    /** Nome na lista de aparelhos (padrão: o nome do computador). */
+    deviceName?: string;
   }) {}
 
   info(): SyncInfo {
@@ -75,10 +78,19 @@ export class SyncService {
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => {
       if (!this.secrets || this.running) return;
-      const changed = !same(snapshot(this.o.store, parseWorkspaceMap(this.o.store.getKv('sync-ws-map'))), this.base());
+      // Abas abertas não contam: vão junto na próxima sincronização (no máximo a cada 5 min).
+      const base = this.base();
+      const changed = !same(snapshot(this.o.store, parseWorkspaceMap(this.o.store.getKv('sync-ws-map'))), base && { ...base, devices: {} });
       if (changed || !this.lastSync || Date.now() - this.lastSync > (this.o.pullMs ?? PULL_EVERY_MS)) void this.syncNow();
     }, this.o.tickMs ?? TICK_MS);
     this.timer.unref();
+  }
+
+  /** Id fixo deste computador na lista de aparelhos; o nome é o do computador. */
+  private device(): ThisDevice {
+    let id = this.o.store.getKv('sync-device-id');
+    if (!id) { id = randomUUID(); this.o.store.setKv('sync-device-id', id); }
+    return { id, name: this.o.deviceName ?? os.hostname() };
   }
 
   private base(): SyncData | null {
@@ -184,10 +196,13 @@ export class SyncService {
         map = matchWorkspaces(store, remote, map);
         store.setKv('sync-ws-map', JSON.stringify(map));
       }
-      const local = snapshot(store, map);
+      const device = this.device();
+      const local = snapshot(store, map, device, base);
       const merged = !remote ? merge3(emptyData(), local, emptyData())
         : !base ? merge3(emptyData(), local, remote, 'remote') // primeira vez neste computador: a nuvem vence
         : merge3(base, local, remote);
+      // O registro deste computador é sempre o daqui (outro aparelho com versão antiga pode tê-lo tirado).
+      merged.devices[device.id] = local.devices[device.id];
       const changes = diff(local, merged);
       if (hasChanges(changes)) apply(store, map, merged, changes, this.o.hooks);
       if (!remote || !same(merged, remote)) await cloud.upload(await seal(merged, s.passphrase, bytes ? envelopeSalt(bytes) : undefined));
