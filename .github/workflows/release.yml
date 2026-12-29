@@ -1,6 +1,6 @@
 name: Release
 
-# Tag vX.Y.Z na main → builds Linux/Windows/macOS publicados nas Releases deste repositório.
+# Tag vX.Y.Z na main → builds Linux/Windows/macOS e o APK do Android publicados nas Releases deste repositório.
 on:
   push:
     tags: ['v*.*.*']
@@ -96,8 +96,52 @@ jobs:
           node scripts/build.mjs --prod
           npx electron-builder ${{ matrix.args }} --publish always
 
-  publish:
+  # App Android: o APK assinado com a chave do app vai para a mesma release (rascunho), e o
+  # app no celular se atualiza por ele. Só roda com o secret ANDROID_KEYSTORE_B64 (ver
+  # docs/RELEASING.md); sem ele, os passos são pulados e a release sai sem o APK.
+  android:
     needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: SDK do Android 37.2 (pedida pelo GeckoView)
+        if: env.HAS_KEY == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Testes unitários
+        if: env.HAS_KEY == 'true'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: APK assinado e upload (rascunho)
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          APOLLO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export APOLLO_KEYSTORE="$RUNNER_TEMP/apollo.p12"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$APOLLO_KEYSTORE"
+          ./gradlew --no-daemon :app:assembleRelease
+          rm -f "$APOLLO_KEYSTORE"
+          version="${GITHUB_REF_NAME#v}"
+          apk="$RUNNER_TEMP/apollo-$version-android-arm64.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$apk"
+          gh release upload "$GITHUB_REF_NAME" "$apk" -R "$GITHUB_REPOSITORY" --clobber
+
+  publish:
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

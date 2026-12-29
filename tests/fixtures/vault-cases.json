@@ -1,0 +1,442 @@
+{
+ "argon2": {
+  "password": "senha",
+  "salt": "saltsaltsaltsalt",
+  "iterations": 2,
+  "memoryKiB": 64,
+  "parallelism": 2,
+  "length": 32,
+  "hex": "224f4fc56af8be97030da7a91a2a1bcc1b6ec2f038287174ea7f586324bcf19c"
+ },
+ "masterKey": {
+  "email": "Pessoa@Apollo.Local ",
+  "password": "senha mestra de teste",
+  "argon2id": {
+   "kdf": {
+    "type": 1,
+    "iterations": 3,
+    "memory": 16,
+    "parallelism": 2
+   },
+   "hex": "15fc5737d2145a5f08a90d1713788886d570ce18088a3b3860e8d1bd8dd9f6b7"
+  },
+  "pbkdf2": {
+   "kdf": {
+    "type": 0,
+    "iterations": 5000
+   },
+   "hex": "5237469d733ca2e557fe63795b88c62e5dac96bfdca5bdfe6b7e6e17d87dbfa9"
+  }
+ },
+ "sync": {
+  "Profile": {
+   "Id": "user-1",
+   "Email": "Pessoa@Apollo.Local",
+   "Key": "2.6oeR9iBVpToZPh1+20P1nw==|NanK7Nhc4fCqW+XwPuVv6loafJRUZ4N7OwnREofh7dXk24wbNzEFiSWy8Cg8EPrFgL2D+NEYQazM+/LPg2kr2YiogqFWW4jhVqSQioifXrA=|VNGBtntSXfHTtgsh69STTQsrK1W0Cg6Z38FBg7/7OgQ=",
+   "PrivateKey": "2.6udx1NbeTqd/G9v+hlJOiQ==|iQ3v9kn31+5mmp565acilvqoLJ8zzpPvPKucCJaz+JxiJ7HmQHWTZ5HUMUeA+o7REZD3vm0UoubCgH/WqExOZ0W4gVJfHzpd9TVDBU5VJRdyPROx+yEfFlU0ZtfHoKHXXuhBq8fskFVTJdb9H4bvAI6R9+IwhK7H708bhMT04IaQ+XEZnPvGDIniGCwuEX4Ohb2h+JpRuJZRPhya8AQ3R+0RJ5GF2Mtzv3od+SUf6I4rhwdIVnTe5BUCiN08feoUsRKqxu5b9xxLOfR2KRvb0X2QpEIn1BZyMCdHpbNzejNVdci6txakwFLCLh2rXuAyfO0AloOFKOP8XEtF5uziBaufqg1qYMk5rE8BUeUHcz2z5oRNcRjXQPDRvPaDsdVBP5alBL05mKiFmQEcyAb4Pb9mJv5vJSptOxQo2HyUiJcEnAf2elYtd7SosEeRqKcJGkSKV7R/1AGd8KCDVPSm1e6uO1ynO7xPm3rZgnyD0Mbvk5JBvOpQhyjB9tEX9CQbwOBvw5JuGgbne7b0X/9tQc8pRndziQuwX01QufERkqsx6uhly7FkAY05eWJoPrWEfG5T+qQkxueY7LVCKVrsoctlA73/sOG/dgxQtu6baHSjUOgHo1YESyPZTPiMnSDqTJr3U5MX7jFcralxDoMPACgZO6j9Z6Xmej6eAtR6XqBhZC8gThLGXyyyfL7OefyPsnhazfsi5GVmQNXWu7Vg8QWW0RdrnpdCWrJysmx6nx+PIgAxyYF8o23u404oBhP6hXALYVDssQIq6ovOAHbmoWLPVOGG3fuL6yj2FbjMFFcHkFETXGhAbTIvCVsFUQsFT38POQDJbVB1d8QOc9IaPUxo2mPeoEJg5cAup6Q5JRHoFVUsGscgPfQU0mUFZsdLcfZ7YqYeLywVpBYeGngxoi5kenY2HU4Go+mHqJxUxAa0ezmT4E8T2DVegkacte+l405BBBCE10O2rPbgvIL2AxmOLEnEYO4Oz8YLQHOFNYd7PK8Q9/EVNhCS4uK3/GTYGX/OxjIqixLjvfCYQQNBXFoWBWi1XnH/yRlQdJJhKgrn3FSx65EEVHD5eECNnuwpppmGwsjOyC9cz7nVEvdbmbtdqkHwm+67rZaxU2tJR+WRw/YbXPXoFY5SP0IAlrhYFORWgCyEMbkoa9I88nCABFP6DMwI3iKW6xsA/cVcnps/4iGwbpeezi5lIhV8P4Hw2VQCPyf29yPEZGrh+FQxHBx2uR1f+ZukMFry5MXtjrB6OBseV2N0BLBiTKxKlU3tYyLQJfxTENPnu1UuNRtXVwrTrU8efnrciLSUuGbQFmOlsRPrUafBCeE5xNLelu1T7v8H3Llql6fzDp3nCVTrxcWlDWdzY1rf/joI8D1umLbMzqoO4V/xQJNrN0hktuyqcEbJB/IvcX3bMc+I8zOXqgKhG/zmsTez3X6jip1gOB7jylfVCITEj2U0PDsns2VNz5H3Timt9jtf9voaOx1QCa+d1uj0cgdfZdMKIu+1a0WAYFvSmFIraK4CBfGjfuzALi53hnRH/45VK86GfadHgHmEgrAS1Z4w2VeVS14XYdcgIvnG8jZQXA2quadRSbxLf7A3Sr1ySa3ifMNWGpvudMFLAMa7B9TyjMhlTMuSYFs=|8igfqtWfn6dEyVpsmDlLHbcLWKrAKM0ZxFFxsVbC84I=",
+   "Organizations": [
+    {
+     "Id": "org-1",
+     "Key": "4.UMnfTtpGIFxu2ngdZVCF/r67B2zRGeGBVewO1AkYAs0m3qM438w91tvyIs6yc2lUW+UKNokOtsa+sGICXnoUfJb/dy9oKHm0CEJydxA+UGw8fa5eDObBm3QMuN2bdqnp5FIMA2V1i1j7Y2/SFhv5vkgA5f/iVXpD1kclRb6+vUdAXlpaEX0zsEjnkxo32jeC5HyAMGBmWfAu3C1R3uOC687Oqm1FWR4PZqxt27a53KTrJw582w41EUH79PTNOxPvIwTr+MdzSI4SiTyHfPVY1m0GqXb6FohwhZQc1M0mxnq9M1oi5alr4d5T9hstXZDcPhuzEyIvz2bFbVy97GOGuw=="
+    }
+   ]
+  },
+  "Ciphers": [
+   {
+    "id": "a",
+    "type": 1,
+    "name": "2.inEimhDaN/ezhKM6mCqtEg==|DCVVX8QMtCy3bGrTkUeeEw==|jouSxw6kDlT2Uv9Ib+yPry1QHl58b+shuHSGaSM3Ipo=",
+    "organizationId": null,
+    "revisionDate": "2026-01-01T00:00:00Z",
+    "passwordHistory": null,
+    "notes": "2.aBEVvTn7D+2L61sY2q8BJg==|rx571ZOjiSmyoCDdCSaRPw==|USF5hz7siCrySzMFcIO9x7sI2V2qgreEoNzTgTYct6Q=",
+    "login": {
+     "username": "2.18MA+qg+QX9dpxIQUzYWEA==|xeZPugoStK/+kC5KpKV2cA==|R2Df/WS/o0bl6n6gynQIkIfhbXVKofnR3zwZXX4yCEY=",
+     "password": "2.hBj/49/cLK4VbHKTUKM+0Q==|4LpoMeHcWNja5T9oFySoPA==|ZqcfxtRlqJaGOB8fRKzKLr1sItK+zOwGjnnySzlnEas=",
+     "totp": "2.ftnwDC8SqiH5akmBtesR5g==|nqKi41rUnqnL8QII7PS2y2Vo5JEwy2D1xNbhQBRFzb4=|IStjfThlKVvqHZx0+7AykePqG0txuVTK2xpChChq++M=",
+     "uris": [
+      {
+       "uri": "2.v6nPnzXrFpvRLDNfUEe3OA==|GdFKfrwc7pAHIhYuUGypeQS3CwKfTgmj6iP9OaTzvN3M/krtpNpXtL5bHhPOUjFw|wvQZNmDL/KqI5VC6n3l8CnjwVk+Bkj47m5Nk2IQoNfc=",
+       "uriChecksum": "2.ankWelt2Z9pSfwJLAXnoXw==|ctFfP2Tm0WVmRhm5lA9onpvNE2H7xJl7kJPxyCaPcif3RKPwjwPpJA5P5lWSxqb6|4kqCLg222O3WNSQNmOYSiMu6pM1mH8KH8yiSFw2AP/U=",
+       "match": null
+      }
+     ]
+    }
+   },
+   {
+    "id": "b",
+    "type": 1,
+    "name": "2.61UJltgTfV9YBLJJEfxWdA==|fHzJiZFtIMSl6y7GRZ1IU8rus6IJxNyVYEuIoK5jYNg=|ohvme1x4pZHoV9pDdO7ux+Qn8lkCZKD4gdUPhHK1DG0=",
+    "organizationId": null,
+    "login": {
+     "username": "2.LLiG1iQo1zZzk7v3bc0Ulg==|DK//WZf2BlGyLRtuzB72hQ==|6q6F8dMZKDA4NqD1RH3+cbAX1r7SI4EV90Kiz/gz4u4=",
+     "password": "2.Hsdjb96itBGitGcr5FLy3w==|TkJG8HqpMhjBG5CAIFqaFA==|5fSLp3JAeHvL6xMFoB2OPwnFQUZGBo88Unl3MOo80uQ=",
+     "totp": null,
+     "uris": [
+      {
+       "uri": "2.awj4G0oRYdY2ukc6LicYPg==|gxNpYkYA5mPFdgeUQWjCUPLSUy6DU6JZHi8IEJHMPjI=|HYg5RkI+ZzvHCO+V/s92YxX3fSMxDhsyQibeAuU+Xeg=",
+       "match": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "c",
+    "type": 1,
+    "key": "2.5ublmJVQ7aRvPP9i1V4iOA==|XAV+o939Eia2GBHnGV73JgZUd2vbx3C4CgAvc9Bt0pE9NQZGqiDQv4vS96L5e4YFzsxlWC7GbR+esraXZ2h02A4yEa7XiC9G6ou0uyJXwVI=|H39tACVR1jDo2ybITUGAb/BTHMXv22bmHXf/M4eu+7A=",
+    "name": "2.8jTDEWVX1h62qqlLMTCdjw==|I+58YKd0gyYFh1o+RIQaLQ==|6VSh7S2x7N73akRSiqxHefSaWUIpoaOHvMBpbjFU59Q=",
+    "organizationId": null,
+    "login": {
+     "username": "2.Zc2RHklL+CuRJv01II4b2w==|BhXQ8f9fq/IriatsDm2qtA==|NEpHDAHwaCsffYAUgg6Dp8jI/XWmplqI63SE2gX/KgY=",
+     "password": "2.A8p9WULTu2dQ/QbLw/BOzA==|Q5Lb/rnr5984MhjT+OeRJg==|TIsDq+4Y7L+UDlOu9ZfwzYl1qwMUrrXtMaigm/DxlJQ=",
+     "totp": null,
+     "uris": [
+      {
+       "uri": "2.c0ak7ucIJ3ElY4vAeInBzg==|W3x0jJb7hzXdhyiumTySudSugLlbe05OhZVnVsf9fmM=|XZaD0t1Ch4LwPR8fdAmUlPu3ANRcAjKt5Ln7oQCX7qI=",
+       "match": null
+      },
+      {
+       "uri": "2.19r4FwZOcvgciwrUd10k9A==|0Z0pTjtz3Pt2PXs+nyrpsPAnAIV7xa4MICnwtf4CfSo=|y1VKm8ePk4aX/TK4fYGYmvH9smqx7kHVPAvj38/dUNs=",
+       "uriChecksum": "2.teV4J5zXvBMxW3t6sv3K1A==|ZLYIUR2WnBl19XqI00mLyS+7aC/3OihRE0FXzoBX/Zb47AF6/hLAc+Rhm5LUG9m2|sNaAewpS42a9gysvTzfRg/oEi0yV880RC74yVNAg8zE=",
+       "match": null
+      }
+     ]
+    }
+   },
+   {
+    "id": "d",
+    "type": 1,
+    "name": "2.LaOmLVWS8vteBcphGUfrlg==|wpnlns33r1uWbv3GrmiyCQ==|D6arhv84k/gXtKVqaNkKcLpcEdtl1qKXWirKN+LR4vA=",
+    "organizationId": "org-1",
+    "login": {
+     "username": "2.z6dqo9a5EoTC/Si3i+9IVA==|b+QZbajdF/SC1hSz1LM9tQ==|T1sEMLVxHUzbFcJ3uHLE4owiK2QXiw4X9Pbqg2H+yEA=",
+     "password": "2.1PMaz1nIBsNRIw8cpBX9jg==|6SFMBoNwPqoHu//PRkxE3g==|J9r5cGeSwOgd5VBUV4i6NeXCccu5SVy3P3GplS1/xJg=",
+     "totp": null,
+     "uris": [
+      {
+       "uri": "2.4WNPuKxbWbQQLg2EYZUpXg==|aQICuzzW2GM8z47ix+5/0Ik83J7Tsxu605BGt9dc8TauihlZa6fz2VrpDe6ItDyo|FP2FvVUyoaKgjHZEoz3JTCdVu1bprvCThMki5uPAfqk=",
+       "match": 2
+      }
+     ]
+    }
+   },
+   {
+    "id": "e",
+    "type": 1,
+    "name": "2.42KuCYORUGjyRiyYJj2xYA==|2tx1Dflv2IW6gem/sEcydA==|Wc7FDy0lyo/qWnQ/ZZOCQ0LAx3ZQM639kmuEe0gz4kA=",
+    "deletedDate": "2026-01-01",
+    "organizationId": null,
+    "login": {
+     "uris": []
+    }
+   },
+   {
+    "id": "f",
+    "type": 3,
+    "name": "2.X/G9LdQgSB6Vb+WrcBg2eg==|POJSOrCS5oJUIJXrJyBNRw==|nbjTBAjMveYBDTYjGieMLsNT38KoiZHnUU8adBj0Doo=",
+    "organizationId": null,
+    "card": {}
+   },
+   {
+    "id": "g",
+    "type": 1,
+    "name": "corrompido",
+    "organizationId": null,
+    "login": {}
+   },
+   {
+    "type": 1,
+    "organizationId": null,
+    "folderId": null,
+    "favorite": false,
+    "reprompt": 0,
+    "notes": null,
+    "fields": null,
+    "encryptedFor": "user-1",
+    "key": "2.5YHhbJJfg/xVehpLuWy7Dw==|BLDB+1oRb1UTKawS5z4TlXtVj5WE4qgiwzj26uJHa4nbErYx8SCau+0XVzRztTu3VlegTAbM1fZ2aVcWFPShYGtG5l3BvdMaHKM7b28qo4g=|eMh7rCOD+rSFHP3AgATDu/aZ+F5sFHyC9N1jqriISfY=",
+    "name": "2.1uA9peh863+7UIuM3LZOzA==|kPvt5gt5HmuBcMpIBHjiww==|Xush6xtOypCkZAun6ccj7CfZs6PIP0s4DMoFk1l6w3w=",
+    "login": {
+     "username": "2.Vtz9W/DIM578JdfqEVQcDA==|bNVTnpjP4rLwSMqkGfIH3A==|LobXRcHKY2RL9cT6RPWQ81+384fQf0D0PTifhGKP9/4=",
+     "password": null,
+     "totp": null,
+     "uris": [
+      {
+       "uri": "2.G5jkp9PqfuN8aGLu9qNwEA==|Iid6mlWtf1RjH/RLlr/vkSADIxQcM+t+3161kt4NzUM=|ZRh+vSPFzYvuVWlLRu+iEtxKZGoZJ9YyXdjEUR6kcYs=",
+       "uriChecksum": "2.LAA0CG/4YQVqAQSlypo5Dw==|a+GLHHG0GwAauUhvjB8sXp3lSGQtq1IkM4nxfs4QvZczTCkTkh18jZZ0Hsg/yq16|JyKWlfbMt+li29tCADJin5HqecLsrJZ/gSD8Bl/lShM=",
+       "match": null
+      }
+     ],
+     "fido2Credentials": [
+      {
+       "credentialId": "2.LxEpUSa5Qbsps8EjYiXicA==|QWVKqX7HZ6qtm6bsowtRrtoq6tzah60vlUtfGqReIgU5DggNOXMZOJP5CPzKbq7E|aJVRsUxXil6Y6TfDTOVWLSgd+9kvCmfVygC1V7f6Dok=",
+       "keyType": "2.aUeeJwuhuvSNLtLot90Oog==|eW5fKcOKrzgGKv67uqxLGg==|plKN1Jpk3F/REVApqx3KHhC11UmDZ3keyiE+4a7G0RU=",
+       "keyAlgorithm": "2.2Gm99MOuJrulBt/IBu+hIg==|FoMnIPiY/AxpOgZK6peXUQ==|+qQT4Od6FnKEEmfgcuwx5dngROCtVUbL/2gX8NT6U6o=",
+       "keyCurve": "2.4vXzoGp6zWyqGQdi2qXSbA==|LMXCxw3EEG20vPGPplQKIQ==|oABfKgYOKMaQRpDb8HvfJPSxbmsqgv3xUy2ZhC1d3DU=",
+       "keyValue": "2.drpjrAuPYw9pkJwzGn/71A==|WmUAHsEcjsdPHtWt2duT7UDB8han2tMMZ0INVO/H0aeubiFrG9X4YwWZCwx/vNkKvxWxVqktYNiOIZRqiUXYJWC6+NNO39t8+RCjrF2P06KP0ujkuPZFRFcsTatWvzRa5Izv7i2ygkzSLxqwRyZobYGd04Q66+PZuEw6CIATdT8UQfqz5vjqzgYCMGXB+oXJHkuo8peS4miqn/rGtoWBinhvVjPkDkochebAh3tGYr4qMaZ4HrCEODkkOri6RNW+|dCmhsnqDoO6DrzdJBV2m4MV9VKI+myuN46TpbLBPdC8=",
+       "rpId": "2.3tTZRBVw0OkPC8w/Pot4JQ==|6ZtuLC6ZwnvrOX90zKaEzg==|zULdDY2irHjfZ6t03DFpZNgPwYYbQGEYrsb47zTHDKA=",
+       "userHandle": "2.sACmSpsNmtCPpbU/LZM/MQ==|xiB6DZOv/Uv84YS0qiF1dq46+oXMuMuBlnUecPr7jDk=|Ub63/9dbBUogphsx4pe4bFFsib/RDuAeHE15WqecyXo=",
+       "userName": "2.Ro/3k35WpZrnEed5OALDTQ==|ybcO3ear4DMvI6beawGoyw==|cbaaGHeFEl8E87+sj9ZkUAlsNk8HWNNvEt4tqj8i04E=",
+       "counter": "2.bIfaLzRF+CmhX/PAnQ8zsw==|69qcpaw/vXSUbGQyriNqyw==|eG0T+6QB3XpMnh+St1PUNq+k+BLItTb2NkbcOElkXP8=",
+       "rpName": "2.yP6uy9kbpzSOOcd2I/pZlQ==|SAvlIGsEtgd1Yj+2bNIISg==|++HLhFVHT+dAMhtemRjdRprjDTLkYjjXzNXgFgQp+m0=",
+       "userDisplayName": "2.cl9bAX5pC9G4KwkOCWBPVQ==|uWJShUug3F6d6A8VJjwITg==|HsNriPK0d5zUmWMbm5NjfjNCdYK3tjVjOJCYORBgjU8=",
+       "discoverable": "2.awY+PSxGe9pFbyYxcuty0w==|wV2AkxweWJvfh+kv/yy63g==|dNvVEPazYY/ERChTlVBwpx80WAM/5UDQDnv8395ifLg=",
+       "creationDate": "2026-12-29T13:48:19.916Z"
+      }
+     ]
+    },
+    "id": "p"
+   }
+  ]
+ },
+ "logins": [
+  {
+   "id": "a",
+   "name": "Wikipédia",
+   "username": "ana@exemplo.com",
+   "uris": [
+    {
+     "uri": "https://pt.wikipedia.org/wiki/Login",
+     "match": null
+    }
+   ],
+   "hasTotp": true,
+   "organizationId": null,
+   "password": "senha-wiki",
+   "passkeys": []
+  },
+  {
+   "id": "b",
+   "name": "Wikipédia (outra)",
+   "username": "bia",
+   "uris": [
+    {
+     "uri": "en.wikipedia.org",
+     "match": 1
+    }
+   ],
+   "hasTotp": false,
+   "organizationId": null,
+   "password": "outra",
+   "passkeys": []
+  },
+  {
+   "id": "c",
+   "name": "Banco",
+   "username": "cliente",
+   "uris": [
+    {
+     "uri": "https://banco.com.br",
+     "match": null
+    }
+   ],
+   "hasTotp": false,
+   "organizationId": null,
+   "password": "banco123",
+   "passkeys": []
+  },
+  {
+   "id": "d",
+   "name": "Empresa",
+   "username": "func",
+   "uris": [
+    {
+     "uri": "https://intranet.empresa.com/entrar",
+     "match": 2
+    }
+   ],
+   "hasTotp": false,
+   "organizationId": "org-1",
+   "password": "empresa!",
+   "passkeys": []
+  },
+  {
+   "id": "p",
+   "name": "github.com",
+   "username": "ana",
+   "uris": [
+    {
+     "uri": "https://github.com",
+     "match": null
+    }
+   ],
+   "hasTotp": false,
+   "organizationId": null,
+   "password": null,
+   "passkeys": [
+    {
+     "credentialId": "6443537b-15fe-8a8a-d122-44895075f4f5",
+     "rpId": "github.com",
+     "userName": "ana",
+     "userDisplayName": "Ana",
+     "discoverable": true,
+     "counter": 0
+    }
+   ]
+  }
+ ],
+ "passkey": {
+  "publicKeySpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5ZGE+YWc5AxvOp7u/xUHPlOaagC7WEOF53AG49TXL1ZPpxuGmSf3+1S0sPaOnQq7XIgqX+zdMFIPd7AzrFmUzw==",
+  "userHandle": "aWQtZG8tdXN1YXJpbw"
+ },
+ "rpIds": [
+  {
+   "origin": "https://github.com",
+   "rpId": null,
+   "expected": "github.com"
+  },
+  {
+   "origin": "https://github.com",
+   "rpId": "github.com",
+   "expected": "github.com"
+  },
+  {
+   "origin": "https://www.github.com",
+   "rpId": "github.com",
+   "expected": "github.com"
+  },
+  {
+   "origin": "https://github.com",
+   "rpId": "www.github.com",
+   "expected": null
+  },
+  {
+   "origin": "http://github.com",
+   "rpId": "github.com",
+   "expected": null
+  },
+  {
+   "origin": "https://evil.com",
+   "rpId": "github.com",
+   "expected": null
+  },
+  {
+   "origin": "https://a.b.gov.br",
+   "rpId": "b.gov.br",
+   "expected": "b.gov.br"
+  },
+  {
+   "origin": "https://a.b.gov.br",
+   "rpId": "gov.br",
+   "expected": null
+  },
+  {
+   "origin": "https://x.github.io",
+   "rpId": "github.io",
+   "expected": null
+  },
+  {
+   "origin": "http://localhost:8087",
+   "rpId": "localhost",
+   "expected": "localhost"
+  },
+  {
+   "origin": "https://10.0.0.1",
+   "rpId": null,
+   "expected": null
+  },
+  {
+   "origin": "https://notgithub.com",
+   "rpId": "github.com",
+   "expected": null
+  }
+ ],
+ "skipped": 1,
+ "matches": [
+  {
+   "url": "https://pt.wikipedia.org/wiki/Brasil",
+   "ids": [
+    "a"
+   ]
+  },
+  {
+   "url": "https://en.wikipedia.org/",
+   "ids": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "url": "http://pt.wikipedia.org/",
+   "ids": []
+  },
+  {
+   "url": "https://banco.com.br/conta",
+   "ids": [
+    "c"
+   ]
+  },
+  {
+   "url": "https://falso.com/",
+   "ids": []
+  },
+  {
+   "url": "https://intranet.empresa.com/entrar/agora",
+   "ids": [
+    "d"
+   ]
+  },
+  {
+   "url": "https://empresa.com/entrar",
+   "ids": []
+  },
+  {
+   "url": "ftp://pt.wikipedia.org/",
+   "ids": []
+  }
+ ],
+ "totp": {
+  "secret": "JBSWY3DPEHPK3PXP",
+  "otpauth": "otpauth://totp/Ex:ana?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256",
+  "now": 1800000000000,
+  "code": "309848",
+  "code2": "10154161"
+ },
+ "saves": [
+  {
+   "url": "https://pt.wikipedia.org/x",
+   "username": "ana@exemplo.com",
+   "password": "senha-wiki",
+   "decision": null
+  },
+  {
+   "url": "https://pt.wikipedia.org/x",
+   "username": "ANA@exemplo.com",
+   "password": "nova",
+   "decision": {
+    "mode": "update",
+    "itemId": "a"
+   }
+  },
+  {
+   "url": "https://pt.wikipedia.org/x",
+   "username": "carlos",
+   "password": "x",
+   "decision": {
+    "mode": "save"
+   }
+  },
+  {
+   "url": "https://banco.com.br/",
+   "username": null,
+   "password": "banco123",
+   "decision": null
+  },
+  {
+   "url": "https://banco.com.br/",
+   "username": null,
+   "password": "trocada",
+   "decision": {
+    "mode": "update",
+    "itemId": "c"
+   }
+  },
+  {
+   "url": "https://novo.com/",
+   "username": "z",
+   "password": "y",
+   "decision": {
+    "mode": "save"
+   }
+  }
+ ]
+}

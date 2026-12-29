@@ -557,6 +557,8 @@ export interface BookmarkInfo {
 export interface HistoryViewInfo {
   query: string;
   entries: { url: string; title: string; lastVisit: number }[];
+  /** Abas abertas nos outros aparelhos (sincronização ligada), o mais recente primeiro. */
+  devices: { id: string; name: string; kind: 'desktop' | 'android'; updatedAt: number; tabs: { title: string; url: string }[] }[];
 }
 
 export interface ScreenSource {

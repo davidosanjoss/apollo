@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { normalizeUrl, SEARCH_URL } from '../../src/shared/url';
 
 const search = (q: string) => SEARCH_URL + encodeURIComponent(q);
@@ -50,5 +52,14 @@ describe('normalizeUrl (barra de endereço)', () => {
   it('texto com dois-pontos que não é esquema vira pesquisa', () => {
     expect(normalizeUrl('c++: ponteiros')).toBe(search('c++: ponteiros'));
     expect(normalizeUrl('nota:10')).toBe(search('nota:10'));
+  });
+});
+
+// Os mesmos casos valem para o app Android (android/app/src/test/.../AddressTest.kt).
+describe('normalizeUrl: casos compartilhados com o Android', () => {
+  const file = path.join(__dirname, '../fixtures/address-cases.json');
+  const { cases } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cases: [string, string | null][] };
+  it.each(cases)('%j', (input, expected) => {
+    expect(normalizeUrl(input)).toBe(expected);
   });
 });

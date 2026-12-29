@@ -32,7 +32,7 @@ O CI roda em todo push na `dev` e em PRs para a `dev` (Linux) e em PRs para a `m
    git checkout main && git pull
    git tag v0.2.0 && git push origin v0.2.0
    ```
-5. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux, Windows e macOS, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe`, zip, `.dmg` e zip do Mac (arm64 e x64), sobe tudo como **rascunho** nas Releases deste repositório e só publica quando Linux, Windows e macOS terminaram, com as notas do CHANGELOG.
+5. O workflow `Release` valida (tag na main e igual ao `package.json`), roda checagem de tipos e **todos os testes** (unitários em Linux, Windows e macOS, integração no Linux) — se algo falhar, nada é publicado —, gera AppImage, tar.gz, instalador `.exe`, zip, `.dmg` e zip do Mac (arm64 e x64), sobe tudo como **rascunho** nas Releases deste repositório, junta o APK do Android (`apollo-<versão>-android-arm64.apk`, ver [App Android](#app-android)) e só publica quando Linux, Windows, macOS e Android terminaram, com as notas do CHANGELOG.
 6. Sincronizar: `git checkout dev && git merge main`.
 
 ## Atualização automática
@@ -43,6 +43,15 @@ O app consulta as Releases deste repositório (API pública do GitHub, sem dados
 - `zip` e `tar.gz`: atualização manual.
 - macOS: atualização manual (o aviso abre a página de download). O Squirrel.Mac só instala apps assinados com certificado da Apple; com a assinatura, `canAutoUpdate` em `src/main/updater.ts` pode passar a valer também no Mac.
 - Em desenvolvimento (`npm start`) o atualizador e o aviso ficam desligados (os testes usam `APOLLO_UPDATES_API` com uma API falsa).
+
+## App Android
+
+O app (`android/`) sai na mesma tag e com a mesma versão do computador: o Gradle lê a versão do `package.json` (`versionCode` = MAJOR×10000 + MINOR×100 + PATCH, então 1.4.0 vira 10400). O job `android` do workflow `Release` roda os testes, gera o APK de lançamento assinado com a chave do app e o anexa à release (rascunho) como `apollo-<versão>-android-arm64.apk`.
+
+- **Atualização:** o app consulta a última release ao abrir (no máximo a cada 6 h) e em Configurações → Sobre → Verificar atualizações. Se houver versão nova com o APK, mostra as notas com **Baixar e instalar**, **Depois** e **Pular esta versão**. O download é conferido pelo SHA-256 que o GitHub publica para o arquivo (`digest` na API); diferente, é apagado. O Android pede para autorizar o Apollo a instalar atualizações (uma vez) e confirma cada instalação; ele recusa um APK assinado por outra chave.
+- **Builds de depuração** (`adb install` do `assembleDebug`) não procuram atualização: a chave é a de depuração da máquina e o APK do lançamento não instala por cima. Para passar de um para o outro, desinstale uma vez (os dados do app vão junto; as abas voltam pela sincronização).
+- **Chave do app:** um PKCS12 com o alias `apollo`, guardado fora do repositório, com cópia de segurança. No GitHub ficam os secrets `ANDROID_KEYSTORE_B64` (o arquivo em base64) e `ANDROID_KEYSTORE_PASSWORD`. Sem eles o job é pulado e a release sai sem o APK. **Se a chave se perder, quem já instalou não recebe mais atualizações** (só desinstalando e instalando o app com a chave nova).
+- Para gerar o APK assinado na máquina: `APOLLO_KEYSTORE=<arquivo .p12> APOLLO_KEYSTORE_PASSWORD=<senha> ./gradlew :app:assembleRelease` (dentro de `android/`).
 
 ## Token de publicação
 

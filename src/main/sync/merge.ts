@@ -8,6 +8,9 @@ export interface SyncWorkspace { name: string; color: string; home: string; hibe
 export interface SyncBookmark { workspaceId: string; parentId: string | null; folder: boolean; title: string; url: string; position: number }
 export interface SyncPanel { workspaceId: string; url: string; mobile: boolean; width: number; hibernateMin: number | null; position: number }
 export interface SyncCustomization { name: string; sites: string; css: string; js: string; enabled: boolean }
+/** Abas abertas de um aparelho (computador ou celular): só o próprio aparelho escreve o seu. */
+export interface SyncDeviceTab { title: string; url: string }
+export interface SyncDevice { name: string; kind: 'desktop' | 'android'; updatedAt: number; tabs: SyncDeviceTab[] }
 
 export interface SyncData {
   v: 1;
@@ -16,12 +19,13 @@ export interface SyncData {
   panels: Record<string, SyncPanel>;
   customizations: Record<string, SyncCustomization>;
   prefs: Record<string, string>;
+  devices: Record<string, SyncDevice>;
 }
 
-export const COLLECTIONS = ['workspaces', 'bookmarks', 'panels', 'customizations', 'prefs'] as const;
+export const COLLECTIONS = ['workspaces', 'bookmarks', 'panels', 'customizations', 'prefs', 'devices'] as const;
 export type Collection = typeof COLLECTIONS[number];
 
-export const emptyData = (): SyncData => ({ v: 1, workspaces: {}, bookmarks: {}, panels: {}, customizations: {}, prefs: {} });
+export const emptyData = (): SyncData => ({ v: 1, workspaces: {}, bookmarks: {}, panels: {}, customizations: {}, prefs: {}, devices: {} });
 
 /** Igualdade estrutural (registros simples; ordem das chaves não importa). */
 export function same(a: unknown, b: unknown): boolean {
@@ -112,6 +116,11 @@ export const hasChanges = (c: Changes) => Object.keys(c.upsert).length > 0 || Ob
 export function parseData(raw: unknown): SyncData {
   const d = raw as SyncData;
   if (!d || d.v !== 1) throw new Error('formato de sincronização desconhecido');
-  for (const c of COLLECTIONS) if (!d[c] || typeof d[c] !== 'object' || Array.isArray(d[c])) throw new Error(`coleção inválida: ${c}`);
-  return dropOrphans({ v: 1, workspaces: d.workspaces, bookmarks: d.bookmarks, panels: d.panels, customizations: d.customizations, prefs: d.prefs });
+  // "devices" veio depois (1.4): arquivo de versão anterior não tem.
+  const devices = d.devices === undefined ? {} : d.devices;
+  for (const c of COLLECTIONS) {
+    const v = c === 'devices' ? devices : d[c];
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`coleção inválida: ${c}`);
+  }
+  return dropOrphans({ v: 1, workspaces: d.workspaces, bookmarks: d.bookmarks, panels: d.panels, customizations: d.customizations, prefs: d.prefs, devices });
 }

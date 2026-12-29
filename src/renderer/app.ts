@@ -1045,6 +1045,24 @@ function renderHistory(s: UiState): void {
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
   const onHome = Boolean(tab && isHomeUrl(tab.url) && !tab.live);
   const nodes: HTMLElement[] = [];
+  // Abas abertas nos outros aparelhos (sincronização), antes do histórico deste computador.
+  for (const d of s.historyView.devices) {
+    const mins = Math.round((now - d.updatedAt) / 60_000);
+    const ago = mins < 1 ? 'agora' : mins < 60 ? `há ${mins} min` : mins < 24 * 60 ? `há ${Math.round(mins / 60)} h` : dayLabel(d.updatedAt, now).toLowerCase();
+    nodes.push(el('li', { className: 'day', textContent: `${d.kind === 'android' ? 'Celular' : 'Computador'} · ${d.name} · ${ago}` }));
+    if (!d.tabs.length) nodes.push(el('li', { className: 'empty', textContent: 'Nenhuma aba aberta.' }));
+    for (const t of d.tabs.slice(0, DEVICE_TABS_SHOWN)) {
+      const li = el('li', { className: 'entry', title: t.url });
+      const mark = el('span', { className: 'fav' });
+      mark.style.background = siteColor(hostOf(t.url));
+      li.append(el('span', { className: 'time' }), mark, el('span', { className: 't', textContent: t.title || readableUrl(t.url) }),
+        el('span', { className: 'h', textContent: hostOf(t.url) }));
+      li.onclick = () => { send({ type: 'tab:new', url: t.url }); historyDialog.close(); };
+      nodes.push(li);
+    }
+    if (d.tabs.length > DEVICE_TABS_SHOWN) nodes.push(el('li', { className: 'empty', textContent: `e mais ${d.tabs.length - DEVICE_TABS_SHOWN} abas` }));
+  }
+  if (s.historyView.devices.length) nodes.push(el('li', { className: 'day', textContent: 'Neste computador' }));
   let day = '';
   for (const h of s.historyView.entries) {
     const d = dayLabel(h.lastVisit, now);
@@ -1070,6 +1088,8 @@ function renderHistory(s: UiState): void {
 }
 
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+/** Abas de cada aparelho mostradas no histórico (o resto vira "e mais N"). */
+const DEVICE_TABS_SHOWN = 15;
 /** Cor fixa por site (o quadradinho do histórico, como no visual): a mesma para o mesmo endereço. */
 const SITE_COLORS = ['#E0742B', '#C9453A', '#D9A520', '#2E9E5B', '#2F6FEB', '#7C5CE0', '#1F9AA8', '#B84C8E'];
 function siteColor(host: string): string {

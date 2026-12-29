@@ -1,0 +1,431 @@
+[
+  {
+    "name": "nada digitado",
+    "text": "  ",
+    "sources": {
+      "history": [
+        {
+          "url": "https://a.com/",
+          "title": "A"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [],
+    "inline": null
+  },
+  {
+    "name": "palavras sem acento; histórico já filtrado",
+    "text": "calculo",
+    "sources": {
+      "history": [
+        {
+          "url": "https://wiki.org/Calculo",
+          "title": "Cálculo – Wiki"
+        }
+      ],
+      "bookmarks": [
+        {
+          "url": "https://moodle.ufmg.br/c",
+          "title": "Cálculo I"
+        },
+        {
+          "url": "https://x.com/",
+          "title": "Outro"
+        }
+      ],
+      "tabs": [
+        {
+          "id": "t1",
+          "url": "https://notas.app/calculo",
+          "title": "Notas"
+        }
+      ]
+    },
+    "expected": [
+      {
+        "kind": "bookmark",
+        "url": "https://moodle.ufmg.br/c",
+        "title": "Cálculo I"
+      },
+      {
+        "kind": "history",
+        "url": "https://wiki.org/Calculo",
+        "title": "Cálculo – Wiki"
+      },
+      {
+        "kind": "tab",
+        "url": "https://notas.app/calculo",
+        "title": "Notas",
+        "tabId": "t1"
+      }
+    ],
+    "inline": null
+  },
+  {
+    "name": "prefixo vai primeiro, o mais curto antes, sem repetir",
+    "text": "you",
+    "sources": {
+      "history": [
+        {
+          "url": "https://www.youtube.com/watch?v=1",
+          "title": "Vídeo"
+        },
+        {
+          "url": "https://www.youtube.com/",
+          "title": "YouTube"
+        },
+        {
+          "url": "https://blog.com/you",
+          "title": "you"
+        }
+      ],
+      "bookmarks": [
+        {
+          "url": "https://www.youtube.com/",
+          "title": "YT"
+        }
+      ],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "bookmark",
+        "url": "https://www.youtube.com/",
+        "title": "YT"
+      },
+      {
+        "kind": "history",
+        "url": "https://www.youtube.com/watch?v=1",
+        "title": "Vídeo"
+      },
+      {
+        "kind": "history",
+        "url": "https://blog.com/you",
+        "title": "you"
+      }
+    ],
+    "inline": {
+      "text": "youtube.com",
+      "url": "https://www.youtube.com/"
+    }
+  },
+  {
+    "name": "pesquisas depois do site que completa",
+    "text": "git",
+    "sources": {
+      "history": [
+        {
+          "url": "https://github.com/",
+          "title": "GitHub"
+        },
+        {
+          "url": "https://docs.com/git",
+          "title": "Docs de git"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": [],
+      "searches": [
+        "git rebase",
+        "github"
+      ]
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://github.com/",
+        "title": "GitHub"
+      },
+      {
+        "kind": "search",
+        "url": "https://www.google.com/search?q=git%20rebase",
+        "title": "git rebase"
+      },
+      {
+        "kind": "search",
+        "url": "https://www.google.com/search?q=github",
+        "title": "github"
+      },
+      {
+        "kind": "history",
+        "url": "https://docs.com/git",
+        "title": "Docs de git"
+      }
+    ],
+    "inline": {
+      "text": "github.com",
+      "url": "https://github.com/"
+    }
+  },
+  {
+    "name": "sem prefixo: pesquisas primeiro",
+    "text": "receita bolo",
+    "sources": {
+      "history": [
+        {
+          "url": "https://tudogostoso.com.br/bolo",
+          "title": "Receita de bolo"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": [],
+      "searches": [
+        "receita bolo de cenoura"
+      ]
+    },
+    "expected": [
+      {
+        "kind": "search",
+        "url": "https://www.google.com/search?q=receita%20bolo%20de%20cenoura",
+        "title": "receita bolo de cenoura"
+      },
+      {
+        "kind": "history",
+        "url": "https://tudogostoso.com.br/bolo",
+        "title": "Receita de bolo"
+      }
+    ],
+    "inline": null
+  },
+  {
+    "name": "só http(s)",
+    "text": "abc",
+    "sources": {
+      "history": [],
+      "bookmarks": [
+        {
+          "url": "javascript:abc()",
+          "title": "abc"
+        },
+        {
+          "url": "about:abc",
+          "title": "abc"
+        },
+        {
+          "url": "https://abc.net/",
+          "title": "ABC"
+        }
+      ],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "bookmark",
+        "url": "https://abc.net/",
+        "title": "ABC"
+      }
+    ],
+    "inline": {
+      "text": "abc.net",
+      "url": "https://abc.net/"
+    }
+  },
+  {
+    "name": "completa até o fim do domínio",
+    "text": "ufm",
+    "sources": {
+      "history": [
+        {
+          "url": "https://www.ufmg.br/noticias",
+          "title": "UFMG"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://www.ufmg.br/noticias",
+        "title": "UFMG"
+      }
+    ],
+    "inline": {
+      "text": "ufmg.br",
+      "url": "https://www.ufmg.br/"
+    }
+  },
+  {
+    "name": "domínio inteiro digitado: não completa",
+    "text": "ufmg.br",
+    "sources": {
+      "history": [
+        {
+          "url": "https://www.ufmg.br/",
+          "title": "UFMG"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://www.ufmg.br/",
+        "title": "UFMG"
+      }
+    ],
+    "inline": null
+  },
+  {
+    "name": "passou do domínio: completa o endereço",
+    "text": "ufmg.br/no",
+    "sources": {
+      "history": [
+        {
+          "url": "https://www.ufmg.br/noticias",
+          "title": "UFMG"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://www.ufmg.br/noticias",
+        "title": "UFMG"
+      }
+    ],
+    "inline": {
+      "text": "ufmg.br/noticias",
+      "url": "https://www.ufmg.br/noticias"
+    }
+  },
+  {
+    "name": "com espaço: não completa",
+    "text": "ufmg br",
+    "sources": {
+      "history": [
+        {
+          "url": "https://www.ufmg.br/",
+          "title": "UFMG br"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://www.ufmg.br/",
+        "title": "UFMG br"
+      }
+    ],
+    "inline": null
+  },
+  {
+    "name": "limite de 6 locais",
+    "text": "a",
+    "sources": {
+      "history": [
+        {
+          "url": "https://a0.com/",
+          "title": "A0"
+        },
+        {
+          "url": "https://a1.com/",
+          "title": "A1"
+        },
+        {
+          "url": "https://a2.com/",
+          "title": "A2"
+        },
+        {
+          "url": "https://a3.com/",
+          "title": "A3"
+        },
+        {
+          "url": "https://a4.com/",
+          "title": "A4"
+        },
+        {
+          "url": "https://a5.com/",
+          "title": "A5"
+        },
+        {
+          "url": "https://a6.com/",
+          "title": "A6"
+        },
+        {
+          "url": "https://a7.com/",
+          "title": "A7"
+        },
+        {
+          "url": "https://a8.com/",
+          "title": "A8"
+        }
+      ],
+      "bookmarks": [],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "history",
+        "url": "https://a0.com/",
+        "title": "A0"
+      },
+      {
+        "kind": "history",
+        "url": "https://a1.com/",
+        "title": "A1"
+      },
+      {
+        "kind": "history",
+        "url": "https://a2.com/",
+        "title": "A2"
+      },
+      {
+        "kind": "history",
+        "url": "https://a3.com/",
+        "title": "A3"
+      },
+      {
+        "kind": "history",
+        "url": "https://a4.com/",
+        "title": "A4"
+      },
+      {
+        "kind": "history",
+        "url": "https://a5.com/",
+        "title": "A5"
+      }
+    ],
+    "inline": {
+      "text": "a0.com",
+      "url": "https://a0.com/"
+    }
+  },
+  {
+    "name": "barra final conta como o mesmo endereço",
+    "text": "site",
+    "sources": {
+      "history": [
+        {
+          "url": "https://site.com/",
+          "title": "Site"
+        }
+      ],
+      "bookmarks": [
+        {
+          "url": "https://site.com",
+          "title": "Site"
+        }
+      ],
+      "tabs": []
+    },
+    "expected": [
+      {
+        "kind": "bookmark",
+        "url": "https://site.com",
+        "title": "Site"
+      }
+    ],
+    "inline": {
+      "text": "site.com",
+      "url": "https://site.com/"
+    }
+  }
+]

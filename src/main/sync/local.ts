@@ -1,7 +1,7 @@
 // Ponte entre os dados locais e os sincronizados: monta o retrato (com os ids que os
 // outros computadores conhecem) e aplica as mudanças vindas da mesclagem.
 import type { Store } from '../store';
-import { emptyData, type Changes, type SyncData } from './merge';
+import { emptyData, parseData, same, type Changes, type SyncData, type SyncDevice } from './merge';
 
 /** Preferências que viajam (o resto — DNS, módulos, janela — é de cada computador). */
 export const SYNC_PREFS = ['spellcheck', 'history-off', 'bookmark-bar', 'download-days', 'download-ask', 'auto-pip', 'reader-style'];
@@ -13,7 +13,17 @@ export function parseWorkspaceMap(raw: string | null): WorkspaceMap {
   try { const v = JSON.parse(raw ?? '{}'); return v && typeof v === 'object' ? v as WorkspaceMap : {}; } catch { return {}; }
 }
 
-export function snapshot(store: Store, map: WorkspaceMap): SyncData {
+/** Este aparelho na lista "abas de outros aparelhos". */
+export interface ThisDevice { id: string; name: string }
+export const DEVICE_TABS_MAX = 100;
+/** Aparelho que não sincroniza há mais que isso sai da lista. */
+export const DEVICE_STALE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * device/base: inclui as abas abertas deste computador e repete os outros aparelhos da
+ * última versão sincronizada (só cada aparelho muda o próprio registro).
+ */
+export function snapshot(store: Store, map: WorkspaceMap, device?: ThisDevice, base?: SyncData | null, now = Date.now()): SyncData {
   const d = emptyData();
   const out = (id: string) => map[id] ?? id;
   const workspaces = store.listWorkspaces().filter((w) => !w.temporary);
@@ -33,7 +43,26 @@ export function snapshot(store: Store, map: WorkspaceMap): SyncData {
   });
   for (const c of store.listCustomizations()) d.customizations[c.id] = { name: c.name, sites: c.sites, css: c.css, js: c.js, enabled: c.enabled };
   for (const k of SYNC_PREFS) { const v = store.getKv(k); if (v !== null) d.prefs[k] = v; }
+  if (device) {
+    for (const [id, dv] of Object.entries(base?.devices ?? {})) if (id !== device.id && now - dv.updatedAt < DEVICE_STALE_MS) d.devices[id] = dv;
+    const tabs = workspaces.flatMap((w) => store.listTabs(w.id)).filter((t) => /^https?:/i.test(t.url))
+      .slice(0, DEVICE_TABS_MAX).map((t) => ({ title: t.title, url: t.url }));
+    const before = base?.devices[device.id];
+    const unchanged = before && before.name === device.name && same(before.tabs, tabs);
+    d.devices[device.id] = { name: device.name, kind: 'desktop', updatedAt: unchanged ? before.updatedAt : now, tabs };
+  }
   return d;
+}
+
+/** Os outros aparelhos (da última sincronização), o mais recente primeiro. */
+export function otherDevices(store: Store): (SyncDevice & { id: string })[] {
+  const raw = store.getKv('sync-base');
+  if (!raw || !store.getKv('sync-secret')) return [];
+  let base: SyncData;
+  try { base = parseData(JSON.parse(raw)); } catch { return []; }
+  const self = store.getKv('sync-device-id');
+  return Object.entries(base.devices).filter(([id]) => id !== self).map(([id, d]) => ({ id, ...d }))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /**

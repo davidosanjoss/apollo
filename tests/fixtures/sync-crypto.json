@@ -1,0 +1,36 @@
+{
+  "passphrase": "Senha de teste ção 🔑",
+  "salt": "AAECAwQFBgcICQoLDA0ODw==",
+  "key": "55d4cdea6fcbcf3dda22599fd3d249a1cb11efd7e4f7b458668f963dd8b1970c",
+  "envelope": "{\"apollo-sync\":1,\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"iv\":\"ZhuXH3QIYuYpT91Y\",\"tag\":\"H0Ix9BPHmI9ADPce81elrg==\",\"data\":\"vOUCg7G2L8g1ljbDIuPXo191HdF0m77mcMT66ZYG9BMCkYv6E0zt997gK+Jmeadtby7prp2ZG3qgKUFGLMP1zca32l1967EW0xY1XQy8iaO7we7j6Jd6lhODOLsGHVf48fp+n0L/z76QLLvh/R/XwRi+wJ2RSFAIUuzoykC6i9FjYJ/CaKtR7TjAi9OZB6oUnUkevE/h0MXJiGr2gv0IF33dLXIaxcPGd/VDVD1D01Kz7NbLoSr9Pug4Pf5gnqbEIGlCa+3NBVfYMeEzfFuB8OVnOVVq0o08cLvGpH1EgzhR5EF2Zf84WvdMhjxKrPUoN5aBB1o=\"}",
+  "value": {
+    "v": 1,
+    "workspaces": {
+      "a": {
+        "name": "A",
+        "color": "#7c5cff",
+        "home": "apollo://home",
+        "hibernateAfterMin": 30,
+        "hiddenHibernateMin": 10,
+        "position": 0,
+        "icon": "📚"
+      }
+    },
+    "bookmarks": {},
+    "panels": {
+      "p": {
+        "workspaceId": "a",
+        "url": "https://chat.com/",
+        "mobile": true,
+        "width": 520,
+        "hibernateMin": null,
+        "position": 0
+      }
+    },
+    "customizations": {},
+    "prefs": {
+      "spellcheck": "0"
+    },
+    "devices": {}
+  }
+}
