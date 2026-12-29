@@ -12,7 +12,10 @@ data class Workspace(val id: String, val name: String, val color: String, val te
     val contextId: String get() = "ws-$id"
 }
 
-data class Tab(val id: String, val workspaceId: String, val url: String, val title: String = "")
+data class Tab(val id: String, val workspaceId: String, val url: String, val title: String = "", val groupId: String? = null)
+
+/** Grupo de abas (como no computador): nome, cor e recolhido ou não; some quando fica vazio. */
+data class TabGroup(val id: String, val workspaceId: String, val name: String, val color: String, val collapsed: Boolean = false)
 
 /** O que a tela precisa fazer depois de uma mudança (o modelo não conhece o GeckoView). */
 data class Effects(
@@ -25,6 +28,7 @@ data class Effects(
 class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID().toString() }) {
     private val workspaces = mutableListOf<Workspace>()
     private val tabs = mutableListOf<Tab>()
+    private val groups = mutableListOf<TabGroup>()
     private val activeTabs = mutableMapOf<String, String>()
     var activeWorkspaceId: String = ""
         private set
@@ -47,6 +51,65 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
     fun tabsOf(workspaceId: String): List<Tab> = tabs.filter { it.workspaceId == workspaceId }
     fun tab(id: String): Tab? = tabs.find { it.id == id }
     fun activeTab(): Tab = tab(activeTabs[activeWorkspaceId]!!)!!
+    fun groupsOf(workspaceId: String): List<TabGroup> = groups.filter { it.workspaceId == workspaceId }
+    fun group(id: String?): TabGroup? = id?.let { g -> groups.find { it.id == g } }
+
+    // ------------------------------------------------------------ grupos
+
+    /** Grupo novo com as abas dadas (do mesmo workspace). */
+    fun createGroup(name: String, tabIds: List<String>, color: String = GROUP_COLORS[groups.size % GROUP_COLORS.size]): TabGroup? {
+        val first = tab(tabIds.firstOrNull() ?: return null) ?: return null
+        val g = TabGroup(newId(), first.workspaceId, name.trim().ifEmpty { "Grupo" }, color)
+        groups += g
+        tabIds.forEach { setGroup(it, g.id) }
+        return g
+    }
+
+    /** Põe a aba no grupo (null = tira); o grupo que ficar vazio some. */
+    fun setGroup(tabId: String, groupId: String?) {
+        val i = tabs.indexOfFirst { it.id == tabId }
+        if (i < 0) return
+        val g = group(groupId)
+        if (groupId != null && (g == null || g.workspaceId != tabs[i].workspaceId)) return
+        tabs[i] = tabs[i].copy(groupId = groupId)
+        dropEmptyGroups()
+    }
+
+    fun renameGroup(id: String, name: String) = updateGroup(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
+    fun recolorGroup(id: String, color: String) = updateGroup(id) { it.copy(color = color) }
+    fun toggleGroup(id: String) = updateGroup(id) { it.copy(collapsed = !it.collapsed) }
+    private fun updateGroup(id: String, f: (TabGroup) -> TabGroup) {
+        val i = groups.indexOfFirst { it.id == id }
+        if (i >= 0) groups[i] = f(groups[i])
+    }
+
+    /** Desfaz o grupo; as abas continuam abertas. */
+    fun ungroup(id: String) {
+        for (i in tabs.indices) if (tabs[i].groupId == id) tabs[i] = tabs[i].copy(groupId = null)
+        groups.removeAll { it.id == id }
+    }
+
+    /** Fecha todas as abas do grupo. */
+    fun closeGroup(id: String): Effects {
+        val ids = tabs.filter { it.groupId == id }.map { it.id }
+        return ids.fold(Effects()) { acc, t -> closeTab(t).let { Effects(acc.clearContexts + it.clearContexts, acc.closedTabs + it.closedTabs) } }
+    }
+
+    private fun dropEmptyGroups() { groups.removeAll { g -> tabs.none { it.groupId == g.id } } }
+
+    /** Abas na ordem da lista: as de um grupo juntas, na posição da primeira delas. */
+    fun listed(workspaceId: String): List<Pair<TabGroup?, Tab>> {
+        val out = mutableListOf<Pair<TabGroup?, Tab>>()
+        val seen = mutableSetOf<String>()
+        val list = tabsOf(workspaceId)
+        for (t in list) {
+            val g = group(t.groupId)
+            if (g == null) { out += null to t; continue }
+            if (!seen.add(g.id)) continue
+            list.filter { it.groupId == g.id }.forEach { out += g to it }
+        }
+        return out
+    }
 
     // ------------------------------------------------------------ abas
 
@@ -80,6 +143,7 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
         val list = tabsOf(t.workspaceId)
         val idx = list.indexOf(t)
         tabs.remove(t)
+        dropEmptyGroups()
         val rest = list - t
         if (rest.isEmpty() && t.workspaceId == incognitoId) {
             return closeIncognito().let { it.copy(closedTabs = it.closedTabs + id) }
@@ -136,6 +200,7 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
         if (workspaces.size <= 1) return Effects()
         val closed = tabsOf(id).map { it.id }
         tabs.removeAll { it.workspaceId == id }
+        groups.removeAll { it.workspaceId == id }
         activeTabs.remove(id)
         workspaces.remove(ws)
         if (id == incognitoId) incognitoId = null
@@ -179,12 +244,18 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
             }))
             .put("tabs", JSONArray(tabs.filter { it.workspaceId in keptIds }.map { t ->
                 JSONObject().put("id", t.id).put("workspaceId", t.workspaceId).put("url", t.url).put("title", t.title)
+                    .put("groupId", t.groupId ?: JSONObject.NULL)
+            }))
+            .put("groups", JSONArray(groups.filter { it.workspaceId in keptIds }.map { g ->
+                JSONObject().put("id", g.id).put("workspaceId", g.workspaceId).put("name", g.name).put("color", g.color).put("collapsed", g.collapsed)
             }))
     }
 
     companion object {
         const val HOME = "about:blank"
         const val INCOGNITO_COLOR = "#5f6368"
+        /** Cores dos grupos (as mesmas do computador). */
+        val GROUP_COLORS = listOf("#8a8f98", "#4c8bf5", "#e5534b", "#e3b341", "#3fb950", "#db61a2", "#a371f7", "#39c5cf", "#f0883e")
         /** Mesmas cores do computador. */
         val COLORS = listOf("#7c5cff", "#2e86de", "#10ac84", "#ee5253", "#ff9f43", "#f368e0", "#576574")
 
@@ -200,9 +271,17 @@ class BrowserModel(private val newId: () -> String = { java.util.UUID.randomUUID
                 m.workspaces.clear(); m.tabs.clear(); m.activeTabs.clear()
                 for (w in workspaces) m.workspaces += Workspace(w.getString("id"), w.getString("name"), w.getString("color"))
                 val ids = m.workspaces.map { it.id }.toSet()
-                for (t in tabs) if (t.getString("workspaceId") in ids) {
-                    m.tabs += Tab(t.getString("id"), t.getString("workspaceId"), t.getString("url"), t.optString("title"))
+                json.optJSONArray("groups")?.let { a ->
+                    for (i in 0 until a.length()) a.getJSONObject(i).takeIf { it.getString("workspaceId") in ids }?.let {
+                        m.groups += TabGroup(it.getString("id"), it.getString("workspaceId"), it.getString("name"), it.getString("color"), it.optBoolean("collapsed"))
+                    }
                 }
+                val groupIds = m.groups.map { it.id }.toSet()
+                for (t in tabs) if (t.getString("workspaceId") in ids) {
+                    val g = if (t.isNull("groupId")) null else t.optString("groupId").takeIf { it in groupIds }
+                    m.tabs += Tab(t.getString("id"), t.getString("workspaceId"), t.getString("url"), t.optString("title"), g)
+                }
+                m.dropEmptyGroups()
                 for (w in workspaces) w.optString("activeTabId").takeIf { it.isNotEmpty() }?.let { m.activeTabs[w.getString("id")] = it }
                 val active = json.optString("activeWorkspaceId")
                 m.activeWorkspaceId = if (active in ids) active else m.workspaces.first().id

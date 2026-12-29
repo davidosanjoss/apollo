@@ -52,12 +52,20 @@ class ApolloApp : Application() {
     fun saveHistorySoon() { main.removeCallbacks(saveHistoryNow); main.postDelayed(saveHistoryNow, 3000) }
     fun saveHistory() { main.removeCallbacks(saveHistoryNow); saveHistoryNow.run() }
 
+    val notes: SiteNotes by lazy { SiteNotes.fromJson(readJson("notes.json")) }
+    fun saveNotes() = writeJson("notes.json", notes.toJson())
+
+    val reading: ReadingList by lazy { ReadingList.fromJson(readJson("reading.json")) }
+    fun saveReading() = writeJson("reading.json", reading.toJson())
+
     val sync: SyncService by lazy { SyncService(this).also { it.start() } }
 
     /** Workspace excluído: some com os favoritos, o histórico e as permissões dele. */
     fun forgetWorkspace(id: String) {
         bookmarks.removeWorkspace(id); saveBookmarks()
         history.clearWorkspace(id); saveHistory()
+        notes.removeWorkspace(id); saveNotes()
+        reading.removeWorkspace(id); saveReading()
     }
 
     private var loadedSettings: Settings? = null

@@ -48,10 +48,10 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [ ] Abas abertas de cada aparelho: "Abas do computador" no celular e "Abas do celular" no computador
 
 **Etapa 6: o resto do computador**
-- [ ] Grupos de abas
-- [ ] Traduzir página (tradução local do Firefox)
-- [ ] Ler depois
-- [ ] Notas por site
+- [x] Grupos de abas (nome, cor, recolher; tocar e segurar na lista de abas)
+- [x] Traduzir página (tradução local do Firefox: o texto não sai do celular; o modelo do idioma é baixado na primeira vez)
+- [x] Ler depois, por workspace
+- [x] Notas por site, por workspace (aviso ao entrar num site com nota)
 - [ ] Visual do computador (lista de abas em grade, ícones)
 
 ## Compilar

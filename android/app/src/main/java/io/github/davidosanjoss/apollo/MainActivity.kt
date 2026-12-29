@@ -23,6 +23,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupMenu
@@ -40,6 +41,7 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.TranslationsController
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 
@@ -54,6 +56,10 @@ class MainActivity : Activity() {
     private val permissions by lazy { SitePermissions(this) }
     /** Abas em "versão para computador". */
     private val desktopTabs = mutableSetOf<String>()
+    /** Último estado de tradução de cada aba (idioma detectado, se está traduzida). */
+    private val translations = mutableMapOf<String, TranslationsController.SessionTranslation.TranslationState>()
+    /** Site da última dica de nota mostrada em cada aba (avisa uma vez ao entrar no site). */
+    private val noteHinted = mutableMapOf<String, String>()
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
     private lateinit var findCount: TextView
@@ -361,6 +367,7 @@ class MainActivity : Activity() {
                 model.updateTab(tabId, url = url)
                 if (isActive(tabId) && !address.hasFocus()) address.setText(shown(url))
                 if (keepsHistory(tabId)) { app.history.record(model.tab(tabId)!!.workspaceId, url, ""); app.saveHistorySoon() }
+                noteHint(tabId, url)
                 saveLater()
             }
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
@@ -410,6 +417,16 @@ class MainActivity : Activity() {
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) =
                 showContextMenu(tabId, element)
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) = download(tabId, response)
+        }
+        s.translationsSessionDelegate = object : TranslationsController.SessionTranslation.Delegate {
+            override fun onTranslationStateChange(session: GeckoSession, state: TranslationsController.SessionTranslation.TranslationState?) {
+                if (state == null) return
+                val before = translations[tabId]
+                translations[tabId] = state
+                if (state.error != null && state.error != before?.error && isActive(tabId)) {
+                    Toast.makeText(this@MainActivity, "Não deu para traduzir: ${state.error}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onProgressChange(session: GeckoSession, p: Int) {
@@ -556,6 +573,12 @@ class MainActivity : Activity() {
         if (!model.activeWorkspace().temporary && tab.url.startsWith("http")) item(13, if (starred) "Editar favorito ★" else "Adicionar aos favoritos ☆")
         item(14, "Favoritos")
         item(15, "Histórico")
+        val web = tab.url.startsWith("http")
+        val keeps = !model.activeWorkspace().temporary
+        if (web && keeps) item(16, "Ler depois")
+        if (keeps) app.reading.unread(tab.workspaceId).let { n -> item(17, if (n > 0) "Lista Ler depois ($n)" else "Lista Ler depois") }
+        if (web && keeps) item(18, if (app.notes.get(tab.workspaceId, Sites.siteOf(tab.url)) != null) "Nota deste site 📝" else "Nota deste site")
+        if (web) item(19, if (translations[tab.id]?.requestedTranslationPair != null) "Mostrar original" else "Traduzir página")
         item(7, "Workspaces…")
         item(8, "Localizar na página")
         item(9, "Compartilhar")
@@ -579,6 +602,10 @@ class MainActivity : Activity() {
                 13 -> starPage(tab)
                 14 -> showBookmarks(null)
                 15 -> showHistory("")
+                16 -> readLater(tab)
+                17 -> showReading()
+                18 -> editNote(tab.workspaceId, Sites.siteOf(tab.url) ?: return@setOnMenuItemClickListener true)
+                19 -> translate(tab)
             }
             true
         }
@@ -587,22 +614,98 @@ class MainActivity : Activity() {
 
     private fun showTabs() {
         val ws = model.activeWorkspace()
-        val tabs = model.tabsOf(ws.id)
-        val labels = tabs.map { t ->
-            val title = t.title.ifBlank { if (t.url == BrowserModel.HOME) "Nova aba" else t.url }
-            (if (t.id == model.activeTab().id) "● " else "") + TextUtils.ellipsize(title, android.text.TextPaint(), 2000f, TextUtils.TruncateAt.END)
+        // Linhas: cabeçalho do grupo (null = aba) e as abas; grupo recolhido mostra só o cabeçalho.
+        val rows = mutableListOf<Pair<TabGroup?, Tab?>>()
+        var last: String? = null
+        for ((g, t) in model.listed(ws.id)) {
+            if (g != null && g.id != last) rows += g to null
+            last = g?.id
+            if (g == null || !g.collapsed) rows += g to t
+        }
+        val activeId = model.activeTab().id
+        val labels: List<CharSequence> = rows.map { (g, t) ->
+            if (t == null) {
+                val n = model.tabsOf(ws.id).count { it.groupId == g!!.id }
+                android.text.SpannableString("${if (g!!.collapsed) "▸" else "▾"} ● ${g.name}  ($n)").apply {
+                    setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(g.color)), 2, 3, 0)
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 4, 4 + g.name.length, 0)
+                }
+            } else {
+                val title = t.title.ifBlank { if (t.url == BrowserModel.HOME) "Nova aba" else t.url }
+                val text = (if (g != null) "   ▎ " else "") + (if (t.id == activeId) "● " else "") +
+                    TextUtils.ellipsize(title, android.text.TextPaint(), 2000f, TextUtils.TruncateAt.END)
+                android.text.SpannableString(text).apply {
+                    if (g != null) setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(g.color)), 3, 4, 0)
+                }
+            }
         }
         val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
         val dialog = AlertDialog.Builder(ui)
             .setTitle("Abas — ${ws.name}")
-            .setMessage("Toque para abrir; toque e segure para fechar.")
+            .setMessage("Toque para abrir; toque e segure para fechar ou agrupar. Toque no grupo para recolher.")
             .setView(list)
             .setPositiveButton("Nova aba") { _, _ -> if (ws.temporary) newIncognito() else newTab() }
             .setNegativeButton("Fechar", null)
             .create()
-        list.setOnItemClickListener { _, _, i, _ -> dialog.dismiss(); model.activateTab(tabs[i].id); show() }
-        list.setOnItemLongClickListener { _, _, i, _ -> dialog.dismiss(); closeTab(tabs[i].id); true }
+        list.setOnItemClickListener { _, _, i, _ ->
+            val (g, t) = rows[i]
+            dialog.dismiss()
+            if (t == null) { model.toggleGroup(g!!.id); saveLater(); showTabs() } else { model.activateTab(t.id); show() }
+        }
+        list.setOnItemLongClickListener { _, _, i, _ ->
+            val (g, t) = rows[i]
+            dialog.dismiss()
+            if (t == null) groupOptions(g!!) else tabOptions(t)
+            true
+        }
         dialog.show()
+    }
+
+    private fun tabOptions(t: Tab) {
+        val opts = mutableListOf("Fechar aba", "Adicionar a um grupo…")
+        if (t.groupId != null) opts += "Tirar do grupo"
+        AlertDialog.Builder(ui)
+            .setTitle(t.title.ifBlank { t.url })
+            .setItems(opts.toTypedArray()) { _, which ->
+                when (opts[which]) {
+                    "Fechar aba" -> closeTab(t.id)
+                    "Tirar do grupo" -> { model.setGroup(t.id, null); saveLater(); showTabs() }
+                    else -> pickGroup(t)
+                }
+            }.show()
+    }
+
+    private fun pickGroup(t: Tab) {
+        val groups = model.groupsOf(t.workspaceId).filter { it.id != t.groupId }
+        val labels = groups.map { "● " + it.name } + "Novo grupo…"
+        AlertDialog.Builder(ui)
+            .setTitle("Adicionar ao grupo")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which < groups.size) { model.setGroup(t.id, groups[which].id); saveLater(); showTabs() }
+                else askName("Novo grupo", "") { name -> model.createGroup(name, listOf(t.id)); saveLater(); showTabs() }
+            }.show()
+    }
+
+    private fun groupOptions(g: TabGroup) {
+        AlertDialog.Builder(ui)
+            .setTitle(g.name)
+            .setItems(arrayOf("Renomear", "Mudar a cor", "Desfazer o grupo (abas ficam)", "Fechar as abas do grupo")) { _, which ->
+                when (which) {
+                    0 -> askName("Renomear grupo", g.name) { model.renameGroup(g.id, it); saveLater(); showTabs() }
+                    1 -> {
+                        val names = BrowserModel.GROUP_COLORS.map { c -> android.text.SpannableString("●  $c").apply { setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(c)), 0, 1, 0) } }
+                        AlertDialog.Builder(ui).setTitle("Cor do grupo").setItems(names.toTypedArray()) { _, i ->
+                            model.recolorGroup(g.id, BrowserModel.GROUP_COLORS[i]); saveLater(); showTabs()
+                        }.show()
+                    }
+                    2 -> { model.ungroup(g.id); saveLater(); showTabs() }
+                    3 -> {
+                        val ids = model.tabsOf(g.workspaceId).filter { it.groupId == g.id }.map { it.id }
+                        if (gecko.session != null && ids.any { sessions[it] === gecko.session }) gecko.releaseSession()
+                        apply(model.closeGroup(g.id)); show()
+                    }
+                }
+            }.show()
     }
 
     private fun showWorkspaces() {
@@ -1015,6 +1118,127 @@ class MainActivity : Activity() {
     }
 
     /** Histórico do workspace, mais recente primeiro, com busca. */
+    // ------------------------------------------------------------ ler depois
+
+    private fun readLater(tab: Tab) {
+        app.reading.add(tab.workspaceId, tab.url, tab.title)
+        app.saveReading()
+        Toast.makeText(this, "Guardado em Ler depois", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showReading() {
+        val ws = model.activeWorkspace()
+        val items = app.reading.list(ws.id)
+        val labels = items.map { (if (it.readAt != null) "✓ " else "• ") + it.title + "\n" + (Sites.siteOf(it.url) ?: it.url) }
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
+        val dialog = AlertDialog.Builder(ui)
+            .setTitle("Ler depois — ${ws.name}")
+            .setMessage(if (items.isEmpty()) "Nada guardado. No menu, “Ler depois” guarda a página para ler com calma." else "Toque para abrir (fica como lido); toque e segure para mais opções.")
+            .setView(list)
+            .setNegativeButton("Fechar", null)
+            .apply { if (items.any { it.readAt != null }) setNeutralButton("Limpar lidos") { _, _ -> app.reading.clearRead(ws.id); app.saveReading() } }
+            .show()
+        list.setOnItemClickListener { _, _, i, _ ->
+            dialog.dismiss()
+            app.reading.mark(items[i].id, true); app.saveReading()
+            openUrl(items[i].url)
+        }
+        list.setOnItemLongClickListener { _, _, i, _ ->
+            val it = items[i]
+            AlertDialog.Builder(ui).setTitle(it.title)
+                .setItems(arrayOf("Abrir em nova aba", if (it.readAt != null) "Marcar como não lido" else "Marcar como lido", "Remover da lista")) { _, which ->
+                    when (which) {
+                        0 -> { app.reading.mark(it.id, true); model.newTab(it.url, atEnd = true); show() }
+                        1 -> app.reading.mark(it.id, it.readAt == null)
+                        2 -> app.reading.remove(it.id)
+                    }
+                    app.saveReading()
+                    dialog.dismiss()
+                    if (which != 0) showReading()
+                }.show()
+            true
+        }
+    }
+
+    // ------------------------------------------------------------ notas por site
+
+    /** Entrou num site com nota (neste workspace): avisa uma vez por aba. */
+    private fun noteHint(tabId: String, url: String) {
+        val tab = model.tab(tabId) ?: return
+        val site = Sites.siteOf(url) ?: return
+        if (noteHinted[tabId] == site) return
+        noteHinted[tabId] = site
+        if (isActive(tabId) && app.notes.get(tab.workspaceId, site) != null) {
+            Toast.makeText(this, "📝 Você tem uma nota para $site (menu → Nota deste site)", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun editNote(workspaceId: String, site: String) {
+        val note = app.notes.get(workspaceId, site)
+        val input = EditText(ui).apply {
+            setText(note?.text ?: ""); hint = "Anotações sobre $site (vale para todas as páginas do site)"
+            minLines = 5; maxLines = 12; gravity = Gravity.TOP
+            filters = arrayOf(android.text.InputFilter.LengthFilter(SiteNotes.MAX))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val box = FrameLayout(ui).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        AlertDialog.Builder(ui)
+            .setTitle("Nota — $site")
+            .setView(box)
+            .setPositiveButton("Salvar") { _, _ ->
+                app.notes.set(workspaceId, site, input.text.toString()); app.saveNotes()
+                Toast.makeText(this, if (input.text.isBlank()) "Nota apagada" else "Nota salva", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Todas as notas") { _, _ -> showNotes(workspaceId) }
+            .show()
+    }
+
+    private fun showNotes(workspaceId: String) {
+        val notes = app.notes.list(workspaceId)
+        val labels = notes.map { it.site + "\n" + it.text.lineSequence().first().take(80) }
+        val list = ListView(ui).apply { adapter = ArrayAdapter(ui, android.R.layout.simple_list_item_1, labels) }
+        val dialog = AlertDialog.Builder(ui)
+            .setTitle("Notas — ${model.workspace(workspaceId)?.name ?: ""}")
+            .setMessage(if (notes.isEmpty()) "Nenhuma nota ainda. Em qualquer site: menu → Nota deste site." else "Toque para ler ou editar.")
+            .setView(list)
+            .setNegativeButton("Fechar", null)
+            .show()
+        list.setOnItemClickListener { _, _, i, _ -> dialog.dismiss(); editNote(workspaceId, notes[i].site) }
+    }
+
+    // ------------------------------------------------------------ traduzir
+
+    /** Tradução local do Firefox: o texto não sai do celular; o modelo do idioma é baixado na primeira vez. */
+    private fun translate(tab: Tab) {
+        val session = sessionFor(tab)
+        val st = translations[tab.id]
+        val t = session.sessionTranslation ?: run { Toast.makeText(this, "Tradução indisponível neste aparelho", Toast.LENGTH_LONG).show(); return }
+        if (st?.requestedTranslationPair != null) { t.restoreOriginalPage(); return }
+        val from = st?.detectedLanguages?.docLangTag
+        if (from == null) { Toast.makeText(this, "Ainda não deu para detectar o idioma da página. Espere carregar e tente de novo.", Toast.LENGTH_LONG).show(); return }
+        TranslationsController.RuntimeTranslation.listSupportedLanguages().accept({ sup ->
+            val langs = sup?.toLanguages.orEmpty().filter { it.code != from }
+            if (langs.isEmpty()) { Toast.makeText(this, "Sem idiomas para traduzir", Toast.LENGTH_LONG).show(); return@accept }
+            val device = resources.configuration.locales[0].language
+            val saved = getSharedPreferences("apollo", MODE_PRIVATE).getString("translate-to", null)
+            val first = listOfNotNull(saved, st.detectedLanguages?.userLangTag, device, "pt").map { it.substringBefore('-') }
+            val sorted = langs.sortedBy { l -> first.indexOf(l.code).let { if (it < 0) Int.MAX_VALUE else it } }
+            val fromName = sup?.fromLanguages?.firstOrNull { it.code == from }?.localizedDisplayName ?: from
+            AlertDialog.Builder(ui)
+                .setTitle("Traduzir do $fromName para:")
+                .setItems(sorted.map { it.localizedDisplayName ?: it.code }.toTypedArray()) { _, i ->
+                    val to = sorted[i].code
+                    getSharedPreferences("apollo", MODE_PRIVATE).edit().putString("translate-to", to).apply()
+                    Toast.makeText(this, "Traduzindo… na primeira vez, o modelo do idioma é baixado (alguns MB).", Toast.LENGTH_LONG).show()
+                    t.translate(from, to, TranslationsController.SessionTranslation.TranslationOptions.Builder().downloadModel(true).build())
+                        .exceptionally<Void> { e -> Toast.makeText(this, "Não deu para traduzir: ${e.message}", Toast.LENGTH_LONG).show(); null }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }, { e -> Toast.makeText(this, "Tradução indisponível: ${e?.message}", Toast.LENGTH_LONG).show() })
+    }
+
     private fun showHistory(query: String) {
         val ws = model.activeWorkspace()
         if (ws.temporary) { Toast.makeText(this, "O espaço Anônimo não guarda histórico", Toast.LENGTH_SHORT).show(); return }
