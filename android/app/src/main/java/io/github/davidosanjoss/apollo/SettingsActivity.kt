@@ -144,6 +144,7 @@ class SettingsActivity : Activity() {
         note("O tema escuro também vale para os sites que têm versão escura.")
 
         syncSection()
+        vaultSection()
 
         section("Dados")
         action("Apagar cache de todos os sites", "Imagens e arquivos guardados para abrir mais rápido. Logins continuam.") {
@@ -158,6 +159,32 @@ class SettingsActivity : Activity() {
         }
         note("Para sair das contas de um workspace: Workspaces… → toque e segure → Apagar cookies e dados.")
         note("Apollo ${packageManager.getPackageInfo(packageName, 0).versionName} · GeckoView ${org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION}")
+    }
+
+    // ------------------------------------------------------------ Bitwarden
+
+    private fun vaultSection() {
+        val v = app.vault
+        section("Senhas (Bitwarden)")
+        val a = v.account
+        if (a == null) {
+            note("Não conectado. Para conectar, abra um site e toque na chave da barra de endereço: chave de API da conta + senha mestra, como no computador.")
+            return
+        }
+        val server = when (a.server) { "us" -> "bitwarden.com"; "eu" -> "bitwarden.eu"; else -> a.server }
+        note("${a.email} em $server · ${if (v.status == VaultService.Status.UNLOCKED) "desbloqueado" else "bloqueado"}.")
+        val opts = VaultService.LOCK_OPTIONS_MIN
+        action("Bloquear sozinho depois de ${VaultUi.lockLabel(a.lockAfterMin)} parado", "Toque para mudar. Bloqueado, o celular pede a senha mestra de novo.") {
+            AlertDialog.Builder(this).setTitle("Bloquear depois de")
+                .setSingleChoiceItems(opts.map { VaultUi.lockLabel(it) }.toTypedArray(), opts.indexOf(a.lockAfterMin)) { d, i ->
+                    v.setLockAfter(opts[i]); d.dismiss(); render()
+                }.show()
+        }
+        if (v.status == VaultService.Status.UNLOCKED) action("Bloquear agora", "Esquece a chave do cofre até a próxima senha mestra.") { v.lock(); render() }
+        action("Desconectar este celular", "Apaga a chave de API e a cópia do cofre daqui. Nada muda na conta.") {
+            confirm("Desconectar o Bitwarden deste celular?") { v.disconnect(); render() }
+        }
+        note("A senha mestra nunca é guardada. A chave de API e a cópia do cofre ficam cifradas pelo Keystore do Android.")
     }
 
     // ------------------------------------------------------------ sincronização

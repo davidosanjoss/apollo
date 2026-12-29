@@ -23,6 +23,7 @@ class ApolloApp : Application() {
         GeckoRuntime.create(this, GeckoRuntimeSettings.Builder().locales(locales).build()).also {
             applySettings(it.settings)
             installBlocker(it)
+            installVaultExtension(it)
             it.webNotificationDelegate = notifier
         }
     }
@@ -59,6 +60,39 @@ class ApolloApp : Application() {
     fun saveReading() = writeJson("reading.json", reading.toJson())
 
     val sync: SyncService by lazy { SyncService(this).also { it.start() } }
+
+    /** Bitwarden: o mesmo cliente do computador. Chave de API e cópia do cofre cifradas pelo Keystore. */
+    val vault: VaultService by lazy {
+        val p = getSharedPreferences("vault", MODE_PRIVATE)
+        val keystore = KeystoreBox("apollo-vault")
+        VaultService(
+            storage = object : VaultService.Storage {
+                override var account: String?
+                    get() = p.getString("account", null)
+                    set(v) { p.edit().putString("account", v).apply() }
+                override fun getSecret(name: String): String? =
+                    if (name == "sync") filesDir.resolve("vault-sync").takeIf { it.exists() }?.readText() else p.getString("secret-$name", null)
+                override fun setSecret(name: String, value: String?) {
+                    if (name == "sync") {
+                        val f = filesDir.resolve("vault-sync")
+                        if (value == null) f.delete() else android.util.AtomicFile(f).let { a -> val o = a.startWrite(); o.write(value.toByteArray()); a.finishWrite(o) }
+                    } else p.edit().putString("secret-$name", value).apply()
+                }
+            },
+            box = object : VaultService.Box {
+                override fun encrypt(plain: ByteArray) = keystore.encrypt(plain)
+                override fun decrypt(raw: String) = keystore.decrypt(raw)
+            },
+            apiFor = { server, deviceId -> VaultApi(server, SyncCloud.realHttp, deviceId, "Apollo (Android)") },
+            newDeviceId = { java.util.UUID.randomUUID().toString() },
+        )
+    }
+
+    /** Extensão embutida que preenche os logins (src/android/vault-content.ts); null até carregar. */
+    var vaultExtension: WebExtension? = null
+        private set
+    private val vaultExtensionReady = mutableListOf<(WebExtension) -> Unit>()
+    fun withVaultExtension(f: (WebExtension) -> Unit) { vaultExtension?.let(f) ?: vaultExtensionReady.add(f) }
 
     /** Workspace excluído: some com os favoritos, o histórico e as permissões dele. */
     fun forgetWorkspace(id: String) {
@@ -143,6 +177,18 @@ class ApolloApp : Application() {
                 ctl.install(UBLOCK_URL).accept({ Log.i(TAG, "uBlock Origin instalado") }, { Log.w(TAG, "uBlock Origin: $it") })
             }
         }, { Log.w(TAG, "extensões: $it") })
+    }
+
+    private fun installVaultExtension(runtime: GeckoRuntime) {
+        val ctl = runtime.webExtensionController
+        ctl.ensureBuiltIn("resource://android/assets/vault/", "vault@apollo.local").accept({ ext ->
+            if (ext == null) return@accept
+            ctl.setAllowedInPrivateBrowsing(ext, true).accept({ ok ->
+                val e = ok ?: ext
+                vaultExtension = e
+                vaultExtensionReady.toList().forEach { it(e) }; vaultExtensionReady.clear()
+            }, { Log.w(TAG, "senhas (anônimo): $it") })
+        }, { Log.w(TAG, "extensão de senhas: $it") })
     }
 
     companion object {

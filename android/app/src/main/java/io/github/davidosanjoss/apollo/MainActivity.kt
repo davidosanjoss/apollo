@@ -77,6 +77,9 @@ class MainActivity : Activity() {
     private lateinit var pageButtons: List<View>
     private lateinit var shieldButton: ImageView
     private lateinit var translateButton: ImageView
+    private lateinit var keyButton: ImageView
+    private lateinit var contentFrame: FrameLayout
+    private lateinit var vaultUi: VaultUi
     private lateinit var bottomBar: LinearLayout
     private lateinit var backButton: ImageView
     private lateinit var forwardButton: ImageView
@@ -202,6 +205,7 @@ class MainActivity : Activity() {
         save()
         app.saveHistory()
         main.removeCallbacks(syncTick)
+        vaultUi.pause()
         app.sync.maybeSync(Long.MAX_VALUE) // só o que mudou aqui
     }
 
@@ -256,14 +260,16 @@ class MainActivity : Activity() {
             }
         }
         shieldButton = u.iconButton(R.drawable.ic_shield, "Proteção") { showProtection() }
+        keyButton = u.iconButton(R.drawable.ic_key, "Senhas (Bitwarden)") { vaultUi.openSheet() }
         val permsButton = u.iconButton(R.drawable.ic_sliders, "Permissões do site") { showSitePermissions() }
         translateButton = u.iconButton(R.drawable.ic_translate, "Traduzir página") { translate(model.activeTab()) }
-        pageButtons = listOf(shieldButton, permsButton, translateButton)
+        pageButtons = listOf(shieldButton, keyButton, permsButton, translateButton)
         addressBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
             addView(shieldButton, LinearLayout.LayoutParams(dp(34), dp(34)))
             addView(address, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(keyButton, LinearLayout.LayoutParams(dp(34), dp(34)))
             addView(permsButton, LinearLayout.LayoutParams(dp(34), dp(34)))
             addView(translateButton, LinearLayout.LayoutParams(dp(34), dp(34)))
         }
@@ -310,11 +316,14 @@ class MainActivity : Activity() {
             for (v in listOf(backButton, forwardButton, reload, tabsHit)) addView(v, LinearLayout.LayoutParams(0, dp(48), 1f))
             isClickable = true // toque na barra não passa para a página
         }
-        val content = android.widget.FrameLayout(this).apply {
+        val content = FrameLayout(this).apply {
             addView(gecko, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(bottomBar, android.widget.FrameLayout.LayoutParams(-1, dp(BAR_DP), Gravity.BOTTOM))
             addView(suggestList, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
+        contentFrame = content
+        vaultUi = VaultUi(this, app, { u }, { contentFrame }, { if (barHidden || bottomBar.visibility != View.VISIBLE) 0 else dp(BAR_DP) },
+            { model.activeTab().id }, { model.tab(it)?.url }, { refreshPageButtons() })
         // A página sabe da barra: elementos fixos embaixo ficam acima dela.
         gecko.setDynamicToolbarMaxHeight(dp(BAR_DP))
         bottomBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clipPage() }
@@ -398,6 +407,7 @@ class MainActivity : Activity() {
         shieldButton.imageTintList = android.content.res.ColorStateList.valueOf(if (off) pal.danger else pal.ok)
         val translated = translations[tab.id]?.requestedTranslationPair != null
         translateButton.imageTintList = android.content.res.ColorStateList.valueOf(if (translated) pal.accent else pal.icon)
+        keyButton.imageTintList = android.content.res.ColorStateList.valueOf(if (vaultUi.hasSomething(tab.id)) pal.accent else pal.icon)
     }
 
     private fun focusAddress() {
@@ -457,6 +467,7 @@ class MainActivity : Activity() {
     private fun attach(s: GeckoSession, tabId: String) {
         s.promptDelegate = prompts
         s.permissionDelegate = permissions
+        vaultUi.attach(s, tabId)
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null) return
@@ -536,6 +547,7 @@ class MainActivity : Activity() {
             }
             override fun onPageStart(session: GeckoSession, url: String) {
                 blocked.remove(tabId)
+                vaultUi.pageStarted(tabId)
                 if (isActive(tabId)) { lastScrollY = 0; showBar(true) }
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) { if (isActive(tabId)) progress.visibility = View.GONE }
@@ -614,6 +626,13 @@ class MainActivity : Activity() {
         if (::root.isInitialized) { paint(); show() }
         main.removeCallbacks(syncTick)
         main.postDelayed(syncTick, 3_000)
+        if (::vaultUi.isInitialized) vaultUi.resume()
+    }
+
+    /** Qualquer toque adia o bloqueio automático do Bitwarden. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::vaultUi.isInitialized) vaultUi.touch()
+        return super.dispatchTouchEvent(ev)
     }
 
     /** Mais de [MAX_OPEN] sessões abertas: fecha as menos usadas (reabrem pelo endereço). */
@@ -640,7 +659,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ ações
 
     private fun apply(fx: Effects) {
-        for (id in fx.closedTabs) { sessions.remove(id)?.close(); canGoBack -= id; canGoForward -= id }
+        for (id in fx.closedTabs) { sessions.remove(id)?.close(); canGoBack -= id; canGoForward -= id; vaultUi.tabClosed(id) }
         for (ctx in fx.clearContexts) {
             runtime.storageController.clearDataForSessionContext(ctx)
             app.permissionMemory.forgetContext(ctx)

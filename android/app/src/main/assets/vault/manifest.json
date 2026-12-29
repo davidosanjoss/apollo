@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Apollo — senhas",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "vault@apollo.local" } },
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
+  "content_scripts": [
+    { "matches": ["https://*/*", "http://*/*"], "js": ["content.js"], "run_at": "document_idle", "all_frames": true }
+  ]
+}

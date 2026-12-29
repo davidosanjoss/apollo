@@ -26,7 +26,7 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Localizar na página
 - [x] Compartilhar a página; "versão para computador" por aba
 - [x] Notificações dos sites (WhatsApp Web etc.) como notificações do Android
-- [ ] Preenchimento automático do Android (Bitwarden): ligado por padrão no GeckoView, falta testar num aparelho com o Bitwarden
+- [x] Senhas: o Bitwarden embutido (etapa 6), sem depender do app do Bitwarden
 
 **Etapa 3: privacidade e configurações**
 - [x] Proteção contra rastreamento estrita, cookies de terceiros isolados, limpeza de URL, GPC, impressão digital
@@ -53,7 +53,8 @@ Marcadas conforme ficam prontas (testadas no emulador e com testes na JVM onde h
 - [x] Ler depois, por workspace
 - [x] Notas por site, por workspace (aviso ao entrar num site com nota)
 - [x] Visual do computador: cores e ícones do Apollo, barra de baixo (voltar, avançar, recarregar, abas) que some ao rolar, abas em grade com miniaturas, menu e folhas de proteção e permissões por site, workspaces na gaveta da esquerda
-- [ ] Bitwarden como no computador (chave de API + senha mestra; preencher, salvar, gerar senha, código de verificação)
+- [x] Bitwarden como no computador: conectar com a chave de API + senha mestra (bitwarden.com, .eu ou servidor próprio), desbloquear sem internet pela cópia cifrada pelo Keystore, bloquear sozinho depois de um tempo parado; a chave na barra mostra os logins do site (preencher, copiar, código de verificação), busca no cofre e gera senha forte; depois de entrar num site, oferece salvar ou atualizar a senha. Mesma criptografia do computador (PBKDF2/Argon2id, AES-CBC+HMAC, RSA das organizações), testada com casos gerados pelo código do computador (`tests/fixtures/vault-cases.json`). O que roda na página é o mesmo código do computador (`src/preload`), empacotado em `android/app/src/main/assets/vault/` por `node scripts/build-android-vault.mjs`
+- [ ] Bitwarden: cartões, identidades e passkeys (no computador já tem)
 
 ## Compilar
 
