@@ -1,0 +1,2 @@
+# Arquivos gerados que um teste compara byte a byte com o gerador: sempre LF, também no Windows.
+android/app/src/main/assets/vault/*.js text eol=lf

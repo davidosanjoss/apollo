@@ -60,7 +60,10 @@ describe('extensão de senhas do Android', () => {
   it('o arquivo gerado no app está em dia com o código', async () => {
     // @ts-expect-error script .mjs sem tipos
     const { bundle, bundlePage, OUT, OUT_PAGE } = await import('../../scripts/build-android-vault.mjs');
-    expect(readFileSync(OUT, 'utf8'), 'rode: node scripts/build-android-vault.mjs').toBe(await bundle());
-    expect(readFileSync(OUT_PAGE, 'utf8'), 'rode: node scripts/build-android-vault.mjs').toBe(await bundlePage());
+    // Regressão: no Windows o git entrega os arquivos com CRLF e o teste falhava sem diferença
+    // real (o .gitattributes fixa LF; a comparação também ignora o fim de linha).
+    const read = (f: string) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+    expect(read(OUT), 'rode: node scripts/build-android-vault.mjs').toBe(await bundle());
+    expect(read(OUT_PAGE), 'rode: node scripts/build-android-vault.mjs').toBe(await bundlePage());
   });
 });
